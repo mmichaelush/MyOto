@@ -1,8 +1,13 @@
 ---
 import Site from '../../layouts/Site.astro';
-import CatalogSource from '../../components/CatalogSource.astro';
+import { resources } from '../../data/sources';
 import { catalog, count } from '../../data/catalog';
-import { activeShare, fleetCells, groupFleet } from '../../domain/fleet';
+import {
+  activeShare,
+  fleetCells,
+  fleetDenominator,
+  groupFleet,
+} from '../../domain/fleet';
 import '../../styles/catalog.css';
 
 const base = import.meta.env.BASE_URL;
@@ -16,6 +21,10 @@ const rows = groupFleet(cells, {
   type: '',
   group: 'year',
 }).sort((a, b) => Number(b.key) - Number(a.key));
+const coveredYears = `${yearOptions.at(-1)}–${yearOptions[0]}`;
+const population = 'רכבים פרטיים ומסחריים לפי שנת ייצור וקוד דגם במקור';
+const coverage =
+  'הכיסוי של רכבים ישנים עשוי להיות חלקי. היקף כלי הרכב מחוץ למקור אינו ידוע.';
 const share = new Intl.NumberFormat('he-IL', {
   style: 'percent',
   maximumFractionDigits: 1,
@@ -41,7 +50,18 @@ const share = new Intl.NumberFormat('he-IL', {
         אוטובוסים
       </a>
     </p>
-    <form id="fleet-filters" class="catalog-filters" data-base={base} hidden>
+    <form
+      id="fleet-filters"
+      class="catalog-filters"
+      data-base={base}
+      data-source={resources.modelCounts.url}
+      data-version={catalog.updatedAt}
+      data-snapshot={catalog.fetchedAt}
+      data-population={population}
+      data-coverage={coverage}
+      data-years={coveredYears}
+      hidden
+    >
       <label class="control">
         יצרן
         <select name="make">
@@ -91,13 +111,45 @@ const share = new Intl.NumberFormat('he-IL', {
     <p>
       <a href={base + 'electric/'}>כלי רכב חשמליים לפי מחוז ונפה</a>
     </p>
-    <CatalogSource />
+    <dl class="fleet-provenance" aria-label="מקור וכיסוי">
+      <div>
+        <dt>מקור ותקופה</dt>
+        <dd>
+          <a href={resources.modelCounts.url}>מאגר כמויות לפי דגם ושנתון</a>
+          {catalog.updatedAt && (
+            <>
+              {' '}
+              · עדכון המקור{' '}
+              <time datetime={catalog.updatedAt.slice(0, 10)}>
+                {catalog.updatedAt.slice(0, 10)}
+              </time>
+            </>
+          )}
+          {catalog.fetchedAt && (
+            <>
+              {' '}
+              · צילום מצב{' '}
+              <time datetime={catalog.fetchedAt}>
+                {catalog.fetchedAt.slice(0, 10)}
+              </time>
+            </>
+          )}
+        </dd>
+      </div>
+      <div>
+        <dt>אוכלוסייה וכיסוי</dt>
+        <dd>
+          {population}. שנות הייצור שמופיעות בצילום המצב:
+          <bdi>{coveredYears}</bdi>. {coverage}
+        </dd>
+      </div>
+    </dl>
   </section>
   <section class="panel catalog-data">
     <h2>פעילים ולא פעילים</h2>
     <p>
       שיעור הפעילים מחושב מתוך סכום הפעילים והלא פעילים שנכללו במקור. המקור אינו
-      מפריד כאן בין הקפאה לביטול, והכיסוי של כלי רכב ישנים עשוי להיות חלקי.
+      מפריד כאן בין הקפאה לביטול.
     </p>
     <p id="fleet-range" role="status"></p>
     <a id="fleet-export" download="myoto-fleet.csv" hidden>
@@ -118,6 +170,7 @@ const share = new Intl.NumberFormat('he-IL', {
             <th scope="col">פעילים</th>
             <th scope="col">לא פעילים</th>
             <th scope="col">שיעור פעילים במקור</th>
+            <th scope="col">סך הכל במקור (מכנה)</th>
           </tr>
         </thead>
         <tbody id="fleet-rows">
@@ -131,6 +184,7 @@ const share = new Intl.NumberFormat('he-IL', {
                 <td>{count.format(row.active)}</td>
                 <td>{count.format(row.inactive)}</td>
                 <td>{fraction === undefined ? '—' : share.format(fraction)}</td>
+                <td>{count.format(fleetDenominator(row))}</td>
               </tr>
             );
           })}
@@ -159,6 +213,17 @@ const share = new Intl.NumberFormat('he-IL', {
   }
   #fleet-export[hidden] {
     display: none;
+  }
+  .fleet-provenance {
+    display: grid;
+    gap: 0.75rem;
+    margin-block: 1rem 0;
+  }
+  .fleet-provenance dt {
+    font-weight: 700;
+  }
+  .fleet-provenance dd {
+    margin: 0;
   }
   .table-scroll {
     margin-block-start: 0.75rem;
