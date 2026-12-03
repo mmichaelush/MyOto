@@ -39,3 +39,4 @@ jobs:
         with:
           name: myoto-preview
           path: dist
+          retention-days: 7
