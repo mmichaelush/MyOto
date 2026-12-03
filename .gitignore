@@ -4,3 +4,16 @@ dist/
 playwright-report/
 test-results/
 .env*
+
+# Local research inputs and private extracts
+/raw-data/
+/snapshots/
+/archives/
+/private-data/
+/research-data/
+*.sqlite
+*.sqlite3
+*.db
+*.parquet
+*.warc
+*.warc.gz
