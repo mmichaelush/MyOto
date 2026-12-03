@@ -1,6 +1,12 @@
-﻿name: Observe engine serial changes
+name: Observe engine serial changes
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Select metadata dry run or an approved full capture
+        options: [dry-run, capture]
+        default: dry-run
   schedule:
     - cron: '15 4 8 * *'
 permissions:
@@ -10,8 +16,18 @@ concurrency:
   group: engine-observations
   cancel-in-progress: false
 jobs:
+  preflight:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'dry-run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: node scripts/snapshot-preflight.mjs --storage "$RUNNER_TEMP"
   observe:
-    if: github.ref_name == github.event.repository.default_branch
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'schedule' || inputs.mode == 'capture')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -54,6 +70,9 @@ jobs:
             node scripts/capture-engine-observations.mjs --full "$temporary/current.$extension"
             month=$(jq -er '.month' "$temporary/current.$extension")
           fi
+          printf '%s\n' "$SNAPSHOT_PASSPHRASE" | gpg --quiet --batch --pinentry-mode loopback \
+            --passphrase-fd 0 --cipher-algo AES256 --symmetric --output "$RUNNER_TEMP/snapshot.gpg" "$temporary/current.$extension"
+          echo "month=$month" >> "$GITHUB_OUTPUT"
           prefix="engine-observations-$FLEET-"
           artifact=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
             --jq ".artifacts[] | select(.expired == false and (.name | test(\"^${prefix}[0-9]{4}-[0-9]{2}\$\"))) | select(.name < \"$prefix$month\") | [.name, .workflow_run.id] | @tsv" \
@@ -70,10 +89,8 @@ jobs:
             fi
             echo 'comparison=true' >> "$GITHUB_OUTPUT"
           fi
-          printf '%s\n' "$SNAPSHOT_PASSPHRASE" | gpg --quiet --batch --pinentry-mode loopback \
-            --passphrase-fd 0 --cipher-algo AES256 --symmetric --output "$RUNNER_TEMP/snapshot.gpg" "$temporary/current.$extension"
-          echo "month=$month" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
+        if: always() && steps.capture.outputs.month != ''
         with:
           name: engine-observations-${{ matrix.fleet }}-${{ steps.capture.outputs.month }}
           path: ${{ runner.temp }}/snapshot.gpg
@@ -87,7 +104,7 @@ jobs:
 
   propose-summary:
     needs: observe
-    if: ${{ always() && github.ref_name == github.event.repository.default_branch }}
+    if: ${{ always() && github.ref_name == github.event.repository.default_branch && (github.event_name == 'schedule' || inputs.mode == 'capture') }}
     runs-on: ubuntu-latest
     permissions:
       actions: read

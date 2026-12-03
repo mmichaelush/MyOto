@@ -24,7 +24,20 @@ jobs:
         run: node scripts/check-pr-files.mjs "$MYOTO_PR_BASE" "$MYOTO_PR_HEAD"
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
+      - name: Decide whether a preview is needed
+        id: preview
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ -n "$BASE" ]] && git diff --quiet "$BASE...$HEAD_SHA" -- . ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)AGENTS.md'; then
+            echo 'upload=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'upload=true' >> "$GITHUB_OUTPUT"
+          fi
       - run: npm run verify
+      - run: node scripts/check-storage-budget.mjs
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:e2e
         id: e2e
@@ -37,6 +50,7 @@ jobs:
           path: test-results/
           retention-days: 7
       - uses: actions/upload-artifact@v4
+        if: steps.preview.outputs.upload == 'true'
         with:
           name: myoto-preview
           path: dist

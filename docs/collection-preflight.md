@@ -1,0 +1,30 @@
+# Snapshot collection and storage preflight
+
+Issue [#23](https://github.com/mmichaelush/MyOto/issues/23) covers the start of stages 4–6 of the [master plan](master-plan.md). The active engine workflow has a configured snapshot secret by name and no entries in the visible workflow run history. The historical platform cause is unverified. Its schedule is the eighth of each month, UTC. Invoking the current workflow directly would run full captures. First use the metadata preflight and establish storage, recovery and load budgets.
+
+```powershell
+node --use-system-ca scripts/snapshot-preflight.mjs --storage C:/
+node --use-system-ca scripts/snapshot-preflight.mjs --baseline "$env:TEMP/myoto-revisions.json" --storage C:/
+node scripts/check-storage-budget.mjs C:/
+```
+
+The preflight makes exactly three sequential resource metadata requests with bounded timeouts, compares trustworthy upstream `last_modified` values with a prior successful capture manifest when supplied, and reads free capacity. There are no data downloads, source writes or snapshot changes. Store the baseline JSON outside Git. A successful current capture plus its manifest is the only valid baseline for unattended collection. A missing revision, unavailable request or missing baseline is a distinct state. An unchanged result may skip capture once that baseline exists.
+
+After `npm run build`, the budget command measures the Git object store, complete static output and optional local volume. The repository limits are 250 MB for Git objects and 500 MB for the generated site. These are MyOto's working budgets. Cache and artifact usage are read from GitHub's repository API separately. Account billing headroom remains separate.
+
+## Collection activation
+
+1. Use the logs in [#13](https://github.com/mmichaelush/MyOto/issues/13) and verified inventory in [#10](https://github.com/mmichaelush/MyOto/issues/10). Select a current encrypted local dataset and independent recovery destination. Measure raw, normalized, temporary and backup needs on a qualified small sample. Keep at least 30% local volume headroom as planned.
+2. Use the existing capture tools `capture-private-history.mjs` and `capture-engine-observations.mjs`. Validate official bulk availability first, then measure exact count and contract before switching scan mode. Record source revision, request allowance and cursors; a resumed run must pin the same revision. Retry transient failures within the request allowance. Never advance the committed baseline on a partial run.
+3. Encrypt and independently preserve each accepted snapshot before comparing or attempting publication. The existing engine workflow currently uploads staging snapshots only after a successful comparison path and repository artifacts expire. A backup restored into isolated local staging must be hash- and schema-verified. Treat missing months as explicit gaps.
+4. For a local scheduled supplement, use Windows Task Scheduler under the approved local operator with one instance at a time, a working directory outside Git for snapshots, a bounded runtime and no key on the command line. Start with the metadata-only command; enable data capture only when the same validation, retry, collision and recovery safeguards are in place. No task is registered by this PR.
+
+See [the workflow and storage audit](research/actions-storage.md) for deployment and quota history.
+
+## Measured verification and cleanup proposal
+
+Preflight on 3 December 2026: all three resource metadata requests returned 200 with revisions. The provider calls took approximately 4.8 seconds in total. No validated capture baseline was supplied and no data rows were downloaded. The local C: volume showed about 22.6 GB free of 238.8 GB, roughly 9.5%. Use a separate approved destination before large recovery, import or capture. The existing 348,391,124-byte static build passed the 500 MB check. The local Git object store measured about 13.4 MB.
+
+The authenticated Actions inventory returned 98 artifacts, including 96 previews, and three caches totaling 233,548,855 bytes. A review list in `%LOCALAPPDATA%/MyOto/preview-cleanup-candidates.csv` selects 80 previews totaling 2,403,276,216 bytes. The current head, last known legacy release and open PR heads were excluded. Only artifacts named `myoto-preview` older than seven days are candidates. Before removal, recheck open PR evidence links, release/rollback references and active incident holds. Any candidate used as evidence or rollback must be retained or independently preserved. Nothing was deleted.
+
+The validation workflow keeps full deterministic checks on documentation-only PRs while omitting their preview upload. It preserves seven days for previews generated from other changes and for failure evidence. The engine workflow offers a metadata-only manual mode and writes the encrypted snapshot before attempting prior baseline retrieval and comparison. Staging upload can therefore proceed when comparison fails, with the failure still visible.
