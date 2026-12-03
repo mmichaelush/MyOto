@@ -1,0 +1,76 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+
+const checker = fileURLToPath(
+  new URL('../../scripts/check-pr-files.mjs', import.meta.url),
+);
+let cwd;
+let base;
+
+const git = (...args) =>
+  execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const save = (path, contents) => writeFileSync(join(cwd, path), contents);
+function commit() {
+  git('add', '--all');
+  git('commit', '-qm', 'test change');
+}
+
+beforeEach(() => {
+  cwd = mkdtempSync(join(tmpdir(), 'myoto-guard-'));
+  git('init', '-q');
+  git('config', 'user.name', 'MyOto test');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'core.autocrlf', 'false');
+  git('commit', '--allow-empty', '-qm', 'base');
+  base = git('rev-parse', 'HEAD');
+});
+
+afterEach(() => rmSync(cwd, { recursive: true, force: true }));
+
+const check = () =>
+  spawnSync(process.execPath, [checker, base], { cwd, encoding: 'utf8' });
+
+test('allows research prose, synthetic records, and aggregated tables', () => {
+  save(
+    'readme.md',
+    '# Schema\nThe vin field belongs in the private warehouse.\n',
+  );
+  save('fixture.json', JSON.stringify({ plate: 'synthetic-demo', vin: null }));
+  save('coverage.csv', 'model,period,count\nTest,2025,34\n');
+  commit();
+
+  expect(check().status).toBe(0);
+});
+
+test('rejects raw records, archives and credentials from earlier commits without printing content', () => {
+  const example = 'fixture' + '-sensitive-value';
+  save('capture.json', JSON.stringify({ mispar_manoa: example }));
+  save('capture.csv', 'description,vin\n"one,two",EXAMPLE-VIN\n,ANOTHER-VIN\n');
+  save('compressed.zip', Buffer.from('504b0506', 'hex'));
+  save('renamed.bin', Buffer.from('504b0304', 'hex'));
+  save('leaked-note.md', 'example: ' + 'ghp_' + 'a'.repeat(36));
+  commit();
+  git(
+    'rm',
+    '-q',
+    'capture.json',
+    'capture.csv',
+    'compressed.zip',
+    'renamed.bin',
+    'leaked-note.md',
+  );
+  commit();
+
+  const result = check();
+  expect(result.status).toBe(1);
+  expect(result.stderr.match(/vehicle-level data/g)).toHaveLength(2);
+  expect(result.stderr).toContain('restricted data or credential path');
+  expect(result.stderr).toContain('archive payload');
+  expect(result.stderr).toContain('suspected credential');
+  expect(result.stderr).not.toContain(example);
+  expect(result.stderr).not.toContain('capture.json');
+});

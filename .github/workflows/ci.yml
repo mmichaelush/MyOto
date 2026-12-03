@@ -16,11 +16,12 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - name: Check PR file paths and size
+      - name: Check PR commit history for restricted data and credentials
         if: github.event_name == 'pull_request'
         env:
           MYOTO_PR_BASE: ${{ github.event.pull_request.base.sha }}
-        run: node scripts/check-pr-files.mjs "$MYOTO_PR_BASE"
+          MYOTO_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-pr-files.mjs "$MYOTO_PR_BASE" "$MYOTO_PR_HEAD"
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run verify

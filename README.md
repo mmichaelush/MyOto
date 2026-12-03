@@ -41,3 +41,15 @@ MYOTO_E2E_STATIC=1 npm run test:e2e
 [ארכיטקטורה](docs/architecture.md) · [סקירת שבעת ה־PRs](docs/review-round-2.md) · [אימות ו־QA](docs/validation.md) · [סקירת UI וצילומי מסך](docs/ui-restoration.md) · [שחרור וחזרה לגרסה קודמת](docs/release.md) · [רישיון הנתונים](https://data.gov.il/he/terms-of-use) · [אתר הייצור](https://mmichaelush.github.io/MyOto/)
 
 [רישיון קוד המקור](LICENSE)
+
+## התקנה נקייה ב־Windows
+
+בבדיקת ההתקנה ב־Windows עם Node 24.20.0 ו־npm 11.19.0, שלב פתיחת החבילות ארך כ־160 שניות. הלוג הקודם הראה גם המתנה לבקשות מטא־דאטה בעקבות ה־audit האוטומטי. אפשר להפריד את ההתקנה מבדיקת האבטחה ולהגביל את זמן ההמתנה לרשת. במחשב שמשתמש בתעודת שורש מקומית, Node יכול לטעון את מאגר האמון של Windows בלי לבטל אימות TLS.
+
+```powershell
+$env:NODE_OPTIONS = '--use-system-ca'
+npm.cmd ci --no-audit --prefer-offline --fetch-retries=0 --fetch-timeout=30000 --timing
+npm.cmd audit --omit=dev --audit-level=high --fetch-retries=0 --fetch-timeout=30000
+```
+
+`--prefer-offline` מאפשר פנייה לרשת כשחבילה חסרה במטמון. אם התקנה מדווחת על תקלת רשת או תעודה, בודקים את לוג התזמון בנתיב ש־npm מדפיס ואת הגישה למרשם דרך רשת מורשית. שומרים ערך קיים של `NODE_OPTIONS` בסביבות שמשתמשות בדגלים נוספים.
