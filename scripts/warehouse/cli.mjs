@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { backupWarehouse, restoreWarehouse } from './backup.mjs';
@@ -48,6 +48,11 @@ try {
     );
   const directory = await privateDirectory(directoryName);
   const path = join(directory, 'warehouse.sqlite');
+  const prior = await lstat(path).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (prior && !prior.isFile())
+    throw new Error('Expected a regular warehouse file');
   if (command === 'backup' || command === 'restore') {
     if (!validBackupName(first) || second)
       throw new Error('Expected a backup filename ending in .myotobak');

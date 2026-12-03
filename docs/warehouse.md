@@ -13,7 +13,7 @@ node scripts/warehouse/cli.mjs backup <private-directory> baseline.myotobak
 node scripts/warehouse/cli.mjs restore <empty-private-directory> baseline.myotobak
 ```
 
-A descriptor records the exact source alias, source revision, ISO observation timestamp with timezone, format and optional license string. Keep provider rights evidence beside the descriptor. Document observation time separately from registration and test dates.
+A descriptor records the exact source alias, source revision, ISO observation timestamp with timezone, format and optional license string. An optional `expectedSha256` verifies source bytes against a separately recorded checksum. Keep provider rights evidence beside the descriptor. Document observation time separately from registration and test dates.
 
 ```json
 {
@@ -40,3 +40,15 @@ Coverage and delta reports are local aggregates. They do not by themselves satis
 Provide a strong independent passphrase through the local process environment as `MYOTO_WAREHOUSE_PASSPHRASE`. Do not place it in Git, a descriptor, an issue, or command arguments. Backup uses SQLite's consistent copy API, gzip, and AES-256-GCM with a per-backup salt and nonce. Clear temp copies stay on the protected local volume during backup or restore. Rotate the key through a new backup and keep the recovery secret separately. Copy the encrypted file to approved independent local destinations.
 
 To drill restore, copy the encrypted file to a separate protected test directory and run restore there. Authentication, schema version and SQLite integrity checks run before installing the recovered database. An existing database is never overwritten. Record the backup's checksum, timestamp, source snapshot and coverage totals privately, then compare the restored coverage. Test recovery on both approved backup destinations before depending on either.
+
+## Synthetic storage baseline
+
+A single end-to-end run on Windows with Node 24.20.0 used 100, 1,000, and 10,000 JSONL rows. Ingest time includes process startup. The independently restored warehouse matched the input row count at each size.
+
+|   Rows | Input bytes | SQLite bytes | Encrypted gzip bytes | Ingest ms |
+| -----: | ----------: | -----------: | -------------------: | --------: |
+|    100 |       6,379 |       81,920 |               11,718 |       314 |
+|  1,000 |      65,779 |      413,696 |              111,301 |       353 |
+| 10,000 |     677,779 |    3,698,688 |            1,004,262 |     1,017 |
+
+These synthetic sizes describe a small one-capture fixture. Measure real compression, runtime, deltas, disk headroom and restore at 1%, 10% and full scale after source and storage approval.
