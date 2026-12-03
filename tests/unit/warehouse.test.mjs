@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -80,6 +81,14 @@ describe('local warehouse', () => {
     );
     expect(raw[0].sha).toBe(createHash('sha256').update(payload).digest('hex'));
     expect(() => db.exec('DELETE FROM raw_chunk')).toThrow(/immutable/);
+    expect(() =>
+      db.exec(
+        'INSERT INTO raw_chunk SELECT sha, part + 1, bytes FROM raw_chunk',
+      ),
+    ).toThrow(/sealed/);
+    expect(() => db.exec('UPDATE snapshot SET source = source')).toThrow(
+      /immutable/,
+    );
     const different = await fixture(
       'different.json',
       JSON.stringify([{ ...row, odometer: 125 }]),
@@ -184,6 +193,112 @@ describe('local warehouse', () => {
       );
     } finally {
       copy.close();
+    }
+  });
+  it.skipIf(!process.env.MYOTO_DUCKDB)(
+    'reads direct Parquet bytes and round-trips the archived source',
+    async () => {
+      const file = join(dir, 'capture.parquet');
+      execFileSync(
+        process.env.MYOTO_DUCKDB,
+        [
+          '-no-init',
+          '-no-stdin',
+          '-bail',
+          '-c',
+          `COPY (
+        SELECT 'SYNTHETIC-A' AS vin, '000TEST1' AS plate, 0 AS odometer,
+          DATE '2026-08-02' AS "testDate", 'unused' AS unrelated
+      ) TO 'capture.parquet' (FORMAT PARQUET)`,
+        ],
+        { cwd: dir, stdio: 'ignore' },
+      );
+      const original = await readFile(file);
+      const options = {
+        ...descriptor,
+        format: 'parquet',
+        expectedSha256: createHash('sha256').update(original).digest('hex'),
+      };
+      expect(await ingest(db, dir, file, options)).toEqual({
+        status: 'imported',
+        rows: 1,
+        unresolved: 0,
+      });
+      expect(await ingest(db, dir, file, options)).toEqual({
+        status: 'unchanged',
+      });
+      expect(
+        db
+          .prepare('SELECT plate, odometer, test_date FROM vehicle_state')
+          .get(),
+      ).toMatchObject({
+        plate: '000TEST1',
+        odometer: 0,
+        test_date: '2026-08-02',
+      });
+      const archived = db
+        .prepare('SELECT bytes FROM raw_chunk ORDER BY part')
+        .all();
+      expect(Buffer.concat(archived.map((chunk) => chunk.bytes))).toEqual(
+        original,
+      );
+
+      execFileSync(
+        process.env.MYOTO_DUCKDB,
+        [
+          '-no-init',
+          '-no-stdin',
+          '-bail',
+          '-c',
+          "COPY (SELECT 1 AS unknown WHERE FALSE) TO 'invalid.parquet' (FORMAT PARQUET)",
+        ],
+        { cwd: dir, stdio: 'ignore' },
+      );
+      await expect(
+        ingest(db, dir, join(dir, 'invalid.parquet'), {
+          ...options,
+          revision: 'invalid',
+          expectedSha256: undefined,
+        }),
+      ).rejects.toThrow(/missing the canonical VIN field/);
+      expect(coverage(db)).toHaveLength(1);
+    },
+  );
+  it('rejects a backup whose archived bytes no longer match the source checksum', async () => {
+    const input = await fixture('one.json', JSON.stringify([row]));
+    await ingest(db, dir, input, descriptor);
+    // Simulate source-page corruption after bypassing application immutability.
+    db.exec(
+      "DROP TRIGGER raw_chunk_no_update; UPDATE raw_chunk SET bytes = X'00'",
+    );
+    const encrypted = join(dir, 'altered.myotobak');
+    const restore = join(dir, 'restored.sqlite');
+    await backupWarehouse(db, dir, encrypted, 'synthetic passphrase');
+    await expect(
+      restoreWarehouse(dir, encrypted, restore, 'synthetic passphrase'),
+    ).rejects.toThrow(/raw checksum mismatch/);
+    await expect(readFile(restore)).rejects.toHaveProperty('code', 'ENOENT');
+  });
+
+  it('applies the raw sealing migration to an existing warehouse', async () => {
+    const input = await fixture('one.json', JSON.stringify([row]));
+    await ingest(db, dir, input, descriptor);
+    db.exec(`
+      DROP TRIGGER sealed_raw_chunk_no_insert;
+      DROP INDEX snapshot_raw_object;
+      DROP TRIGGER snapshot_provenance_no_update;
+      DROP TRIGGER snapshot_no_delete;
+      PRAGMA user_version = 1;
+    `);
+    const migrated = openWarehouse(join(dir, 'warehouse.sqlite'));
+    try {
+      expect(migrated.prepare('PRAGMA user_version').get().user_version).toBe(
+        2,
+      );
+      expect(coverage(migrated)).toHaveLength(1);
+      expect(() => migrated.exec('DELETE FROM snapshot')).toThrow(/immutable/);
+    } finally {
+      migrated.close();
     }
   });
 });

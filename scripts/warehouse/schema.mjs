@@ -65,8 +65,25 @@ export function openSchema(db) {
         PRAGMA application_id = ${warehouseId};
         PRAGMA user_version = 1;
       `);
-    } else if (version !== 1 || application !== warehouseId) {
+    } else if (![1, 2].includes(version) || application !== warehouseId) {
       throw new Error('Unsupported warehouse schema version');
+    }
+    if (version < 2) {
+      db.exec(`
+        CREATE TRIGGER sealed_raw_chunk_no_insert BEFORE INSERT ON raw_chunk
+        WHEN EXISTS (SELECT 1 FROM snapshot WHERE sha=NEW.sha) BEGIN
+          SELECT RAISE(ABORT, 'Raw object is sealed');
+        END;
+        CREATE INDEX snapshot_raw_object ON snapshot(sha);
+        CREATE TRIGGER snapshot_provenance_no_update
+        BEFORE UPDATE OF source, revision, observed, license, format, sha ON snapshot BEGIN
+          SELECT RAISE(ABORT, 'Snapshot provenance is immutable');
+        END;
+        CREATE TRIGGER snapshot_no_delete BEFORE DELETE ON snapshot BEGIN
+          SELECT RAISE(ABORT, 'Snapshot provenance is immutable');
+        END;
+        PRAGMA user_version = 2;
+      `);
     }
     db.exec('COMMIT');
   } catch (error) {

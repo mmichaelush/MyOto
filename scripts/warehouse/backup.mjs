@@ -1,5 +1,6 @@
 import {
   createCipheriv,
+  createHash,
   createDecipheriv,
   randomBytes,
   scryptSync,
@@ -74,6 +75,27 @@ export function backupWarehouse(db, directory, output, passphrase) {
   );
 }
 
+function verifyRawObjects(db) {
+  const chunks = db.prepare(
+    'SELECT part, bytes FROM raw_chunk WHERE sha=? ORDER BY part',
+  );
+  for (const object of db
+    .prepare('SELECT sha, bytes FROM raw_object')
+    .iterate()) {
+    const digest = createHash('sha256');
+    let size = 0;
+    let part = 0;
+    for (const chunk of chunks.iterate(object.sha)) {
+      if (chunk.part !== ++part)
+        throw new Error('Restored warehouse raw chunks are incomplete');
+      size += chunk.bytes.length;
+      digest.update(chunk.bytes);
+    }
+    if (size !== object.bytes || digest.digest('hex') !== object.sha)
+      throw new Error('Restored warehouse raw checksum mismatch');
+  }
+}
+
 export function restoreWarehouse(directory, input, output, passphrase) {
   return staged(directory, ['candidate'], async (candidate) => {
     const file = await open(input, 'r');
@@ -106,7 +128,9 @@ export function restoreWarehouse(directory, input, output, passphrase) {
     const db = new DatabaseSync(candidate, { readOnly: true });
     try {
       if (
-        db.prepare('PRAGMA user_version').get().user_version !== 1 ||
+        ![1, 2].includes(
+          db.prepare('PRAGMA user_version').get().user_version,
+        ) ||
         db.prepare('PRAGMA application_id').get().application_id !==
           warehouseId ||
         db.prepare('PRAGMA foreign_key_check').get() ||
@@ -116,6 +140,7 @@ export function restoreWarehouse(directory, input, output, passphrase) {
           .every((row) => row.quick_check === 'ok')
       )
         throw new Error('Restored warehouse failed integrity checks');
+      verifyRawObjects(db);
     } finally {
       db.close();
     }

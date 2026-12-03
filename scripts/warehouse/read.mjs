@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
+import { parquetRows } from './parquet.mjs';
 
 // Parse quoted commas, escaped quotes and multiline fields across input chunks.
 async function* csvRows(file) {
@@ -90,6 +91,8 @@ export async function* readRows(path, format, expectedObserved) {
     for await (const line of lines) {
       if (line.trim()) yield JSON.parse(line.replace(/^\uFEFF/, ''));
     }
+  } else if (format === 'parquet') {
+    yield* parquetRows(path);
   } else if (format === 'sqlite') {
     // Compatible with the completed snapshots produced by capture-private-history.mjs.
     const source = new DatabaseSync(path, { readOnly: true });

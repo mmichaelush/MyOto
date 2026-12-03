@@ -78,7 +78,7 @@ export async function ingest(db, privateDirectory, input, descriptor) {
     !Number.isFinite(Date.parse(observedAt)) ||
     (expectedSha256 !== undefined && !/^[a-f0-9]{64}$/i.test(expectedSha256)) ||
     (license !== null && typeof license !== 'string') ||
-    !['csv', 'json', 'jsonl', 'sqlite'].includes(format)
+    !['csv', 'json', 'jsonl', 'sqlite', 'parquet'].includes(format)
   )
     throw new Error('Invalid snapshot descriptor');
   const observed = new Date(observedAt).toISOString();
