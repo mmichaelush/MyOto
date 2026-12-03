@@ -26,6 +26,7 @@ async function probe(action, parameters) {
   try {
     const response = await fetch(url, {
       signal: AbortSignal.timeout(12000),
+      redirect: 'error',
       headers: { Origin: origin },
     });
     const cors = response.headers.get('access-control-allow-origin');
@@ -68,9 +69,23 @@ for (const key of keys) {
     limit: '0',
     include_total: String(showTotals),
   });
-  const schema = Array.isArray(data.result?.fields)
-    ? data.result.fields.map(({ id, type }) => ({ id, type }))
-    : undefined;
+  const fields = data.result?.fields;
+  const schema =
+    Array.isArray(fields) &&
+    fields.length > 0 &&
+    fields.every(
+      (field) =>
+        typeof field?.id === 'string' &&
+        field.id.length > 0 &&
+        typeof field.type === 'string' &&
+        field.type.length > 0,
+    )
+      ? fields.map(({ id, type }) => ({ id, type }))
+      : undefined;
+  const total =
+    Number.isInteger(data.result?.total) && data.result.total >= 0
+      ? data.result.total
+      : undefined;
   const row = {
     key,
     id,
@@ -80,7 +95,7 @@ for (const key of keys) {
     lastModified: meta.result?.last_modified,
     downloadFormat: meta.result?.format,
     downloadUrl: meta.result?.url?.startsWith('https://data.gov.il/')
-      ? meta.result.url
+      ? meta.result.url.split(/[?#]/, 1)[0]
       : undefined,
     packageId,
     package: pack ? statusOf(pack) : undefined,
@@ -90,16 +105,22 @@ for (const key of keys) {
     schemaSha256: schema
       ? createHash('sha256').update(JSON.stringify(schema)).digest('hex')
       : undefined,
-    total: Number.isInteger(data.result?.total) ? data.result.total : undefined,
-    totalQuality: Number.isInteger(data.result?.total)
-      ? data.result.total_was_estimated === true
-        ? 'estimated'
-        : data.result.total_was_estimated === false
-          ? 'reported-exact'
-          : 'unspecified'
-      : 'unavailable',
+    total,
+    totalQuality:
+      total !== undefined
+        ? data.result.total_was_estimated === true
+          ? 'estimated'
+          : data.result.total_was_estimated === false
+            ? 'reported-exact'
+            : 'unspecified'
+        : 'unavailable',
   };
-  if (!schema || meta.outcome !== 'ok' || pack?.outcome !== 'ok')
+  if (
+    !schema ||
+    meta.outcome !== 'ok' ||
+    pack?.outcome !== 'ok' ||
+    (showTotals && total === undefined)
+  )
     partial = true;
   // Emit metadata only. Never output the response records.
   console.log(JSON.stringify(row));
