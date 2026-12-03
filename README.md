@@ -9,10 +9,19 @@
 ```sh
 npm ci
 npm run verify
-npx playwright install chromium
-npm run test:e2e
+npx playwright install chromium firefox webkit
 npm run preview -- --host 127.0.0.1 --port 4322
 ```
+
+להרצת בדיקות הדפדפן מול הבנייה הסטטית, כמו ב־CI:
+
+```sh
+MYOTO_E2E_STATIC=1 npm run test:e2e
+```
+
+ב־PowerShell משתמשים ב־`$env:MYOTO_E2E_STATIC = '1'` ואז מריצים `npm.cmd run test:e2e`. בסביבת Linux חדשה מתקינים גם את תלויות המערכת עם `npx playwright install --with-deps chromium firefox webkit`, כפי שעושה GitHub Actions. לפיתוח בענן יש להשתמש בגרסת Node שב־`.node-version` ולהתקין את התלויות מה־lockfile באמצעות `npm ci`. בדיקות ברירת המחדל אינן זקוקות לסודות או לקובצי מחקר. בדיקות הדפדפן משתמשות בפורט 4321 כברירת מחדל, או בכתובת שב־`MYOTO_PREVIEW_BASE` אם הופעל שרת נפרד.
+
+[הנחיות סוכנים](AGENTS.md) · [תיאום עבודה](docs/agent-workflow.md) · [מפת דרכים](docs/roadmap.md) · [ממצאי ההכנה](docs/preparation-audit.md)
 
 כתובת הבדיקה המקומית היא `http://127.0.0.1:4322/MyOto/`. `npm run build` כותב אתר סטטי ל־`dist`. אפשר לשנות את נתיב הבסיס באמצעות `MYOTO_BASE`. לפיתוח עם טעינה מחדש מריצים `npm run dev` בתהליך נפרד.
 

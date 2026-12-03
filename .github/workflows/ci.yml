@@ -10,10 +10,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: npm
+      - name: Check PR file paths and size
+        if: github.event_name == 'pull_request'
+        env:
+          MYOTO_PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/check-pr-files.mjs "$MYOTO_PR_BASE"
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run verify
