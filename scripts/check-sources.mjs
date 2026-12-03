@@ -1,70 +1,33 @@
-import { setTimeout } from 'node:timers/promises';
-import { readFile } from 'node:fs/promises';
+import {
+  createSourceClient,
+  registry,
+  valueContracts,
+} from './source-audit-client.mjs';
 
-const registry = JSON.parse(
-  await readFile(
-    new URL('../src/data/resources.json', import.meta.url),
-    'utf8',
-  ),
-);
-const regular = [
-  'private_cars_1',
-  'private_cars_2',
-  'personalImport',
-  'heavy',
-  'twoWheeled',
-  'publicTransport',
-  'offRoad_1',
-  'offRoad_2',
-  'offRoad_3',
-  'frozen_with_model',
-  'frozen_no_model',
-  'history_1',
-  'history_2',
-  'filters',
-  'safetyDiscount',
-  'anchors',
-];
-const model = ['modelDetails', 'modelCounts', 'importers'];
-const required = {
-  ...Object.fromEntries(regular.map((source) => [source, ['mispar_rechev']])),
-  ...Object.fromEntries(
-    model.map((source) => [
-      source,
-      ['sug_degem', 'tozeret_cd', 'degem_cd', 'shnat_yitzur'],
-    ]),
-  ),
-  recall: ['MISPAR_RECHEV', 'RECALL_ID'],
-  disabledPermit: ['MISPAR RECHEV'],
-  busFleet: ['bus_license_id'],
-  cme: ['mispar_tzama'],
-  campaigns: ['RECALL_ID'],
-};
+const client = createSourceClient();
 async function query(name, parameters) {
-  const api = new URL('https://data.gov.il/api/3/action/datastore_search');
-  api.search = new URLSearchParams({
+  const response = await client.probe('datastore_search', {
     resource_id: registry[name].id,
     include_total: 'false',
     ...parameters,
   });
-  const response = await fetch(api, {
-    signal: AbortSignal.timeout(12000),
-    headers: { Origin: 'https://mmichaelush.github.io' },
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const cors = response.headers.get('access-control-allow-origin');
-  if (cors !== '*' && cors !== 'https://mmichaelush.github.io')
-    throw new Error('Missing CORS permission');
-  const body = await response.json();
+  if (response.outcome !== 'ok') {
+    throw new Error(
+      response.status
+        ? `${response.outcome} (HTTP ${response.status})`
+        : response.outcome,
+    );
+  }
+  if (!response.cors) throw new Error('Missing CORS permission');
   if (
-    body.success !== true ||
-    !Array.isArray(body.result?.fields) ||
-    !Array.isArray(body.result.records)
+    !Array.isArray(response.result.fields) ||
+    !Array.isArray(response.result.records)
   )
     throw new Error('Invalid schema response');
-  return body.result;
+  return response.result;
 }
-for (const [name, fields] of Object.entries(required)) {
+
+for (const [name, fields] of Object.entries(valueContracts())) {
   try {
     const selected = ['_id', ...fields];
     const params = { fields: selected.join(','), sort: '_id asc' };
@@ -79,7 +42,6 @@ for (const [name, fields] of Object.entries(required)) {
       ),
     );
     if (!samples.length) throw new Error('No replayable sample keys');
-    await setTimeout(800);
     const singleField = fields.length === 1 || name === 'recall';
     const key = fields[0];
     const keys = [...new Set(samples.map((row) => row[key]))];
@@ -109,7 +71,6 @@ for (const [name, fields] of Object.entries(required)) {
     )
       throw new Error('An exact array value was missing');
     if (name === 'offRoad_2' && keys.length === 2) {
-      await setTimeout(800);
       const next = await query(name, {
         ...params,
         filters: JSON.stringify(filters),
@@ -126,5 +87,4 @@ for (const [name, fields] of Object.entries(required)) {
     console.error(`${name}: ${error.message}`);
     process.exitCode = 1;
   }
-  await setTimeout(800);
 }
