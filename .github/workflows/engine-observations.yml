@@ -44,6 +44,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Verify capacity on the capture runner
+        run: node scripts/snapshot-preflight.mjs --storage "$RUNNER_TEMP" --storage-only
       - name: Capture and encrypt monthly engine observations
         id: capture
         shell: bash
@@ -53,7 +55,7 @@ jobs:
             exit 1
           fi
           umask 077
-          temporary=$(mktemp -d)
+          temporary=$(mktemp -d "$RUNNER_TEMP/myoto-observations.XXXXXX")
           trap 'rm -rf -- "$temporary"' EXIT
           if [[ "$FLEET" == private ]]; then
             extension=sqlite
@@ -85,7 +87,7 @@ jobs:
         shell: bash
         run: |
           umask 077
-          temporary=$(mktemp -d)
+          temporary=$(mktemp -d "$RUNNER_TEMP/myoto-observations.XXXXXX")
           trap 'rm -rf -- "$temporary"' EXIT
           if [[ "$FLEET" == private ]]; then extension=sqlite; else extension=json; fi
           month=$MONTH
