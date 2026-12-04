@@ -13,6 +13,7 @@ import {
   coverage,
   delta,
   ingest,
+  ingestParts,
   openWarehouse,
 } from '../../scripts/warehouse/warehouse.mjs';
 
@@ -260,7 +261,7 @@ describe('local warehouse', () => {
           revision: 'invalid',
           expectedSha256: undefined,
         }),
-      ).rejects.toThrow(/missing the canonical VIN field/);
+      ).rejects.toThrow(/missing canonical identity fields/);
       expect(coverage(db)).toHaveLength(1);
     },
   );
@@ -280,23 +281,166 @@ describe('local warehouse', () => {
     await expect(readFile(restore)).rejects.toHaveProperty('code', 'ENOENT');
   });
 
-  it('applies the raw sealing migration to an existing warehouse', async () => {
-    const input = await fixture('one.json', JSON.stringify([row]));
-    await ingest(db, dir, input, descriptor);
-    db.exec(`
-      DROP TRIGGER sealed_raw_chunk_no_insert;
-      DROP INDEX snapshot_raw_object;
-      DROP TRIGGER snapshot_provenance_no_update;
-      DROP TRIGGER snapshot_no_delete;
-      PRAGMA user_version = 1;
+  it('keeps atomic multipart states and pending observations with per-part lineage', async () => {
+    const dates = {
+      registrationDate: '2024-01-01',
+      roadStartDate: '2024-02-01',
+      testDate: '2026-09-01',
+      measurementDate: '2026-08-01',
+    };
+    const first = await fixture(
+      'first.json',
+      JSON.stringify([
+        { ...row, ...dates },
+        { plate: 'SYNTHETIC-UNMATCHED', odometer: 0, ...dates },
+      ]),
+    );
+    const invalid = await fixture(
+      'bad-part.csv',
+      'vin,odometer\nSYNTHETIC-A,bad',
+    );
+    const parts = [
+      { key: 'file-a', format: 'json', path: first },
+      { key: 'file-b', format: 'csv', path: invalid },
+    ];
+    await expect(ingestParts(db, dir, parts, descriptor)).rejects.toThrow(
+      /Invalid odometer/,
+    );
+    expect(db.prepare('SELECT count(*) n FROM raw_object').get().n).toBe(0);
+    expect(coverage(db)).toEqual([]);
+
+    parts[1].path = await fixture(
+      'second.csv',
+      'vin,plate,odometer\nSYNTHETIC-A,SYNTHETIC-PLATE1,102\n?,SYNTHETIC-MISMATCH,103',
+    );
+    expect(await ingestParts(db, dir, parts, descriptor)).toEqual({
+      status: 'imported',
+      rows: 4,
+      unresolved: 2,
+    });
+    expect(await ingestParts(db, dir, parts, descriptor)).toEqual({
+      status: 'unchanged',
+    });
+    await expect(
+      ingestParts(db, dir, [...parts].reverse(), descriptor),
+    ).rejects.toThrow(/provenance conflicts/);
+    expect(coverage(db)[0]).toMatchObject({
+      observed: '2026-10-01T00:00:00.000Z',
+      unresolvedNormalized: 2,
+      conflictingVehicles: 1,
+    });
+    expect(
+      db
+        .prepare(
+          'SELECT registration_date, road_start_date, test_date, measurement_date FROM vehicle_state ORDER BY id',
+        )
+        .get(),
+    ).toMatchObject({
+      registration_date: dates.registrationDate,
+      road_start_date: dates.roadStartDate,
+      test_date: dates.testDate,
+      measurement_date: dates.measurementDate,
+    });
+    const unresolved = db
+      .prepare(
+        `
+      SELECT p.part_key, u.source_row, reason, normalized FROM unresolved_observation u
+      JOIN snapshot_part p USING(snapshot, part_number) ORDER BY u.row_number
+    `,
+      )
+      .all();
+    expect(
+      unresolved.map(({ part_key, source_row, reason }) => ({
+        part_key,
+        source_row,
+        reason,
+      })),
+    ).toEqual([
+      { part_key: 'file-a', source_row: 2, reason: 'missing-vin' },
+      { part_key: 'file-b', source_row: 2, reason: 'invalid-vin' },
+    ]);
+    expect(JSON.parse(unresolved[0].normalized)).toMatchObject({
+      odometer: 0,
+      ...dates,
+    });
+    expect(() =>
+      db.exec(
+        "INSERT INTO snapshot_part SELECT snapshot, part_number + 2, 'late', format, sha FROM snapshot_part",
+      ),
+    ).toThrow(/sealed/);
+  });
+
+  it('does not produce a delta event for equivalent formatting or lose genuine conflicts', async () => {
+    const before = await fixture(
+      'fmt-before.json',
+      JSON.stringify([
+        {
+          ...row,
+          plate: '00123456',
+          engine: 'serial-12',
+          testDate: '20260901',
+        },
+      ]),
+    );
+    const after = await fixture(
+      'fmt-after.json',
+      JSON.stringify([
+        {
+          ...row,
+          plate: '12-34 56',
+          engine: ' SERIAL 12 ',
+          testDate: '2026-09-01',
+        },
+        { ...row, plate: '123456', engine: 'Serial12', testDate: '2026-09-01' },
+      ]),
+    );
+    await ingest(db, dir, before, descriptor);
+    await ingest(db, dir, after, {
+      ...descriptor,
+      revision: 'new',
+      observedAt: '2026-11-01T00:00:00Z',
+    });
+    expect(delta(db, 1, 2)).toEqual({
+      comparable: 1,
+      changed: 0,
+      plateChanges: 0,
+      engineChanges: 0,
+    });
+    expect(coverage(db)[1].conflictingVehicles).toBe(0);
+    expect(db.prepare('SELECT count(*) n FROM evidence').get().n).toBe(3);
+  });
+
+  it('migrates legacy snapshots with their existing primary source row ordinals', async () => {
+    const path = join(dir, 'legacy.sqlite');
+    const legacy = new DatabaseSync(path);
+    legacy.exec(`
+      PRAGMA application_id = 1297698644;
+      PRAGMA user_version = 2;
+      CREATE TABLE raw_object(sha TEXT PRIMARY KEY);
+      INSERT INTO raw_object VALUES ('digest');
+      CREATE TABLE raw_chunk(sha TEXT);
+      CREATE TABLE snapshot(id INTEGER PRIMARY KEY, format TEXT, sha TEXT);
+      INSERT INTO snapshot VALUES (1, 'json', 'digest');
+      CREATE TABLE vehicle_state(id INTEGER PRIMARY KEY);
+      INSERT INTO vehicle_state VALUES (1);
+      CREATE TABLE evidence(snapshot INTEGER, row_number INTEGER, state INTEGER);
+      INSERT INTO evidence VALUES (1, 5, 1);
+      CREATE INDEX evidence_state ON evidence(state,snapshot);
+      CREATE VIEW plate_history AS SELECT 1;
+      CREATE TRIGGER sealed_raw_chunk_no_insert BEFORE INSERT ON raw_chunk BEGIN SELECT 1; END;
     `);
-    const migrated = openWarehouse(join(dir, 'warehouse.sqlite'));
+    legacy.close();
+    const migrated = openWarehouse(path);
     try {
       expect(migrated.prepare('PRAGMA user_version').get().user_version).toBe(
-        2,
+        3,
       );
-      expect(coverage(migrated)).toHaveLength(1);
-      expect(() => migrated.exec('DELETE FROM snapshot')).toThrow(/immutable/);
+      expect(
+        migrated.prepare('SELECT part_key FROM snapshot_part').get().part_key,
+      ).toBe('primary');
+      expect(
+        migrated.prepare('SELECT part_number, source_row FROM evidence').get(),
+      ).toMatchObject({ part_number: 1, source_row: 5 });
     } finally {
       migrated.close();
     }

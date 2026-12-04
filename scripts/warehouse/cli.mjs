@@ -1,9 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { lstat, readFile, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { backupWarehouse, restoreWarehouse } from './backup.mjs';
-import { coverage, delta, ingest, openWarehouse } from './warehouse.mjs';
+import {
+  coverage,
+  delta,
+  ingest,
+  ingestParts,
+  openWarehouse,
+} from './warehouse.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -39,12 +45,18 @@ try {
   if (
     excess.length ||
     !directoryName ||
-    !['init', 'ingest', 'coverage', 'delta', 'backup', 'restore'].includes(
-      command,
-    )
+    ![
+      'init',
+      'ingest',
+      'ingest-parts',
+      'coverage',
+      'delta',
+      'backup',
+      'restore',
+    ].includes(command)
   )
     throw new Error(
-      'Usage: node scripts/warehouse/cli.mjs <init|ingest|coverage|delta|backup|restore> <private-directory> [arguments]',
+      'Usage: node scripts/warehouse/cli.mjs <init|ingest|ingest-parts|coverage|delta|backup|restore> <private-directory> [arguments]',
     );
   const directory = await privateDirectory(directoryName);
   const path = join(directory, 'warehouse.sqlite');
@@ -89,6 +101,19 @@ try {
       const descriptor = JSON.parse(await readFile(second, 'utf8'));
       console.log(
         JSON.stringify(await ingest(db, directory, first, descriptor)),
+      );
+    } else if (command === 'ingest-parts') {
+      if (!first || second)
+        throw new Error('Expected a multipart manifest path');
+      const manifest = JSON.parse(
+        (await readFile(first, 'utf8')).replace(/^\uFEFF/, ''),
+      );
+      const parts = manifest.parts.map((part) => ({
+        ...part,
+        path: resolve(dirname(first), part.path),
+      }));
+      console.log(
+        JSON.stringify(await ingestParts(db, directory, parts, manifest)),
       );
     } else if (command === 'coverage') {
       console.log(JSON.stringify(coverage(db)));

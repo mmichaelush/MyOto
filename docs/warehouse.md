@@ -7,6 +7,7 @@ The warehouse is a private Node 24 CLI backed by SQLite. It uses the existing co
 ```text
 node scripts/warehouse/cli.mjs init <private-directory>
 node scripts/warehouse/cli.mjs ingest <private-directory> <local-source-file> <descriptor.json>
+node scripts/warehouse/cli.mjs ingest-parts <private-directory> <manifest.json>
 node scripts/warehouse/cli.mjs coverage <private-directory>
 node scripts/warehouse/cli.mjs delta <private-directory> <earlier-snapshot-id> <later-snapshot-id>
 node scripts/warehouse/cli.mjs backup <private-directory> baseline.myotobak
@@ -25,13 +26,33 @@ A descriptor records the exact source alias, source revision, ISO observation ti
 }
 ```
 
-Supported inputs use canonical `vin`, `plate`, `odometer`, `testDate`, `engine`, `ownerKind`, `maker`, `model`, and `engineModel` fields. Preserve textual identifiers as strings so leading zeroes survive. Qualify field semantics against the source contract before ingesting actual data. CSV uses a comma delimiter, UTF-8 and a header. JSON is an array loaded in memory. Use streaming JSONL or CSV for large normalized files. SQLite expects the original completed capture's `capture` and `observations` tables and a matching observation timestamp. For Parquet, use a [DuckDB CLI](https://duckdb.org/install/) with JSONL output support. Put the executable on PATH or set `MYOTO_DUCKDB` to its absolute path, then set `format` to `parquet`. The adapter reads the original file, projects the canonical fields and keeps its exact bytes and checksum. It requires a canonical `vin` column even if the file is empty. Qualify the mapping of provider-specific columns before ingestion. The tested CLI version was 1.5.6.
+Supported inputs use canonical `vin`, `plate`, `odometer`, `testDate`, `engine`, `ownerKind`, `maker`, `model`, `engineModel`, `registrationDate`, `roadStartDate`, and `measurementDate` fields. Preserve textual identifiers as strings so leading zeroes survive. Qualify field semantics against the source contract before ingesting actual data. CSV uses a comma delimiter, UTF-8 and a header. JSON is an array loaded in memory. Use streaming JSONL or CSV for large normalized files. SQLite expects the original completed capture's `capture` and `observations` tables and a matching observation timestamp. For Parquet, use a [DuckDB CLI](https://duckdb.org/install/) with JSONL output support. Put the executable on PATH or set `MYOTO_DUCKDB` to its absolute path, then set `format` to `parquet`. The adapter reads the original file, projects the canonical fields and keeps its exact bytes and checksum. It requires at least one canonical identity column, `vin` or `plate`, even if the file is empty. Qualify the mapping of provider-specific columns before ingestion. The tested CLI version was 1.5.6.
+
+### Multipart capture
+
+Use `ingest-parts` for one ordered capture spread across multiple files. Supply a private manifest with one stable key per part, its format and path, and an expected SHA-256 when the source provides a checksum. Paths are relative to the manifest or absolute. The order, keys, formats and hashes are all part of the immutable capture provenance.
+
+```json
+{
+  "source": "synthetic-local",
+  "revision": "example-02",
+  "observedAt": "2026-12-04T00:00:00Z",
+  "parts": [
+    { "key": "first", "path": "first.csv", "format": "csv" },
+    { "key": "second", "path": "second.parquet", "format": "parquet" }
+  ]
+}
+```
+
+One transaction links all original parts and records, or rolls back the entire capture. The warehouse stores each distinct input hash once and retains snapshot part number, stable part key and source row ordinal for every normalized observation. Repeating the same manifest and source bytes is idempotent. Adding, removing or reordering parts under an existing source, revision and observation timestamp is rejected. Plan staging space for all source copies plus the SQLite journal before approving any actual ingest.
 
 ## Evidence and deltas
 
-The first two schema migrations record raw files by SHA-256 and prevent adding chunks to a captured file or changing its snapshot provenance. Snapshot provenance links to the exact input, with row ordinals linking to normalized states. The import commits source, states and provenance as one transaction. Repeating the same source, revision, observed timestamp, bytes, format and license is a no-op. A differing payload or contract at the same provenance tuple fails. Stage space is required for a copy of the input and SQLite journal during ingest.
+The schema migrations record raw files by SHA-256 and prevent adding chunks to a captured file or changing its snapshot provenance. Snapshot provenance links to the exact input, with row ordinals linking to normalized states. The import commits source, states and provenance as one transaction. Repeating the same source, revision, observed timestamp, bytes, format and license is a no-op. A differing payload or contract at the same provenance tuple fails. Stage space is required for a copy of the input and SQLite journal during ingest.
 
-Only a usable VIN links vehicle states across dates. A missing VIN remains unresolved in the aggregate and the row remains in the original archived bytes. Each distinct state is stored once for a vehicle. Snapshot evidence and conflicting variants remain available through the local SQLite store. Plate history links observed values to dates without assuming a plate identifies one vehicle forever. Delta compares two ordered snapshots of the same source, counts only VINs with an unambiguous state on both sides, and reports observed changes in plate or engine number. An engine-number change is a registry observation. It does not prove a replacement event. A source test date remains distinct from the snapshot date.
+Only a usable VIN links vehicle states across dates. Rows without a usable VIN enter `unresolved_observation` as normalized local JSON with their identity hint (if any), snapshot, part and row lineage. No plate-only record is assigned automatically to a vehicle. A later matching workflow can use these records alongside independent evidence. Migration keeps legacy unresolved counts and raw inputs but cannot supply normalized rows never produced by the old adapter. Reprocess original parts into a separate warehouse if those old rows are needed. Each distinct state is stored once for a vehicle. Snapshot evidence and conflicting variants remain available through the local SQLite store. Plate history links observed values to dates without assuming a plate identifies one vehicle forever. Delta compares two ordered snapshots of the same source, counts only VINs with an unambiguous state on both sides, and reports observed changes in plate or engine number. An engine-number change is a registry observation. It does not prove a replacement event. Registration, road entry, provider test date, confirmed measurement date and snapshot observation time remain separate. A source test date or archive capture time never implies a measurement date. Explicit UTC-offset timestamps normalize to UTC. Calendar-only dates retain day precision.
+
+Raw variants and source lineage remain available even when the comparison treats separator, case or zero-padding changes as equivalent. Plate comparison uses numeric identity only for all-digit values. Engine comparison ignores differences in case, whitespace and hyphens. Genuine concurrent conflicts are excluded from comparison counts and remain in the evidence instead of being overwritten.
 
 Coverage and delta reports are local aggregates. They do not by themselves satisfy publication thresholds, authorization or validated nationwide coverage. Out-of-order observations retain their observed dates. The first migration and adapters require qualified-data profiling before selecting checkpoint granularity, evaluating source drift, or making collection changes.
 

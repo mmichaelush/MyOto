@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
-import { warehouseId } from './schema.mjs';
+import { warehouseId, warehouseVersion } from './schema.mjs';
 
 const signature = Buffer.from('MYOTO-WAREHOUSE-1\0');
 const headerSize = signature.length + 16 + 12;
@@ -127,10 +127,10 @@ export function restoreWarehouse(directory, input, output, passphrase) {
     }
     const db = new DatabaseSync(candidate, { readOnly: true });
     try {
+      const schema = db.prepare('PRAGMA user_version').get().user_version;
       if (
-        ![1, 2].includes(
-          db.prepare('PRAGMA user_version').get().user_version,
-        ) ||
+        schema < 1 ||
+        schema > warehouseVersion ||
         db.prepare('PRAGMA application_id').get().application_id !==
           warehouseId ||
         db.prepare('PRAGMA foreign_key_check').get() ||

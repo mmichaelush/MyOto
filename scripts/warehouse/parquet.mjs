@@ -12,6 +12,9 @@ const fields = [
   'maker',
   'model',
   'engineModel',
+  'registrationDate',
+  'roadStartDate',
+  'measurementDate',
 ];
 const read = "read_parquet('source')";
 
@@ -62,8 +65,8 @@ export async function* parquetRows(path) {
   const columns = new Set();
   for await (const row of query(path, 'DESCRIBE SELECT * FROM ' + read))
     columns.add(row.column_name);
-  if (!columns.has('vin'))
-    throw new Error('Parquet source is missing the canonical VIN field');
+  if (!columns.has('vin') && !columns.has('plate'))
+    throw new Error('Parquet source is missing canonical identity fields');
 
   // Names come from the fixed allowlist. Cast numbers in DuckDB so JavaScript
   // does not silently round large identifiers or odometer values at decode time.

@@ -1,4 +1,5 @@
 export const warehouseId = 0x4d594f54;
+export const warehouseVersion = 3;
 
 export function openSchema(db) {
   db.exec(
@@ -65,7 +66,11 @@ export function openSchema(db) {
         PRAGMA application_id = ${warehouseId};
         PRAGMA user_version = 1;
       `);
-    } else if (![1, 2].includes(version) || application !== warehouseId) {
+    } else if (
+      version < 1 ||
+      version > warehouseVersion ||
+      application !== warehouseId
+    ) {
       throw new Error('Unsupported warehouse schema version');
     }
     if (version < 2) {
@@ -83,6 +88,81 @@ export function openSchema(db) {
           SELECT RAISE(ABORT, 'Snapshot provenance is immutable');
         END;
         PRAGMA user_version = 2;
+      `);
+    }
+    if (version < 3) {
+      db.exec(`
+        ALTER TABLE snapshot ADD COLUMN parts_sealed INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE vehicle_state ADD COLUMN registration_date TEXT;
+        ALTER TABLE vehicle_state ADD COLUMN road_start_date TEXT;
+        ALTER TABLE vehicle_state ADD COLUMN measurement_date TEXT;
+
+        CREATE TABLE snapshot_part (
+          snapshot INTEGER NOT NULL REFERENCES snapshot(id),
+          part_number INTEGER NOT NULL CHECK (part_number > 0),
+          part_key TEXT NOT NULL,
+          format TEXT NOT NULL,
+          sha TEXT NOT NULL REFERENCES raw_object(sha),
+          PRIMARY KEY (snapshot, part_number),
+          UNIQUE (snapshot, part_key)
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX snapshot_part_raw_object ON snapshot_part(sha);
+        INSERT INTO snapshot_part SELECT id, 1, 'primary', format, sha FROM snapshot;
+        UPDATE snapshot SET parts_sealed=1;
+
+        DROP VIEW plate_history;
+        ALTER TABLE evidence RENAME TO evidence_v2;
+        CREATE TABLE evidence (
+          snapshot INTEGER NOT NULL,
+          row_number INTEGER NOT NULL,
+          part_number INTEGER NOT NULL,
+          source_row INTEGER NOT NULL,
+          state INTEGER NOT NULL REFERENCES vehicle_state(id),
+          PRIMARY KEY (snapshot, row_number),
+          UNIQUE (snapshot, part_number, source_row),
+          FOREIGN KEY (snapshot, part_number) REFERENCES snapshot_part(snapshot, part_number)
+        ) STRICT, WITHOUT ROWID;
+        INSERT INTO evidence SELECT snapshot, row_number, 1, row_number, state FROM evidence_v2;
+        DROP TABLE evidence_v2;
+        CREATE INDEX evidence_state ON evidence(state, snapshot);
+        CREATE VIEW plate_history AS
+          SELECT DISTINCT state.vehicle, state.plate, snapshot.observed, snapshot.source
+          FROM evidence JOIN snapshot ON snapshot.id = evidence.snapshot
+          JOIN vehicle_state state ON state.id = evidence.state WHERE state.plate IS NOT NULL;
+
+        CREATE TABLE unresolved_observation (
+          snapshot INTEGER NOT NULL,
+          row_number INTEGER NOT NULL,
+          part_number INTEGER NOT NULL,
+          source_row INTEGER NOT NULL,
+          reason TEXT NOT NULL CHECK (reason IN ('missing-vin', 'invalid-vin')),
+          normalized TEXT NOT NULL CHECK (json_valid(normalized)),
+          PRIMARY KEY (snapshot, row_number),
+          UNIQUE (snapshot, part_number, source_row),
+          FOREIGN KEY (snapshot, part_number) REFERENCES snapshot_part(snapshot, part_number)
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX unresolved_plate ON unresolved_observation(json_extract(normalized, '$.plate'));
+
+        DROP TRIGGER sealed_raw_chunk_no_insert;
+        CREATE TRIGGER sealed_raw_chunk_no_insert BEFORE INSERT ON raw_chunk
+        WHEN EXISTS (SELECT 1 FROM snapshot_part WHERE sha=NEW.sha) BEGIN
+          SELECT RAISE(ABORT, 'Raw object is sealed');
+        END;
+        CREATE TRIGGER snapshot_part_no_insert BEFORE INSERT ON snapshot_part
+        WHEN EXISTS (SELECT 1 FROM snapshot WHERE id=NEW.snapshot AND parts_sealed=1) BEGIN
+          SELECT RAISE(ABORT, 'Snapshot parts are sealed');
+        END;
+        CREATE TRIGGER snapshot_part_no_update BEFORE UPDATE ON snapshot_part BEGIN
+          SELECT RAISE(ABORT, 'Snapshot parts are immutable');
+        END;
+        CREATE TRIGGER snapshot_part_no_delete BEFORE DELETE ON snapshot_part BEGIN
+          SELECT RAISE(ABORT, 'Snapshot parts are immutable');
+        END;
+        CREATE TRIGGER snapshot_seal_no_update BEFORE UPDATE OF parts_sealed ON snapshot
+        WHEN OLD.parts_sealed=1 BEGIN
+          SELECT RAISE(ABORT, 'Snapshot parts are sealed');
+        END;
+        PRAGMA user_version = 3;
       `);
     }
     db.exec('COMMIT');
