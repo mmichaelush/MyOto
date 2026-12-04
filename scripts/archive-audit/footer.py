@@ -248,8 +248,19 @@ def inspect_remote(entry, fetch=fetch_range, pace=time.sleep):
     return {**result, "footer_bytes": length, "footer_sha256": hashlib.sha256(footer).hexdigest()}
 
 
+def compare_catalog(columns, provider_fields):
+    actual = {col["name"] for col in columns if not col["children"]}
+    expected = set(provider_fields)
+    return {
+        "provider_fields_missing": sorted(expected - actual),
+        "footer_fields_not_catalogued": sorted(actual - expected),
+    }
+
+
 def read_manifest():
-    return json.loads(MANIFEST.read_text(encoding="utf-8"))["objects"]
+    data = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    fields = {src["dataset"]: src["provider_schema"]["fields"] for src in data["sources"]}
+    return [{**entry, "provider_fields": fields[entry["dataset"]]} for entry in data["objects"]]
 
 
 def main():
@@ -271,6 +282,10 @@ def main():
             time.sleep(0.8)
             try:
                 result.update(outcome="verified", **inspect_remote(entry))
+                diff = compare_catalog(result["columns"], entry["provider_fields"])
+                result.update(diff)
+                if diff["provider_fields_missing"]:
+                    result["outcome"] = "provider-schema-mismatch"
             except urllib.error.HTTPError as error:
                 result.update(outcome="http-error", status=error.code)
                 deferred = error.code in (401, 403, 418, 429, 500, 502, 503, 504)

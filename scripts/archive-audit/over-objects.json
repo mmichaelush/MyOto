@@ -4,17 +4,83 @@
     {
       "dataset": "odometer",
       "resource_id": "56063a99-8a3e-4ff4-912e-5966c0279bad",
-      "manifest": "https://www.over.org.il/api/append/abb8cecc-c4ae-45c9-8526-30f379b312b1/history/files?table=append_shinui_mivne_abb8cecc_56063a99"
+      "manifest": "https://www.over.org.il/api/append/abb8cecc-c4ae-45c9-8526-30f379b312b1/history/files?table=append_shinui_mivne_abb8cecc_56063a99",
+      "provider_schema": {
+        "url": "https://www.over.org.il/api/append/abb8cecc-c4ae-45c9-8526-30f379b312b1/schema?table=append_shinui_mivne_abb8cecc_56063a99",
+        "fields": [
+          "mispar_rechev",
+          "mispar_manoa",
+          "kilometer_test_aharon",
+          "shinui_mivne_ind",
+          "gapam_ind",
+          "shnui_zeva_ind",
+          "shinui_zmig_ind",
+          "rishum_rishon_dt",
+          "mkoriut_nm",
+          "first_seen"
+        ],
+        "key": null,
+        "track_changes": false,
+        "first_seen_column": "first_seen",
+        "last_seen_column": "last_seen",
+        "supports_as_of": true,
+        "tier": "cold"
+      }
     },
     {
       "dataset": "fleet",
       "resource_id": "053cea08-09bc-40ec-8f7a-156f0677aff3",
-      "manifest": "https://www.over.org.il/api/append/e437ab0b-c247-4d35-b2c4-79c2d19dbabd/history/files?table=append_private_and_commercial_vehicles_e437ab0b"
+      "manifest": "https://www.over.org.il/api/append/e437ab0b-c247-4d35-b2c4-79c2d19dbabd/history/files?table=append_private_and_commercial_vehicles_e437ab0b",
+      "provider_schema": {
+        "url": "https://www.over.org.il/api/append/e437ab0b-c247-4d35-b2c4-79c2d19dbabd/schema?table=append_private_and_commercial_vehicles_e437ab0b",
+        "fields": [
+          "mispar_rechev",
+          "tozeret_cd",
+          "sug_degem",
+          "tozeret_nm",
+          "degem_cd",
+          "degem_nm",
+          "ramat_gimur",
+          "ramat_eivzur_betihuty",
+          "kvutzat_zihum",
+          "shnat_yitzur",
+          "degem_manoa",
+          "mivchan_acharon_dt",
+          "tokef_dt",
+          "baalut",
+          "misgeret",
+          "tzeva_cd",
+          "tzeva_rechev",
+          "zmig_kidmi",
+          "zmig_ahori",
+          "sug_delek_nm",
+          "horaat_rishum",
+          "moed_aliya_lakvish",
+          "kinuy_mishari",
+          "first_seen"
+        ],
+        "key": "mispar_rechev",
+        "track_changes": true,
+        "first_seen_column": "first_seen",
+        "last_seen_column": "last_seen",
+        "supports_as_of": true,
+        "tier": "hot"
+      }
     },
     {
       "dataset": "ownership",
       "resource_id": "bb2355dc-9ec7-4f06-9c3f-3344672171da",
-      "manifest": "https://www.over.org.il/api/append/abb8cecc-c4ae-45c9-8526-30f379b312b1/history/files?table=append_shinui_mivne_abb8cecc_bb2355dc"
+      "manifest": "https://www.over.org.il/api/append/abb8cecc-c4ae-45c9-8526-30f379b312b1/history/files?table=append_shinui_mivne_abb8cecc_bb2355dc",
+      "provider_schema": {
+        "url": "https://www.over.org.il/api/append/abb8cecc-c4ae-45c9-8526-30f379b312b1/schema?table=append_shinui_mivne_abb8cecc_bb2355dc",
+        "fields": ["mispar_rechev", "baalut_dt", "baalut", "first_seen"],
+        "key": null,
+        "track_changes": false,
+        "first_seen_column": "first_seen",
+        "last_seen_column": "last_seen",
+        "supports_as_of": true,
+        "tier": "cold"
+      }
     }
   ],
   "objects": [
