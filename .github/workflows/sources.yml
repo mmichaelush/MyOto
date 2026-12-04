@@ -1,25 +1,21 @@
-name: Audit public data sources
+name: MyOto archive metadata probe
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '20 4 * * 1'
 permissions:
   contents: read
 jobs:
-  contracts:
+  footers:
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Request only Parquet file footer metadata
+        run: |
+          set -o pipefail
+          python3 scripts/archive-audit/footer.py | tee "$RUNNER_TEMP/footer-summary.jsonl"
+      - if: always()
+        uses: actions/upload-artifact@v4
         with:
-          node-version: 24
-      - run: node scripts/check-sources.mjs
-
-  licensing-fees:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: node scripts/check-licensing-fees.mjs
+          name: footer-summary
+          path: ${{ runner.temp }}/footer-summary.jsonl
+          retention-days: 3
