@@ -1,6 +1,6 @@
 # Snapshot collection and storage preflight
 
-Issue [#23](https://github.com/mmichaelush/MyOto/issues/23) covers the start of stages 4–6 of the [master plan](master-plan.md). The active engine workflow has a configured snapshot secret by name and no entries in the visible workflow run history. The historical platform cause is unverified. Its schedule is the eighth of each month, UTC. Invoking the current workflow directly would run full captures. First use the metadata preflight and establish storage, recovery and load budgets.
+Issue [#23](https://github.com/mmichaelush/MyOto/issues/23) covers the start of stages 4–6 of the [master plan](master-plan.md). The active engine workflow has a configured snapshot secret by name and no entries in the visible workflow run history. The historical platform cause is unverified. Its schedule is the eighth of each month, UTC. The former workflow launched full captures on dispatch. Use the revised metadata-only mode for diagnostics. First use the metadata preflight and establish storage, recovery and load budgets.
 
 ```powershell
 node --use-system-ca scripts/snapshot-preflight.mjs --storage C:/
