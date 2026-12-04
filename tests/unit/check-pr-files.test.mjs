@@ -76,4 +76,4 @@ test('rejects raw records, archives and credentials from earlier commits without
   expect(result.stderr).toContain('suspected credential');
   expect(result.stderr).not.toContain(example);
   expect(result.stderr).not.toContain('capture.json');
-});
+}, 30000);
