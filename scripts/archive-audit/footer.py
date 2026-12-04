@@ -339,6 +339,7 @@ class RangeBudget:
         return seconds
 
     def request(self, read, length):
+        self.remaining()
         if length > self.remaining_bytes:
             raise TimeoutError("metadata traffic budget exhausted")
         self.remaining_bytes -= length
