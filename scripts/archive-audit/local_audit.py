@@ -2,12 +2,23 @@ import argparse
 import hashlib
 import json
 import re
-import shutil
 import subprocess
+import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from footer import MAX_FOOTER, compare_catalog, decode_footer, read_manifest
+if sys.argv[1:] != ["--worker"]:
+    from footer import MAX_FOOTER, compare_catalog, decode_footer, read_manifest
+
+DUCKDB_VERSION = "1.4.4"
+ROLES = {
+    "vehicle_key": "mispar_rechev", "manufacture_year": "shnat_yitzur",
+    "first_road_year": "moed_aliya_lakvish", "first_registration_year": "rishum_rishon_dt",
+    "odometer": "kilometer_test_aharon", "inspection_date": "mivchan_acharon_dt",
+    "vin": "misgeret", "engine_serial": "mispar_manoa", "start": "first_seen", "end": "last_seen",
+}
+AXES = ("manufacture_year", "first_road_year", "first_registration_year")
 
 
 def quote(identifier):
@@ -21,36 +32,26 @@ def literal(value):
 def full_year(value, manufacture=False):
     value = f"trim(cast({value} AS VARCHAR))"
     if manufacture:
-        return f"CASE WHEN regexp_full_match({value}, '[0-9]{{4}}') THEN try_cast({value} AS INTEGER) END"
-    patterns = (
-        ("[0-9]{4}-[0-9]{2}-[0-9]{2}", "%Y-%m-%d"),
-        ("[0-9]{4}-[0-9]{2}", "%Y-%m"),
-        ("[0-9]{8}", "%Y%m%d"),
-        ("[0-9]{6}", "%Y%m"),
-    )
-    choices = " ".join(
-        f"WHEN regexp_full_match({value}, '{pattern}') THEN year(try_strptime({value}, '{fmt}'))"
-        for pattern, fmt in patterns
-    )
-    return f"CASE {choices} END"
+        year = f"CASE WHEN regexp_full_match({value}, '[0-9]{{4}}') THEN try_cast({value} AS INTEGER) END"
+    else:
+        patterns = (
+            ("[0-9]{4}-[0-9]{2}-[0-9]{2}", "%Y-%m-%d"),
+            ("[0-9]{4}-[0-9]{2}", "%Y-%m"),
+            ("[0-9]{8}", "%Y%m%d"),
+            ("[0-9]{6}", "%Y%m"),
+        )
+        choices = " ".join(
+            f"WHEN regexp_full_match({value}, '{pattern}') THEN year(try_strptime({value}, '{fmt}'))"
+            for pattern, fmt in patterns
+        )
+        year = f"CASE {choices} END"
+    return f"CASE WHEN ({year}) BETWEEN 1886 AND year(current_date) THEN ({year}) END"
 
 
 def find_paths(columns, dataset):
-    roles = {
-        "vehicle_key": "mispar_rechev",
-        "manufacture_year": "shnat_yitzur",
-        "first_road_year": "moed_aliya_lakvish",
-        "first_registration_year": "rishum_rishon_dt",
-        "odometer": "kilometer_test_aharon",
-        "inspection_date": "mivchan_acharon_dt",
-        "vin": "misgeret",
-        "engine_serial": "mispar_manoa",
-        "start": "first_seen",
-        "end": "last_seen",
-    }
-    found = {role: field if field in columns else None for role, field in roles.items()}
+    found = {role: field if field in columns else None for role, field in ROLES.items()}
     if not found["vehicle_key"]:
-        raise ValueError(f"expected vehicle key not found for {dataset}")
+        raise ValueError("expected plate column is absent")
     return found
 
 
@@ -59,20 +60,17 @@ def scalar_field(roles, role):
     return quote(field) if field else "NULL"
 
 
-def aggregate_sql(path, roles, as_of=None):
-    key = scalar_field(roles, "vehicle_key")
+def aggregate_sql(paths, roles, as_of=None, suspicious_above=1_000_000):
+    source = ", ".join(literal(path) for path in paths)
     mileage = scalar_field(roles, "odometer")
-    def present(role):
-        expr = scalar_field(roles, role)
-        return f"count(*) FILTER (WHERE nullif(trim(cast({expr} AS VARCHAR)), '') IS NOT NULL)"
-    select = f"""
-        nullif(trim(cast({key} AS VARCHAR)), '') AS vehicle_key,
-        {full_year(scalar_field(roles, "manufacture_year"), manufacture=True)} AS manufacture_year,
-        {full_year(scalar_field(roles, "first_road_year"))} AS first_road_year,
-        {full_year(scalar_field(roles, "first_registration_year"))} AS first_registration_year,
-        {mileage} AS mileage_raw,
-        try_cast({mileage} AS DOUBLE) AS mileage
-    """
+
+    def clean_text(role):
+        return f"nullif(trim(cast({scalar_field(roles, role)} AS VARCHAR)), '')"
+
+    years = ", ".join(
+        f"{full_year(scalar_field(roles, axis), axis == 'manufacture_year')} AS {axis}"
+        for axis in AXES
+    )
     predicate = ""
     if as_of is not None:
         start = scalar_field(roles, "start")
@@ -80,51 +78,120 @@ def aggregate_sql(path, roles, as_of=None):
         instant = f"TIMESTAMPTZ {literal(as_of)}"
         predicate = (f" WHERE try_cast({start} AS TIMESTAMPTZ) <= {instant}"
                      f" AND ({end} IS NULL OR try_cast({end} AS TIMESTAMPTZ) > {instant})")
-    coverage = """
-        count(*) AS rows,
-        count(vehicle_key) AS rows_with_key,
-        count(DISTINCT vehicle_key) AS distinct_keys,
-        count(*) FILTER (WHERE mileage_raw IS NULL) AS odometer_null,
-        count(*) FILTER (WHERE mileage = 0) AS odometer_zero,
-        count(*) FILTER (WHERE isfinite(mileage) AND mileage > 0) AS odometer_positive,
-        count(*) FILTER (WHERE mileage_raw IS NOT NULL AND
-                         (mileage IS NULL OR NOT isfinite(mileage) OR mileage < 0)) AS odometer_invalid
-    """
-    return f"""
-      SET TimeZone='UTC';
-      WITH input AS (SELECT * FROM read_parquet({literal(path)}){predicate}),
-      cleaned AS (SELECT {select} FROM input),
-      distribution AS (
-        SELECT 'manufacture_year' AS axis, manufacture_year AS year, {coverage} FROM cleaned GROUP BY 2
-        UNION ALL
-        SELECT 'first_road_year', first_road_year, {coverage} FROM cleaned GROUP BY 2
-        UNION ALL
-        SELECT 'first_registration_year', first_registration_year, {coverage} FROM cleaned GROUP BY 2
-        UNION ALL
-        SELECT 'all', NULL, {coverage} FROM cleaned
-      ),
-      availability AS (
-        SELECT {present("inspection_date")} AS rows_with_inspection_date_value,
-               {present("vin")} AS rows_with_vin_value,
-               {present("engine_serial")} AS rows_with_engine_serial_value
-        FROM input
-      )
-      SELECT * FROM distribution CROSS JOIN availability ORDER BY axis, year NULLS FIRST;
-    """
 
-
-def duckdb_query(executable, sql):
-    # Native DuckDB binary trusted by the local operator. SQL is passed on stdin.
-    proc = subprocess.run(
-        [executable, "-batch", "-bail", "-json"],
-        input=sql, text=True, encoding="utf-8", capture_output=True, timeout=1800,
+    status = (
+        "CASE WHEN mileage_raw IS NULL THEN 'missing' "
+        "WHEN NOT regexp_full_match(trim(cast(mileage_raw AS VARCHAR)), '[0-9]+(\\.0+)?') "
+        "OR mileage IS NULL THEN 'invalid' WHEN mileage = 0 THEN 'zero' "
+        f"WHEN mileage > {suspicious_above} THEN 'suspicious' ELSE 'positive' END"
+        if roles["odometer"] else "'field_absent'"
     )
+    axes = ", ".join(
+        f"('{axis}', CASE WHEN {axis} IS NULL THEN 'unknown' "
+        f"WHEN {axis} < 2017 THEN 'before_2017' ELSE 'since_2017' END)"
+        for axis in AXES
+    )
+    counts = {
+        "rows": "count(*)", "rows_with_plate": "count(plate)",
+        "distinct_plates": "count(DISTINCT plate)",
+        "distinct_plates_with_positive_odometer": "count(DISTINCT plate) FILTER (WHERE status = 'positive')",
+        "rows_with_inspection_date_value": "count(inspection_date)",
+        "rows_with_vin_value": "count(vin)",
+        "rows_with_engine_serial_value": "count(engine_serial)",
+    }
+    counts.update({f"odometer_{label}": f"count(*) FILTER (WHERE status = '{label}')"
+                   for label in ("missing", "field_absent", "invalid", "zero", "positive", "suspicious")})
+    totals = ", ".join(f"{expression} AS {name}" for name, expression in counts.items())
+    dedup = "DISTINCT " if len(paths) > 1 else ""
+    return f"""
+      WITH input AS (SELECT {dedup}* FROM read_parquet([{source}]){predicate}),
+      cleaned AS (
+        SELECT {clean_text("vehicle_key")} AS plate, {years},
+               {mileage} AS mileage_raw, try_cast({mileage} AS BIGINT) AS mileage,
+               {clean_text("inspection_date")} AS inspection_date, {clean_text("vin")} AS vin,
+               {clean_text("engine_serial")} AS engine_serial
+        FROM input
+      ),
+      classified AS (SELECT *, {status} AS status FROM cleaned),
+      cohorts AS (
+        SELECT c.*, axis, cohort FROM classified c CROSS JOIN LATERAL
+        (VALUES ('all', 'all'), {axes}) AS labels(axis, cohort)
+      ),
+      coverage AS (
+        SELECT axis, cohort, {totals} FROM cohorts GROUP BY 1, 2
+      ),
+      repeats AS (
+        SELECT axis, cohort, count(*) AS distinct_plates_with_multiple_positive_values
+        FROM (
+          SELECT axis, cohort, plate FROM cohorts
+          WHERE status = 'positive' AND plate IS NOT NULL
+          GROUP BY 1, 2, 3 HAVING count(DISTINCT mileage) >= 2
+        ) candidate_plates GROUP BY 1, 2
+      ),
+      labels AS (
+        SELECT 'all' AS axis, 'all' AS cohort
+        UNION ALL SELECT * FROM (VALUES {", ".join(f"('{axis}', '{cohort}')" for axis in AXES for cohort in ("before_2017", "since_2017", "unknown"))})
+      )
+      SELECT labels.*, {", ".join(f"coalesce(coverage.{name}, 0) AS {name}" for name in counts)},
+             coalesce(repeats.distinct_plates_with_multiple_positive_values, 0)
+               AS distinct_plates_with_multiple_positive_values
+      FROM labels LEFT JOIN coverage USING (axis, cohort) LEFT JOIN repeats USING (axis, cohort)
+      ORDER BY axis, cohort;
+    """
+
+
+def run_worker():
+    import duckdb
+
+    if duckdb.__version__ != DUCKDB_VERSION:
+        raise ValueError("unexpected DuckDB version")
+    request = json.load(sys.stdin)
+    with duckdb.connect(config={
+        "autoload_known_extensions": "false", "autoinstall_known_extensions": "false",
+        "allow_unsigned_extensions": "false", "threads": "2", "memory_limit": "512MB",
+        "temp_directory": request["scratch"], "max_temp_directory_size": "512MB",
+    }) as con:
+        con.execute("SET TimeZone = 'UTC'")
+        con.execute("SET allowed_paths = ?", [request["paths"]])
+        con.execute("SET enable_external_access = false")
+        con.execute("SET lock_configuration = true")
+        # Time-zone settings and all I/O restrictions are locked before reading.
+        if request["decode"]:
+            for path in request["paths"]:
+                con.execute("SELECT bit_xor(hash(COLUMNS(*))) FROM read_parquet(?)", [path]).fetchone()
+        if request["as_of"]:
+            paths = ", ".join(map(literal, request["paths"]))
+            start = scalar_field(request["roles"], "start")
+            end = scalar_field(request["roles"], "end")
+            invalid = con.execute(f"""
+                SELECT count(*) FROM read_parquet([{paths}])
+                WHERE try_cast({start} AS TIMESTAMPTZ) IS NULL
+                   OR ({end} IS NOT NULL AND
+                       (try_cast({end} AS TIMESTAMPTZ) IS NULL OR
+                        try_cast({end} AS TIMESTAMPTZ) <= try_cast({start} AS TIMESTAMPTZ)))
+            """).fetchone()[0]
+            if invalid:
+                raise ValueError("invalid observation interval")
+        cursor = con.execute(request["sql"])
+        keys = [column[0] for column in cursor.description]
+        print(json.dumps([dict(zip(keys, row)) for row in cursor.fetchall()]))
+
+def duckdb_query(sql, files, decode=False, as_of=False, roles=None, timeout=300):
+    request = {"paths": list(map(str, files)), "sql": sql, "decode": decode, "as_of": as_of, "roles": roles}
+    # Keep intermediate spill in the same approved storage as the input. The
+    # parent removes it even when the worker hits its process deadline.
+    with tempfile.TemporaryDirectory(prefix="myoto-audit-", dir=files[0].parent) as scratch:
+        request["scratch"] = scratch
+        proc = subprocess.run(
+            [sys.executable, "-I", str(Path(__file__).resolve()), "--worker"],
+            input=json.dumps(request), text=True, encoding="utf-8", capture_output=True, timeout=timeout,
+        )
     if proc.returncode:
-        raise ValueError("DuckDB validation failed; no provider values are printed")
+        raise ValueError("DuckDB validation failed")
     return json.loads(proc.stdout)
 
 
-def inspect_local(file, entry, independently_expected):
+def inspect_local(file, entry, independently_expected=None):
     before = file.stat()
     if before.st_size != entry["bytes"]:
         raise ValueError("file length does not match manifest")
@@ -149,65 +216,122 @@ def inspect_local(file, entry, independently_expected):
     return before, checksum, hashlib.sha256(content).hexdigest(), footer
 
 
+def same_state(left, right):
+    return all(getattr(left, name) == getattr(right, name)
+               for name in ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns"))
+
+
+def verify_unchanged(file, stat, checksum):
+    if not same_state(stat, file.stat()):
+        raise ValueError("input changed during audit")
+    with file.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != checksum or not same_state(stat, file.stat()):
+            raise ValueError("input changed during audit")
+
+
+def inspect_parts(files, entries, expected_sha=None, expected_footer=None, decode=False, as_of=None,
+                  suspicious_above=1_000_000):
+    snapshot_fields = ("dataset", "kind", "closed_month")
+    if len(set(files)) != len(files) or len({entry["id"] for entry in entries}) != len(entries):
+        raise ValueError("duplicate input part")
+    if len({tuple(entry[key] for key in snapshot_fields) for entry in entries}) != 1:
+        raise ValueError("parts must share a dataset, archive kind and close month")
+    if entries[0]["kind"] == "full" and len({
+        (entry.get("first_seen_min"), entry.get("first_seen_max")) for entry in entries
+    }) != 1:
+        raise ValueError("full parts do not share a capture window")
+    observed = [inspect_local(file, entry, expected_sha) for file, entry in zip(files, entries)]
+    if expected_footer and observed[0][2] != expected_footer:
+        raise ValueError("local footer differs from the recorded remote footer")
+    columns = observed[0][3]["columns"]
+    if any(item[3]["columns"] != columns for item in observed):
+        raise ValueError("parts have different footer schemas")
+    roles = find_paths({column["name"] for column in columns if not column["children"]}, entries[0]["dataset"])
+    if as_of and not (roles["start"] and roles["end"]):
+        raise ValueError("file lacks explicit validity interval fields")
+    if any(not same_state(stat, f.stat()) for f, (stat, *_rest) in zip(files, observed)):
+        raise ValueError("input changed before audit")
+    coverage = duckdb_query(aggregate_sql(files, roles, as_of, suspicious_above), files, decode, as_of, roles)
+    source_rows = sum(footer["rows"] for _, _, _, footer in observed)
+    totals = next(row for row in coverage if row["axis"] == "all")
+    if totals["rows"] > source_rows or (as_of is None and len(files) == 1 and totals["rows"] != source_rows):
+        raise ValueError("decoded population differs from Parquet metadata")
+    for file, (stat, checksum, _, _) in zip(files, observed):
+        verify_unchanged(file, stat, checksum)
+    return {
+        "validation_level": "all_columns_decoded" if decode or len(files) > 1 else "coverage_columns_decoded",
+        "parts": [{
+            "id": entry["id"], "bytes": stat.st_size, "file_sha256_computed": sha,
+            "file_sha256_independently_matched": bool(expected_sha), "footer_sha256": footer_sha,
+            "footer_sha256_matched": bool(expected_footer),
+            "footer_rows": footer["rows"], "row_groups": footer["row_groups"],
+        } for entry, (stat, sha, footer_sha, footer) in zip(entries, observed)],
+        "footer_schema": columns, "roles": roles,
+        "catalog_comparison": compare_catalog(columns, entries[0]["provider_fields"]),
+        "as_of_fragment_utc": as_of, "source_rows": source_rows,
+        "exact_duplicate_rows": source_rows - totals["rows"] if as_of is None else None,
+        "all_columns_decoded": decode or len(files) > 1,
+        "positive_odometer_ceiling_km": suspicious_above,
+        "verified_vehicle_identities": None, "readings_with_proven_measurement_date": None,
+        "coverage": coverage,
+    }
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Audit an already acquired local OVER Parquet file.")
-    parser.add_argument("--id", required=True)
-    parser.add_argument("--file", type=Path, required=True)
-    parser.add_argument("--duckdb", default="duckdb", help="Path to a trusted local DuckDB CLI.")
-    parser.add_argument("--sha256", help="Expected full-file SHA-256 from an independent source.")
-    parser.add_argument("--footer-sha256", help="Expected footer SHA-256 from the bounded remote probe.")
-    parser.add_argument("--decode", action="store_true", help="Also force DuckDB to read every column.")
+    parser = argparse.ArgumentParser(description="Audit already acquired local OVER Parquet parts.")
+    parser.add_argument("--id", required=True, action="append")
+    parser.add_argument("--file", type=Path, required=True, action="append")
+    parser.add_argument("--sha256", help="Independently supplied full-file SHA-256 for one part.")
+    parser.add_argument("--footer-sha256", help="Previously verified footer SHA-256 for one part.")
+    parser.add_argument("--decode", action="store_true", help="Force DuckDB to read every column.")
     parser.add_argument("--as-of", help="ISO UTC instant, for fleet closed-history fragments only.")
+    parser.add_argument("--suspicious-above-km", type=int, default=1_000_000)
     args = parser.parse_args()
-    entry = next((item for item in read_manifest() if item["id"] == args.id), None)
-    if not entry:
-        parser.error("unknown manifest object ID")
+    manifest = {entry["id"]: entry for entry in read_manifest()}
+    if len(args.id) != len(args.file) or set(args.id) - manifest.keys():
+        parser.error("provide one known --id per --file")
+    if (args.sha256 or args.footer_sha256) and len(args.id) != 1:
+        parser.error("independent checksum checks require a single part")
+    if args.suspicious_above_km < 1:
+        parser.error("odometer threshold must be positive")
     for expected in (args.sha256, args.footer_sha256):
         if expected and not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
             parser.error("hashes must be 64 hexadecimal characters")
     as_of = None
     if args.as_of:
         try:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)", args.as_of):
+                raise ValueError()
             date = datetime.fromisoformat(args.as_of.replace("Z", "+00:00"))
+            if date.utcoffset() is None or date.utcoffset().total_seconds() != 0:
+                raise ValueError()
+            if any(manifest[part]["dataset"] != "fleet" for part in args.id):
+                raise ValueError()
+            as_of = date.isoformat()
         except ValueError:
-            parser.error("expected an ISO UTC timestamp")
-        if date.utcoffset() is None or date.utcoffset().total_seconds() != 0 or entry["dataset"] != "fleet":
-            parser.error("as-of requires UTC and a fleet history manifest object")
-        as_of = date.isoformat()
-    exe = shutil.which(args.duckdb)
-    if not exe:
-        parser.error("local DuckDB CLI not found; provide --duckdb")
+            parser.error("as-of requires a UTC timestamp and fleet history parts")
     try:
-        file = args.file.resolve(strict=True)
-        if not file.is_file() or any((parent / ".git").exists() for parent in file.parents):
-            raise ValueError("use a file in approved local storage outside a Git worktree")
-        before, sha, footer_sha, footer = inspect_local(file, entry, args.sha256.lower() if args.sha256 else None)
-        if args.footer_sha256 and footer_sha != args.footer_sha256.lower():
-            raise ValueError("local footer differs from the recorded remote footer")
-        columns = {column["name"] for column in footer["columns"] if not column["children"]}
-        roles = find_paths(columns, entry["dataset"])
-        if as_of and not (roles["start"] and roles["end"]):
-            raise ValueError("file lacks explicit validity interval fields")
-        if args.decode:
-            duckdb_query(exe, f"SELECT bit_xor(hash(COLUMNS(*))) FROM read_parquet({literal(file)});")
-        data = duckdb_query(exe, aggregate_sql(file, roles, as_of))
-        totals = next(row for row in data if row["axis"] == "all")
-        if as_of is None and totals["rows"] != footer["rows"]:
-            raise ValueError("decoded population differs from Parquet metadata")
-        after = file.stat()
-        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
-            raise ValueError("input changed during audit")
-    except (ValueError, OSError, subprocess.SubprocessError, KeyError, StopIteration) as error:
-        # Keep paths, data, and DuckDB messages off stdout/stderr.
-        raise SystemExit(str(error) if type(error) is ValueError else "local file audit failed") from None
-    print(json.dumps({
-        "id": args.id, "bytes": before.st_size, "file_sha256": sha, "footer_sha256": footer_sha,
-        "matched_expected_sha256": bool(args.sha256), "matched_expected_footer": bool(args.footer_sha256),
-        "footer": footer, "catalog_comparison": compare_catalog(footer["columns"], entry["provider_fields"]),
-        "roles": roles, "as_of_fragment_utc": as_of,
-        "all_columns_decoded": args.decode, "coverage": data,
-    }, ensure_ascii=True, indent=2))
+        files = [file.resolve(strict=True) for file in args.file]
+        for file in files:
+            if (not file.is_file() or not re.fullmatch(r"[A-Za-z0-9_. -]+\.parquet", file.name, re.I)
+                    or any((parent / ".git").exists() for parent in file.parents)
+                    or any(char in str(file) for char in ("*", "?", "[", "]"))):
+                raise ValueError("use a regular Parquet file outside Git and without wildcard characters")
+        report = inspect_parts(
+            files, [manifest[part] for part in args.id], args.sha256.lower() if args.sha256 else None,
+            args.footer_sha256.lower() if args.footer_sha256 else None, args.decode, as_of,
+            args.suspicious_above_km,
+        )
+    except (ValueError, OSError, subprocess.SubprocessError, KeyError, StopIteration):
+        raise SystemExit("local audit failed; check file access, manifest agreement, integrity and DuckDB setup") from None
+    print(json.dumps(report, ensure_ascii=True, indent=2))
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--worker"]:
+        try:
+            run_worker()
+        except Exception:
+            raise SystemExit("local DuckDB worker failed") from None
+    else:
+        main()
