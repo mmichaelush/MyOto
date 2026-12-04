@@ -7,3 +7,4 @@
 *.yml text eol=lf
 src/data/catalog.json linguist-generated=true
 src/data/cohorts.json linguist-generated=true
+.githooks/* text eol=lf

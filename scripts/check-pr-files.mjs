@@ -18,7 +18,7 @@ const lines = (...args) =>
     .split('\n')
     .filter(Boolean);
 const restrictedPath =
-  /(?:^|\/)(?:\.env[^/]*|raw-data|snapshots|archives|private-data|research-data)(?:\/|$)|\.(?:sqlite3?|db|parquet|warc(?:\.gz)?|pem|pfx|key|zip|gz|7z|rar|tar|bz2|xz|zst)$/i;
+  /(?:^|\/)(?:\.env[^/]*|raw-data|snapshots|archives|private-data|research-data)(?:\/|$)|\.(?:sqlite3?|db|parquet|myotobak|warc(?:\.gz)?|pem|pfx|key|zip|gz|7z|rar|tar|bz2|xz|zst)$/i;
 const archiveSignatures = [
   '504b0304',
   '504b0506',
@@ -78,6 +78,9 @@ function inspectBlob(path, oid) {
     return 'file exceeds 50 MiB';
 
   const blob = git('cat-file', 'blob', oid);
+  if (blob.toString('utf8', 0, 18) === 'MYOTO-WAREHOUSE-1\0') {
+    return 'private warehouse backup';
+  }
   const signature = blob.subarray(0, 8).toString('hex');
   if (archiveSignatures.some((prefix) => signature.startsWith(prefix))) {
     return 'archive payload';

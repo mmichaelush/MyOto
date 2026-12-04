@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preflight:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'dry-run'
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -27,7 +27,8 @@ jobs:
           node-version-file: .node-version
       - run: node scripts/snapshot-preflight.mjs --storage "$RUNNER_TEMP"
   observe:
-    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'schedule' || inputs.mode == 'capture')
+    needs: preflight
+    if: vars.ENGINE_CAPTURE_APPROVED == 'true' && github.ref_name == github.event.repository.default_branch && (github.event_name == 'schedule' || inputs.mode == 'capture')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -43,10 +44,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Capture and compare monthly engine observations
+      - name: Capture and encrypt monthly engine observations
         id: capture
-        env:
-          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           if [[ -z "$SNAPSHOT_PASSPHRASE" ]]; then
@@ -73,12 +72,31 @@ jobs:
           printf '%s\n' "$SNAPSHOT_PASSPHRASE" | gpg --quiet --batch --pinentry-mode loopback \
             --passphrase-fd 0 --cipher-algo AES256 --symmetric --output "$RUNNER_TEMP/snapshot.gpg" "$temporary/current.$extension"
           echo "month=$month" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-observations-${{ matrix.fleet }}-${{ steps.capture.outputs.month }}
+          path: ${{ runner.temp }}/snapshot.gpg
+          retention-days: 80
+      - name: Compare with the previous encrypted snapshot
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONTH: ${{ steps.capture.outputs.month }}
+        shell: bash
+        run: |
+          umask 077
+          temporary=$(mktemp -d)
+          trap 'rm -rf -- "$temporary"' EXIT
+          if [[ "$FLEET" == private ]]; then extension=sqlite; else extension=json; fi
+          month=$MONTH
           prefix="engine-observations-$FLEET-"
           artifact=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
             --jq ".artifacts[] | select(.expired == false and (.name | test(\"^${prefix}[0-9]{4}-[0-9]{2}\$\"))) | select(.name < \"$prefix$month\") | [.name, .workflow_run.id] | @tsv" \
             | sort -r | sed -n '1p')
           if [[ -n "$artifact" ]]; then
             IFS=$'\t' read -r artifact_name run_id <<< "$artifact"
+            printf '%s\n' "$SNAPSHOT_PASSPHRASE" | gpg --quiet --batch --pinentry-mode loopback \
+              --passphrase-fd 0 --output "$temporary/current.$extension" --decrypt "$RUNNER_TEMP/snapshot.gpg"
             gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name "$artifact_name" --dir "$temporary/prior"
             printf '%s\n' "$SNAPSHOT_PASSPHRASE" | gpg --quiet --batch --pinentry-mode loopback \
               --passphrase-fd 0 --output "$temporary/previous.$extension" --decrypt "$temporary/prior/snapshot.gpg"
@@ -90,13 +108,7 @@ jobs:
             echo 'comparison=true' >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/upload-artifact@v4
-        if: always() && steps.capture.outputs.month != ''
-        with:
-          name: engine-observations-${{ matrix.fleet }}-${{ steps.capture.outputs.month }}
-          path: ${{ runner.temp }}/snapshot.gpg
-          retention-days: 80
-      - uses: actions/upload-artifact@v4
-        if: steps.capture.outputs.comparison == 'true'
+        if: steps.compare.outputs.comparison == 'true'
         with:
           name: engine-change-summary-${{ matrix.fleet }}-${{ steps.capture.outputs.month }}
           path: ${{ runner.temp }}/engine-change-summary.json
@@ -104,7 +116,7 @@ jobs:
 
   propose-summary:
     needs: observe
-    if: ${{ always() && github.ref_name == github.event.repository.default_branch && (github.event_name == 'schedule' || inputs.mode == 'capture') }}
+    if: ${{ always() && vars.ENGINE_CAPTURE_APPROVED == 'true' && github.ref_name == github.event.repository.default_branch && (github.event_name == 'schedule' || inputs.mode == 'capture') }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
