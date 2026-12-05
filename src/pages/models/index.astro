@@ -120,6 +120,9 @@ for (const make of catalog.makes)
     </details>
     <datalist id="model-names"></datalist>
     <p id="model-filter-status" role="status" class="muted"></p>
+    <button class="secondary" id="catalog-retry" type="button" hidden>
+      ניסיון חוזר
+    </button>
   </section>
   <section
     class="panel catalog-directory"
@@ -173,25 +176,50 @@ for (const make of catalog.makes)
   const trim = document.querySelector<HTMLInputElement>('#catalog-trim')!;
   const ownership =
     document.querySelector<HTMLSelectElement>('#catalog-ownership')!;
+  const retry = document.querySelector<HTMLButtonElement>('#catalog-retry')!;
   const makes = document.querySelector<HTMLElement>('#all-makes')!;
   const section = document.querySelector<HTMLElement>('#model-results')!;
   const grid = section.querySelector('.model-grid')!;
   const suggestions =
     document.querySelector<HTMLDataListElement>('#model-names')!;
   const base = import.meta.env.BASE_URL + 'models/';
-  let index: Promise<CatalogSearchItem[]> | undefined;
-  let facetIndex: Promise<CatalogFacetIndex> | undefined;
   let current = 0;
   const count = new Intl.NumberFormat('he-IL');
   const powertrain = [
     ...document.querySelectorAll<HTMLSelectElement>('[data-powertrain]'),
   ];
-  let powertrainIndex: Promise<PowertrainIndex> | undefined;
-  async function loadIndex<T>(path: string): Promise<T> {
-    const response = await fetch(base + path);
-    if (!response.ok) throw new Error('Catalog index unavailable');
-    return (await response.json()) as T;
+  async function loadIndex<T>(path: string, array: boolean): Promise<T> {
+    const controller = new AbortController();
+    const deadline = window.setTimeout(() => controller.abort(), 10_000);
+    try {
+      const response = await fetch(base + path, { signal: controller.signal });
+      if (!response.ok) throw new Error('Catalog index unavailable');
+      const data: unknown = await response.json();
+      if (!data || typeof data !== 'object' || Array.isArray(data) !== array)
+        throw new Error('Catalog index has an unexpected format');
+      return data as T;
+    } finally {
+      window.clearTimeout(deadline);
+    }
   }
+
+  function indexLoader<T>(array = false) {
+    const cache = new Map<string, Promise<T>>();
+    return (path: string) => {
+      const existing = cache.get(path);
+      if (existing) return existing;
+      const request = loadIndex<T>(path, array).catch((error) => {
+        cache.delete(path);
+        throw error;
+      });
+      cache.set(path, request);
+      return request;
+    };
+  }
+
+  const getSearchIndex = indexLoader<CatalogSearchItem[]>(true);
+  const getFacetIndex = indexLoader<CatalogFacetIndex>();
+  const getPowertrainIndex = indexLoader<PowertrainIndex>();
 
   async function search() {
     const id = ++current;
@@ -201,52 +229,48 @@ for (const make of catalog.makes)
       ? yearInput.value.trim()
       : inlineYear;
     const query = terms.filter((term) => term !== inlineYear).join(' ');
+    const selectedMake = make.value;
+    const selectedTrim = trim.value.trim();
+    const selectedOwnership = ownership.value;
     const selectedPowertrain = powertrain.map(({ value }) => value);
+    const needsPowertrain = selectedPowertrain.some(Boolean);
+    const manufacturerPath = selectedMake
+      ? 'indexes/' + encodeURIComponent(selectedMake) + '/'
+      : '';
+    retry.hidden = true;
     if (
       !query &&
       !requestedYear &&
-      !make.value &&
-      !trim.value.trim() &&
-      !ownership.value &&
-      !selectedPowertrain.some(Boolean)
+      !selectedMake &&
+      !selectedTrim &&
+      !selectedOwnership &&
+      !needsPowertrain
     ) {
       makes.hidden = false;
       section.hidden = true;
+      section.removeAttribute('aria-busy');
       status.textContent = '';
       suggestions.replaceChildren();
       return;
     }
     status.textContent = 'טוען תוצאות…';
-    index ??= loadIndex<CatalogSearchItem[]>('search-index.json').catch(
-      (error) => {
-        index = undefined;
-        throw error;
-      },
-    );
-    const selectedTrim = trim.value.trim();
-    const selectedOwnership = ownership.value;
-    const facetData =
-      selectedTrim || selectedOwnership
-        ? (facetIndex ??= loadIndex<CatalogFacetIndex>('facets.json').catch(
-            (error) => {
-              facetIndex = undefined;
-              throw error;
-            },
-          ))
-        : undefined;
-    const specData = selectedPowertrain.some(Boolean)
-      ? (powertrainIndex ??= loadIndex<PowertrainIndex>(
-          'powertrain.json',
-        ).catch((error) => {
-          powertrainIndex = undefined;
-          throw error;
-        }))
-      : undefined;
+    section.setAttribute('aria-busy', 'true');
+    section.hidden = true;
+    makes.hidden = false;
+    suggestions.replaceChildren();
     try {
       const [list, data, specs] = await Promise.all([
-        index,
-        facetData,
-        specData,
+        getSearchIndex(
+          manufacturerPath
+            ? manufacturerPath + 'search.json'
+            : 'search-index.json',
+        ),
+        selectedTrim || selectedOwnership
+          ? getFacetIndex('facets.json')
+          : undefined,
+        needsPowertrain
+          ? getPowertrainIndex(manufacturerPath + 'powertrain.json')
+          : undefined,
       ]);
       if (id !== current) return;
       const filters = {
@@ -259,7 +283,7 @@ for (const make of catalog.makes)
       const matches = rankCatalog(
         list,
         query,
-        make.value,
+        selectedMake,
         requestedYear ? Number(requestedYear) : undefined,
         filters,
       );
@@ -292,6 +316,7 @@ for (const make of catalog.makes)
       );
       makes.hidden = true;
       section.hidden = false;
+      section.removeAttribute('aria-busy');
       status.textContent = !matches.length
         ? selectedOwnership
           ? 'לא נמצאה התאמה במדגמי הבעלות הזמינים.'
@@ -303,10 +328,13 @@ for (const make of catalog.makes)
       if (id !== current) return;
       section.hidden = true;
       makes.hidden = false;
+      section.removeAttribute('aria-busy');
+      retry.hidden = false;
       status.textContent =
-        'החיפוש אינו זמין כרגע. אפשר לפתוח דגם דרך רשימת היצרנים.';
+        'החיפוש לא נטען. אפשר לנסות שוב או לפתוח דגם דרך רשימת היצרנים.';
     }
   }
+  retry.addEventListener('click', () => void search());
   input.addEventListener('input', () => {
     void search();
   });
