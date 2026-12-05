@@ -138,15 +138,15 @@ def consolidated(connection):
                    AS different_readings_and_observation_days_plates,
                count(plate) FILTER (WHERE first_seen < last_seen AND min_seen_km < max_seen_km
                     AND vin_link_rows = dated_positive_rows AND min_seen_vin = max_seen_vin)
-                   AS repeated_readings_same_17_character_vin_and_plate,
+                   AS repeated_plate_candidates_with_matching_vin_shape,
                count(plate) FILTER (WHERE first_seen < last_seen AND min_seen_km < max_seen_km
-                    AND road < '2017-01-01')
+                    AND first_road = road AND road < '2017-01-01')
                    AS repeated_readings_pre_2017_road_entry,
                count(plate) FILTER (WHERE first_road <> road) AS road_date_disagreement_plates,
                count(plate) FILTER (
                    WHERE first_candidate_test < last_candidate_test AND min_test_km < max_test_km
                ) AS different_readings_and_candidate_test_days_plates,
-               count(plate) FILTER (WHERE road < '2017-01-01') AS positive_on_road_before_2017_plates,
+               count(plate) FILTER (WHERE first_road = road AND road < '2017-01-01') AS positive_on_road_before_2017_plates,
                count(plate) FILTER (WHERE model_year < 2017) AS positive_model_year_before_2017_plates
         FROM plates
         """)
