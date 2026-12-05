@@ -104,8 +104,8 @@ class CoverageTest(unittest.TestCase):
             CREATE TABLE vehicle_observations
                 (plate INT, vin TEXT, observed_on TEXT, source_id TEXT, date_kind TEXT,
                  first_on_road TEXT, vehicle_type TEXT, model_year INT);
-            CREATE TABLE sources (source_id TEXT);
-            INSERT INTO sources VALUES ('registry'), ('mileage');
+            CREATE TABLE sources (source_id TEXT, evidence_kind TEXT);
+            INSERT INTO sources VALUES ('registry','registry'), ('mileage','ministry_last_test_snapshot');
         """)
         phase.executemany("INSERT INTO odometer_history VALUES (10,?,?,NULL,?,'mileage',?,'2017-01-01')",
                           [(A, 200, "2026-11-15", study.MINISTRY), (A, 180, "2026-12-01", study.MINISTRY)])
@@ -122,9 +122,14 @@ class CoverageTest(unittest.TestCase):
             extract = Path(root) / 'synthetic.jsonl'
             extract.write_text(out.getvalue(), encoding='utf-8')
             followup = study.audit_extract(extract)
-        self.assertEqual(followup['older_road_acceptance']['uncontested_road_plates'], 0)
+        self.assertEqual(followup['previous_road_registration_comparison']['uncontested_road_plates'], 0)
         self.assertEqual(followup['legacy_and_consolidated_date_comparison']['older_repeat_rows_equal_legacy_registration'], 2)
         self.assertEqual(followup['repeated_plates_with_values_at_most_one_million']['older_road_repeated_plates'], 1)
+        qualified = followup['qualified_older_cohorts']['older_road_repeated']
+        self.assertEqual(qualified['independent_road_before_2017'], 1)
+        self.assertEqual(qualified['corroborated_identity_and_older_road'], 1)
+        self.assertEqual(followup['november_december_pair']['changed'], 1)
+        self.assertIn('"first_road_field_lineage": "rishum_rishon_dt"', out.getvalue())
         self.assertIn('"measurement_date": null', out.getvalue())
 
 

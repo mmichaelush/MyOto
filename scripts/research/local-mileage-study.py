@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 
 MINISTRY = "ministry_last_test_snapshot"
+REGISTRY_KINDS = {"registry", "over_registry_snapshot"}
 VIN_SHAPE = re.compile(r"[A-HJ-NPR-Z0-9]{17}")
 PLACEHOLDER = re.compile(r"TEST|SYNTHET|PLACEHOLDER|DUMMY|UNKNOWN|UNAVAL|FAKE|NOTAPPL")
 MILEAGE = "SELECT rowid AS evidence_row, * FROM odometer_history"
@@ -190,6 +191,15 @@ def identity(mileage, snapshots, legacy, vin_plates, plate_days, plate_vins):
     return "consistent_uncorroborated"
 
 
+def qualified_registry(rows, source_kinds):
+    return [
+        row for row in rows
+        if row["date_kind"] == "snapshot_date"
+        and source_kinds.get(row["source_id"]) in REGISTRY_KINDS
+        and day(row["observed_on"])
+    ]
+
+
 def observed_pairs(readings):
     values = defaultdict(set)
     for row in readings:
@@ -222,6 +232,8 @@ def study(legacy, phase, out):
     older_model, older_road, context = legacy_cohorts(legacy, repeated)
     keys = repeated | older_model | older_road
     readings, snapshots = defaultdict(list), defaultdict(list)
+    sources = list(phase.execute("SELECT * FROM sources"))
+    source_kinds = {row["source_id"]: row["evidence_kind"] for row in sources}
     vin_plates, plate_days, plate_vins = defaultdict(set), defaultdict(lambda: defaultdict(set)), defaultdict(set)
     for row in selected(phase, MILEAGE, "license_plate", keys):
         readings[row["license_plate"]].append(row)
@@ -229,7 +241,15 @@ def study(legacy, phase, out):
             **dict(row), "plate": str(row["license_plate"]), "normalized_vin": vin_key(row["vin"]),
             "observation_day": day(row["observation_date"]), "measurement_date": None,
             "reported_measurement_date_candidate": day(row["test_date"]),
-            "first_road_interval": road_date(row["first_on_road"]),
+            "first_road_interval": (
+                None if row["source_type"] == MINISTRY else road_date(row["first_on_road"])
+            ),
+            "first_registration_date": (
+                day(row["first_on_road"]) if row["source_type"] == MINISTRY else None
+            ),
+            "first_road_field_lineage": (
+                "rishum_rishon_dt" if row["source_type"] == MINISTRY else "source_specific"
+            ),
             "positive_reading_km": positive(row["odometer_km"]),
         })
     for row in selected(phase, REGISTRY, "plate", keys):
@@ -242,7 +262,7 @@ def study(legacy, phase, out):
         })
     for row in context.values():
         record(out, "legacy_registry", row)
-    for row in phase.execute("SELECT * FROM sources"):
+    for row in sources:
         record(out, "source", row)
 
     vins = {key for rows in readings.values() for row in rows if (key := vin_key(row["vin"]))}
@@ -294,7 +314,8 @@ def study(legacy, phase, out):
     decline_buckets, decline_identity = Counter(), Counter()
     november_december = (date(2026, 11, 15), date(2026, 12, 1))
     for plate in sorted(keys, key=str):
-        row, dated_registry = context.get(plate), snapshots[plate]
+        row = context.get(plate)
+        dated_registry = qualified_registry(snapshots[plate], source_kinds)
         ministry = [r for r in readings[plate] if r["source_type"] == MINISTRY]
         dated_positive = [r for r in ministry if positive(r["odometer_km"]) and day(r["observation_date"])]
         state = identity(dated_positive, dated_registry, row, vin_plates, plate_days, plate_vins)
@@ -304,12 +325,12 @@ def study(legacy, phase, out):
         ]
         if row and (interval := road_date(row["moed_aliya_lakvish"])):
             registry_intervals.append(interval)
-        # Consolidated mileage dates have weaker lineage. Report disagreements separately.
-        all_intervals = registry_intervals + [
+        # Keep this comparison to explain the old result: registration supplies no road-entry evidence.
+        plus_registration = registry_intervals + [
             interval for item in ministry if (interval := road_date(item["first_on_road"]))
         ]
         road_state = interval_status(registry_intervals)
-        all_road_state = interval_status(all_intervals)
+        all_road_state = interval_status(plus_registration)
         observed, pairs = observed_pairs(ministry)
         decline = pairs.get(november_december, 0) < 0
         legacy_road = road_date(row['moed_aliya_lakvish']) if row else None
@@ -324,7 +345,7 @@ def study(legacy, phase, out):
             bucket["registry_road_" + road_state] += 1
             bucket["all_road_" + all_road_state] += 1
             bucket["older_road_corroborated_identity_and_uncontested_date"] += (
-                state == "registry_corroborated" and all_road_state == "before_2017"
+                state == "registry_corroborated" and road_state == "before_2017"
             )
             bucket["dated_registry_plate_matches"] += any(
                 r["date_kind"] == "snapshot_date" and day(r["observed_on"]) for r in dated_registry
@@ -399,10 +420,20 @@ def extract_records(path):
 
 def audit_extract(path):
     legacy_dates = defaultdict(set)
-    older, older_repeated = set(), set()
+    older, older_repeated, older_model = set(), set(), set()
+    source_kinds = {}
+    observed_pair_counts = Counter()
     vin_plates, plate_days, plate_vins = defaultdict(set), defaultdict(lambda: defaultdict(set)), defaultdict(set)
     for row in extract_records(path):
         kind = row["kind"]
+        if kind == "source":
+            source_kinds[row["source_id"]] = row["evidence_kind"]
+        if kind == "plate_assessment":
+            if row["legacy_manufacture_before_2017"]:
+                older_model.add(str(row["plate"]))
+            for pair in row["pairs"]:
+                if (pair["from_observation"], pair["to_observation"]) == ("2026-11-15", "2026-12-01"):
+                    observed_pair_counts["changed" if pair["delta_km"] else "unchanged"] += 1
         plate = row.get("license_plate", row.get("mispar_rechev", row.get("plate")))
         if plate is None:
             continue
@@ -422,7 +453,18 @@ def audit_extract(path):
             if seen:
                 plate_days[key][plate].add(seen)
     comparison, import_values, decline_hints, age_acceptance, plausible = (Counter() for _ in range(5))
+    old_registry, old_mileage, old_context = defaultdict(list), defaultdict(list), {}
+    older_scope = older | older_model
     for row in extract_records(path):
+        plate_key = str(row.get("plate"))
+        if plate_key in older_scope:
+            if row["kind"] == "registry_observation":
+                old_registry[plate_key].append(row)
+            elif row["kind"] == "odometer_observation" and row.get("source_type") == MINISTRY:
+                if positive(row["odometer_km"]) and day(row["observation_date"]):
+                    old_mileage[plate_key].append(row)
+            elif row["kind"] == "legacy_registry":
+                old_context[plate_key] = row
         if row["kind"] == "plate_assessment":
             plate = str(row["plate"])
             if plate in older and row["including_mileage_road_status"] == "before_2017":
@@ -471,11 +513,34 @@ def audit_extract(path):
         if plate in older_repeated:
             comparison["older_repeat_rows"] += 1
             comparison["older_repeat_rows_equal_legacy_registration"] += match
+    qualified = {}
+    for name, plates in (("older_manufacture", older_model), ("older_road", older),
+                         ("older_road_repeated", older_repeated)):
+        counts = Counter()
+        for plate in plates:
+            context = old_context.get(plate)
+            dated = qualified_registry(old_registry[plate], source_kinds)
+            evidence = [interval for row in dated if (interval := road_date(row["first_on_road"]))]
+            if context and (legacy_road := road_date(context["moed_aliya_lakvish"])):
+                evidence.append(legacy_road)
+            road = interval_status(evidence)
+            state = identity(old_mileage[plate], dated, context, vin_plates, plate_days, plate_vins)
+            counts["plates"] += 1
+            counts["independent_road_" + road] += 1
+            counts["identity_" + state] += 1
+            counts["corroborated_identity_and_older_road"] += (
+                road == "before_2017" and state == "registry_corroborated"
+            )
+            counts["distinct_positive_observed_values"] += plate in older_repeated
+            counts["independent_dated_registry_plates"] += bool(dated)
+        qualified[name] = counts
     return {
+        "qualified_older_cohorts": qualified,
+        "november_december_pair": observed_pair_counts,
         "legacy_and_consolidated_date_comparison": comparison,
         "older_registration_years": Counter(d.year for plate in older for d in legacy_dates[plate]),
         "older_import_field": import_values,
-        "older_road_acceptance": age_acceptance,
+        "previous_road_registration_comparison": age_acceptance,
         "november_december_decline_check_flags": decline_hints,
         "repeated_plates_with_values_at_most_one_million": plausible,
         "vin_alias_states": Counter(alias_status(key, vin_plates, plate_days, plate_vins)
