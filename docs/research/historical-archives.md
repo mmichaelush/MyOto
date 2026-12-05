@@ -19,3 +19,70 @@ Research checkpoint, 3 December 2026. Covers [issue #11](https://github.com/mmic
 2. Recheck Factonium's public metadata and OVER's cold part availability, archive capture bounds and rights through an authorized environment. If the only available route needs credentials, stop at the access boundary and record the provider requirement. Make no vendor contact or purchase as part of this probe.
 3. Use exact government package and dump URLs in the archive indexes before expanding to narrow prefixes and older documented variants. Distinguish index errors, zero-result responses, catalog-page captures, data-file captures and partial bodies. A capture or export date is an observation bound unless a test date is independently present in the payload.
 4. For a candidate file, retain the provenance, capture date, applicable terms, integrity check, schema and validation privately. Record source and final URL, transport status, byte size, SHA-256, rows, and date/field coverage only after verification. A qualifying mileage observation needs a confirmed vehicle identity, a value, and evidence tying it to an inspection date. Publish only sanitized aggregate evidence after review.
+
+## Cloud follow-up, 3 December 2026
+
+This pass tested the object URLs declared in the provider manifests and the CKAN catalog entries behind ODATA's version pages. All ten tested OVER Parquet URLs returned HTTP 200 to HEAD with an exact manifest byte-length match. All ten also contain the expected Parquet header and trailer signatures in bounded byte-range responses. Three dated ODATA CSV sample URLs also returned HTTP 200 to HEAD. The cloud probes transferred no vehicle records. File hashes, row contents, reuse rights for the mirrors, and mileage coverage of vehicles first registered before 2017 remain unverified.
+
+### Factonium access
+
+Both configured update URLs returned HTTP 401 with a Basic authentication challenge to bounded unauthenticated GETs. HEAD on the English catalog URL returned HTTP 404. The probes ran in the cloud, where PR #18's earlier local probes encountered 418. No credential was sent and no redirect was followed. The reported 2023–2026 dates and the earlier versions still need verification through a permitted provider route. [English updates](https://factonium.com/en-us/datasets/updates/41f31c4e-7e43-49cf-b670-cd276227b74f/) · [Updates](https://factonium.com/datasets/updates/41f31c4e-7e43-49cf-b670-cd276227b74f/) · [Catalog](https://factonium.com/en-us/datasets/view/41f31c4e-7e43-49cf-b670-cd276227b74f/)
+
+### OVER Parquet objects
+
+| Part  | July odometer capture, bytes from HEAD | Fleet closed history, bytes from HEAD |
+| ----- | -------------------------------------: | ------------------------------------: |
+| 0001  |                             19,485,549 |                            27,806,737 |
+| 0002  |                             19,486,220 |                            27,854,667 |
+| 0003  |                             19,484,804 |                            27,842,452 |
+| 0004  |                             19,470,633 |                            27,848,549 |
+| 0005  |                             16,636,199 |                            21,723,425 |
+| Total |                             94,563,405 |                           133,075,830 |
+
+- **Odometer capture, government resource `56063a99-8a3e-4ff4-912e-5966c0279bad`.** The five `kind=full` objects report 2,425,494 rows in total. The provider's first-seen interval is 29 July 2026, 18:26:51–18:46:06 UTC, shared by all five parts. The October path and 20 October object Last-Modified dates refer to archive storage. The published schema includes plate, engine serial (`mispar_manoa`), last reported odometer (`kilometer_test_aharon`) and first registration (`rishum_rishon_dt`). It supplies no VIN or inspection date. The archive can be tested locally for non-null mileage by first-registration cohort. Confirm an individual event only with independent evidence tying the reading to an inspection date and confirmed vehicle identity. [Manifest](https://www.over.org.il/api/append/abb8cecc-c4ae-45c9-8526-30f379b312b1/history/files?table=append_shinui_mivne_abb8cecc_56063a99) · [Schema](https://www.over.org.il/api/append/abb8cecc-c4ae-45c9-8526-30f379b312b1/schema)
+- **Fleet closed history, government resource `053cea08-09bc-40ec-8f7a-156f0677aff3`.** The five `kind=closed` objects report 2,389,497 rows across the parts. Their first-seen bounds span 28 June to 21 October 2026 UTC, their last-seen bounds span 21–28 October 2026 UTC, and HEAD reports object modification on 4 November. The provider reports zero rows exclusive to R2. These parts represent closed observations, and their sum includes versions of a vehicle. The archive key is the plate. For plate-change research, compare `misgeret` (VIN/chassis) across observations after validating it for presence, uniqueness and consistent vehicle attributes, and rule out plate reuse or formatting changes. For engine research, fleet supplies `degem_manoa` (engine model) and `mivchan_acharon_dt` (last inspection date). A serial change needs two dated observations of `mispar_manoa` for the same independently verified vehicle. A changed serial should be reported as an observed registry change unless corroborated by replacement documentation. [Manifest](https://www.over.org.il/api/append/e437ab0b-c247-4d35-b2c4-79c2d19dbabd/history/files?table=append_private_and_commercial_vehicles_e437ab0b) · [Schema](https://www.over.org.il/api/append/e437ab0b-c247-4d35-b2c4-79c2d19dbabd/schema) · [Provider API semantics](https://www.over.org.il/api)
+
+All ten HEAD responses declared `application/vnd.apache.parquet` and `Accept-Ranges: bytes`. Each object then returned HTTP 206, matching Content-Range bounds and `PAR1` in the first four and last four bytes. Only the first 4 and last 8 bytes were retrieved. The first four bytes of the eight-byte trailer were interpreted as the little-endian footer length. These lengths were 8,082–8,138 bytes for odometer and 14,264–17,221 bytes for fleet, within each respective object. The checks establish file-format markers independently of the declared content type. The footer metadata and data pages remain unexamined. ETags for the objects have multipart suffixes. The odometer manifest exposes 32-hex-character `content_hash` values with no algorithm verified here. Treat both as provider metadata and compute SHA-256 only over complete bytes in approved local storage.
+
+### ODATA dated fleet samples
+
+The main and continuation CKAN packages both reference government package `7a338622-63bb-4cfd-b3f7-0d2e8cf71033`. Their older 11 April records have no uploaded file length. The main package declares seven uploads dated 7 May–18 June (38,236–38,425 bytes). The continuation declares six uploads over those dates (10,540–10,580 bytes) and has no 14 May entry. All catalog entries are labeled as 200-row samples. For example, the label for 18 June cites a source population of 4,135,444 in both packages.
+
+The main 21 May v4 upload (`ba013871-c418-4f12-b7bf-339a7bea86a9`, catalog size 38,319 bytes) returned HTTP 200 as `text/csv`, Last-Modified `2026-05-21 17:10:45 UTC`. Its data dictionary includes plate, chassis, engine model, last inspection date and first road date. It supplies no odometer or engine serial. The other twelve uploaded URLs initially returned 429 in a bounded batch. A subsequent standalone HEAD confirmed the continuation 18 June v8 upload (`0c4f762f-ccd3-4c99-8152-1472c52c9d85`, catalog size 10,580 bytes) as HTTP 200 and `text/csv`, Last-Modified `2026-06-18 17:11:16 UTC`. A standalone HEAD also confirmed the main 18 June v8 upload (`5a851974-8a0f-4f59-ba1a-49d739f51816`, catalog size 38,339 bytes) as HTTP 200 and `text/csv`, Last-Modified `2026-06-18 17:12:56 UTC`. The remaining ten upload URLs are unresolved. This pass established no full ODATA fleet snapshot. [Main CKAN package](https://www.odata.org.il/api/3/action/package_show?id=gov-versions-private-and-commercial-vehicles-053cea08) · [Continuation CKAN package](https://www.odata.org.il/api/3/action/package_show?id=gov-versions-private-and-commercial-vehicles-0866573c) · [21 May v4 resource and data dictionary](https://www.odata.org.il/dataset/69b0aa71-a9c0-41db-b971-660098c05575/resource/ba013871-c418-4f12-b7bf-339a7bea86a9) · [18 June continuation v8 resource](https://www.odata.org.il/dataset/8eb70f9e-ac64-4759-98f5-1d7f2b870d06/resource/0c4f762f-ccd3-4c99-8152-1472c52c9d85) · [18 June main v8 resource](https://www.odata.org.il/dataset/69b0aa71-a9c0-41db-b971-660098c05575/resource/5a851974-8a0f-4f59-ba1a-49d739f51816)
+
+The main 18 June upload is a provenance candidate for the dated local CSV documented in #10. Its declared 38,339 bytes and 200 sample rows agree with the measured local size and row count. The local file also has the 23-column shape documented for the main sample. These agreements narrow the candidate match. A comparison of privately computed SHA-256 values for the two complete files is still needed to establish byte identity. [Local inventory](https://github.com/mmichaelush/MyOto/blob/main/docs/research/local-inventory.md)
+
+### Reproduce without retrieving vehicle records
+
+Run the following in a permitted network. It fetches the two small provider manifests and issues HEAD to each public object without following redirects. Compare the declared bytes to Content-Length and record the last HTTP status line, since a proxy tunnel may include its own HTTP 200. Allow requests to finish sequentially.
+
+```sh
+over='https://www.over.org.il/api/append'
+for route in \
+  'abb8cecc-c4ae-45c9-8526-30f379b312b1/history/files?table=append_shinui_mivne_abb8cecc_56063a99' \
+  'e437ab0b-c247-4d35-b2c4-79c2d19dbabd/history/files?table=append_private_and_commercial_vehicles_e437ab0b'
+do
+  curl -fsS --max-time 20 --max-filesize 300000 "$over/$route" |
+    jq -r '.files[] | select(.public_url | startswith("https://") and (contains("?") | not)) | [.part, .bytes, .public_url] | @tsv' |
+    while read -r part bytes url; do
+      printf 'Part %s, manifest bytes %s\n' "$part" "$bytes"
+      curl -sS --head --max-time 20 "$url" |
+        awk 'tolower($0) ~ /^(http\/|content-type:|content-length:|accept-ranges:|etag:|last-modified:)/'
+    done
+done
+```
+
+For each object URL, repeat with the format-only ranges below. Check HTTP 206 and the requested Content-Range against the manifest total before interpreting the output. The signature is `50 41 52 31`. In the eight-byte response it follows the four-byte footer length.
+
+```sh
+curl -fsS --max-time 12 --max-filesize 4 --range 0-3 -D /dev/stderr "$url" | od -An -tx1
+curl -fsS --max-time 12 --max-filesize 8 --range '-8' -D /dev/stderr "$url" | od -An -tx1
+```
+
+To reproduce ODATA, query the two linked CKAN packages and inspect `result.resources[]` for `id`, `name`, `size`, `url_type` and `url`. Run `curl -sS --head --max-time 20` on the uploaded version's exact URL. If the provider responds with 429, stop and honor any Retry-After before requesting another object. For Factonium, use `curl -sS --max-time 20 --max-filesize 300000 -D - -o /dev/null URL` on either public updates page. Record the HTTP status and authentication scheme. End the probe at the challenge.
+
+### Rights and local handoff
+
+OVER documents public cold-file access and its collection semantics. A file-specific reuse license was not verified for the mirrored objects. Both ODATA packages returned a null license identifier. The government's published license provides for reuse of the corresponding original datasets subject to source attribution, privacy and dataset-specific conditions. Preserve evidence of the applicable terms at the time of acquisition and confirm any separate terms for the mirrored representation before reusing it. [OVER API](https://www.over.org.il/api) · [Government dataset license](https://data.gov.il/he/terms-of-use)
+
+The remaining payload verification belongs in the approved local research warehouse. For each eligible object, record original and final source, date semantics, actual byte length, SHA-256, file readability, schema and row count. Use local SHA-256 on both the ODATA v8 upload and the existing CSV before assigning the local file that provenance. Compare mileage and first-registration completeness by cohort. Count rows and distinct vehicles with a parseable registration date before 2017-01-01, on or after that date, and with missing or unparseable dates. For each cohort count null, zero and positive odometer values separately. Use the fleet first-road field when testing the first-road cohort and retain a separate unknown group when no reliable match exists. Search for independently evidenced inspection timing before counting a reading as a dated event. For fleet, count observations and vehicle identities separately, and test whether coincident changes have evidence across versions before interpreting them. Keep vehicle-level inputs and intermediate matches in the local warehouse. [Project data handling rules](https://github.com/mmichaelush/MyOto/blob/main/docs/agent-workflow.md)

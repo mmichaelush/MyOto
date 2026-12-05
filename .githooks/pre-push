@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+while read -r local_ref local_oid remote_ref remote_oid
+do
+  case "$remote_ref:$local_ref" in
+    refs/heads/*:'(delete)') continue ;;
+    refs/heads/*:*)
+      base=$(git rev-parse --verify refs/remotes/origin/main) || {
+        echo 'Fetch origin/main before pushing a MyOto branch.' >&2
+        exit 1
+      }
+      node scripts/check-pr-files.mjs "$base" "$local_oid"
+      ;;
+  esac
+done

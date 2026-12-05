@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       approval:
-        description: Enter deploy-production after approving the release candidate
+        description: Enter deploy-production to release or verify-live to test the current public site
         required: true
         type: string
 permissions:
@@ -12,6 +12,18 @@ concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
+  smoke-live:
+    if: inputs.approval == 'verify-live'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/smoke-pages.mjs
   build:
     if: github.ref == 'refs/heads/main' && inputs.approval == 'deploy-production'
     runs-on: ubuntu-latest

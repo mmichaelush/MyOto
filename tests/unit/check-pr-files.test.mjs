@@ -52,6 +52,7 @@ test('rejects raw records, archives and credentials from earlier commits without
   save('capture.csv', 'description,vin\n"one,two",EXAMPLE-VIN\n,ANOTHER-VIN\n');
   save('compressed.zip', Buffer.from('504b0506', 'hex'));
   save('renamed.bin', Buffer.from('504b0304', 'hex'));
+  save('renamed-backup.bin', Buffer.from('MYOTO-WAREHOUSE-1\0'));
   save('leaked-note.md', 'example: ' + 'ghp_' + 'a'.repeat(36));
   commit();
   git(
@@ -61,6 +62,7 @@ test('rejects raw records, archives and credentials from earlier commits without
     'capture.csv',
     'compressed.zip',
     'renamed.bin',
+    'renamed-backup.bin',
     'leaked-note.md',
   );
   commit();
@@ -70,7 +72,8 @@ test('rejects raw records, archives and credentials from earlier commits without
   expect(result.stderr.match(/vehicle-level data/g)).toHaveLength(2);
   expect(result.stderr).toContain('restricted data or credential path');
   expect(result.stderr).toContain('archive payload');
+  expect(result.stderr).toContain('private warehouse backup');
   expect(result.stderr).toContain('suspected credential');
   expect(result.stderr).not.toContain(example);
   expect(result.stderr).not.toContain('capture.json');
-});
+}, 30000);

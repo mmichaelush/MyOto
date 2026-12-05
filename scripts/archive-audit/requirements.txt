@@ -1,0 +1,4 @@
+# Python 3.12 x64 wheels from https://pypi.org/project/duckdb/1.4.4/#files
+duckdb==1.4.4 \
+    --hash=sha256:b297eff642503fd435a9de5a9cb7db4eccb6f61d61a55b30d2636023f149855f \
+    --hash=sha256:d525de5f282b03aa8be6db86b1abffdceae5f1055113a03d5b50cd2fb8cf2ef8

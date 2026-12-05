@@ -560,3 +560,11 @@
 ## 17. מקורות והיסטוריית החלטות
 
 מקורות עבודה: השיחות "קישורי עותקי מאגר വാഹനങ്ങൾ", "עותקי מאגר כלי רכב", "תוכנית שדרוג MyOto", "משימת תיעוד API לרכב", "Factonium availability", "היסטוריית קילומטרים בישראל", "קישורי עותקי מאגרי רכבים", ודוחות ההמשך 23.11–3.12. שוחזרו תמציות רלוונטיות ולא כל תמליל מלא. הקבצים תוכנית.txt ו־github_seed_files.csv אותרו בספרייה; קובצי מקור מקומיים גדולים לא היו נגישים לקריאה ישירה. יש לצרף את דוח הסוכן המלא ונתיבי קבצים במועד Audit. המקורות הציבוריים וקישורי הקוד מובאים בצמוד לכל סעיף; קישור הפורום לא נפתח ונותר לבדיקת סוכן. אין להציג זאת כ־QA בפועל, שינוי באתר, פריסה, איסוף חדש או הפעלת ריצות מתוזמנות.
+
+## מעקב ביצוע
+
+סטטוס היישום מתעדכן ב[מפת הדרכים](roadmap.md) וב־Issues המקושרים. כל מסלול מדווח בנפרד על ראיית מקור, אימות בתים, יישום, בדיקות ופרסום.
+
+## Execution checkpoint
+
+The [delivery roadmap](roadmap.md#delivery-checkpoint--6-december-2026) tracks merged work and approval gates. Use the [local evidence report](research/local-mileage-evidence.md) for the corrected road-entry and registration lineage, and the [archive handoff](research/parquet-footer-audit.md#minimum-contract-for-24-ingest) for multipart intake. The current sources support observation-date comparisons. The synthetic history UI, approved measurement evidence, and any real vehicle-history release have separate acceptance gates.

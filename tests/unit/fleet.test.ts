@@ -1,6 +1,11 @@
-﻿import { expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import type { Make, Variant } from '../../src/data/catalog';
-import { activeShare, fleetCells, groupFleet } from '../../src/domain/fleet';
+import {
+  activeShare,
+  fleetCells,
+  fleetDenominator,
+  groupFleet,
+} from '../../src/domain/fleet';
 
 const variant = (
   year: number,
@@ -66,6 +71,7 @@ test('aggregates the registry counts once and filters all requested dimensions',
     group: 'year',
   });
   expect(result).toEqual({ key: '2023', active: 15, inactive: 5 });
+  expect(fleetDenominator(result)).toBe(20);
   expect(activeShare(result)).toBe(0.75);
   expect(activeShare({ active: 0, inactive: 0 })).toBeUndefined();
 });
