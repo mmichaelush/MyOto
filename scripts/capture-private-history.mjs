@@ -1,7 +1,8 @@
-﻿import { rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout } from 'node:timers/promises';
+import { standardVin } from './vehicle-identity.mjs';
 import resources from '../src/data/resources.json' with { type: 'json' };
 import { normalizeEngineCode } from '../src/domain/engine-code.ts';
 
@@ -145,10 +146,13 @@ try {
       'mivchan_acharon_dt',
     ],
     (row) => {
-      const vin = digits(row.misgeret);
+      const vin =
+        typeof row.misgeret === 'string'
+          ? standardVin(digits(row.misgeret))
+          : null;
       insertVehicle.run(
         Number(row.mispar_rechev),
-        /^[A-HJ-NPR-Z0-9]{17}$/.test(vin) && !/^(.)\1+$/.test(vin) ? vin : null,
+        vin,
         normalizedMonth(row.moed_aliya_lakvish),
         safeText(row.tozeret_nm),
         safeText(row.kinuy_mishari),

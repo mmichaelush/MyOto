@@ -5,7 +5,7 @@ import {
 } from '../../scripts/diff-vehicle-observations.mjs';
 
 const row = {
-  vin: 'JTNFAKE1123456789',
+  vin: 'ZZZAB1234X5678901',
   plate: '11234567',
   engine: 'ABC111',
   verified: true,
@@ -56,7 +56,7 @@ test('ignores a plate claimed by two different VINs in one observation month', (
       old,
       month(
         { ...row, engine: 'DEF222' },
-        { ...row, vin: 'JTNFAKE2123456789', engine: 'XYZ333' },
+        { ...row, vin: 'ZZZAB1234X5678902', engine: 'XYZ333' },
       ),
     ),
   ).toEqual([]);
@@ -88,5 +88,5 @@ test('exports an identity-free interval summary and suppresses small results', (
     changed: 6,
     observedRate: 0.25,
   });
-  expect(JSON.stringify(result)).not.toMatch(/DEF222|11234000|JTNFAKE/);
+  expect(JSON.stringify(result)).not.toMatch(/DEF222|11234000|ZZZAB/);
 });

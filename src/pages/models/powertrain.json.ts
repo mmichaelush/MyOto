@@ -1,10 +1,10 @@
-﻿import { catalog } from '../../data/catalog';
+﻿import { catalog, type Make } from '../../data/catalog';
 import { normalizedPowertrain } from '../../data/catalog-powertrain';
 import type { PowertrainIndex } from '../../presentation/catalog-search';
 
-export function GET() {
+export function buildPowertrainIndex(makes: readonly Make[]) {
   const index: PowertrainIndex = {};
-  for (const make of catalog.makes)
+  for (const make of makes)
     for (const model of make.models) {
       const groups = new Map<string, Set<number>>();
       for (const row of model.records)
@@ -22,5 +22,9 @@ export function GET() {
           [...years],
         ]);
     }
-  return Response.json(index);
+  return index;
+}
+
+export function GET() {
+  return Response.json(buildPowertrainIndex(catalog.makes));
 }
