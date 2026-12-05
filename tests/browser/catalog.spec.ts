@@ -108,6 +108,16 @@ test('model overview shows fleet statistics and samples ownership for the select
   await expect(page.getByText(/השכרה.*25%/)).toBeVisible();
 });
 test('filters models by powertrain from a shared URL', async ({ page }) => {
+  const indexRequests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      path.startsWith('/MyOto/models/') &&
+      /\/(?:search(?:-index)?|powertrain)\.json$/.test(path)
+    ) {
+      indexRequests.push(path);
+    }
+  });
   await page.goto(
     '/MyOto/models/?make=toyota&year=2021&propulsion=' +
       encodeURIComponent('היברידי רגיל'),
@@ -117,6 +127,10 @@ test('filters models by powertrain from a shared URL', async ({ page }) => {
   await expect(
     results.locator('a[href="/MyOto/models/toyota/corolla/2021/"]'),
   ).toBeVisible();
+  expect(indexRequests.sort()).toEqual([
+    '/MyOto/models/indexes/toyota/powertrain.json',
+    '/MyOto/models/indexes/toyota/search.json',
+  ]);
   await page.getByRole('button', { name: 'חזרה לרשימת יצרנים' }).click();
   await expect(page.getByLabel('טכנולוגיית הנעה')).toHaveValue('');
   await expect(results).toBeHidden();
@@ -141,4 +155,97 @@ test('combines country of origin, fee group and equipment level in the live cata
       .getByRole('region', { name: 'תוצאות חיפוש' })
       .locator('a[href="/MyOto/models/toyota/corolla/2021/"]'),
   ).toBeVisible();
+});
+
+test('fails over to manufacturer navigation and retries a failed scoped index', async ({
+  page,
+}) => {
+  let searchRequests = 0;
+  let powertrainRequests = 0;
+  let failFirstRequest!: () => void;
+  const releaseFailure = new Promise<void>((resolve) => {
+    failFirstRequest = resolve;
+  });
+  await page.route('**/models/indexes/toyota/search.json', async (route) => {
+    searchRequests++;
+    await route.continue();
+  });
+  await page.route(
+    '**/models/indexes/toyota/powertrain.json',
+    async (route) => {
+      powertrainRequests++;
+      if (powertrainRequests === 1) {
+        await releaseFailure;
+        await route.abort('failed');
+      } else {
+        await route.continue();
+      }
+    },
+  );
+
+  const searchResponse = page.waitForResponse(
+    '**/models/indexes/toyota/search.json',
+  );
+  const navigation = page.goto(
+    '/MyOto/models/?make=toyota&year=2021&propulsion=' +
+      encodeURIComponent('היברידי רגיל'),
+  );
+  await expect(page.getByRole('status')).toHaveText('טוען תוצאות…');
+  await expect(
+    page.getByRole('heading', { name: 'רשימת יצרנים' }),
+  ).toBeVisible();
+  // Finish the scoped search request so the retry can reuse its successful result.
+  await navigation;
+  await (await searchResponse).finished();
+  failFirstRequest();
+
+  await expect(page.getByRole('status')).toContainText('החיפוש לא נטען');
+  await expect(page.getByRole('region', { name: 'תוצאות חיפוש' })).toBeHidden();
+  const retry = page.getByRole('button', { name: 'ניסיון חוזר' });
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(
+    page.locator('a[data-model][href="/MyOto/models/toyota/corolla/2021/"]'),
+  ).toBeVisible();
+  await expect(retry).toBeHidden();
+  expect(powertrainRequests).toBe(2);
+  expect(searchRequests).toBe(1);
+});
+
+test('keeps newer catalog results when a previous filter download arrives late', async ({
+  page,
+}) => {
+  let completePreviousRequest!: () => void;
+  const previousRequest = new Promise<void>((resolve) => {
+    completePreviousRequest = resolve;
+  });
+  await page.route(
+    '**/models/indexes/toyota/powertrain.json',
+    async (route) => {
+      await previousRequest;
+      await route.fulfill({ json: {} });
+    },
+  );
+  const powertrainRequest = page.waitForRequest(
+    '**/models/indexes/toyota/powertrain.json',
+  );
+  await page.goto(
+    '/MyOto/models/?make=toyota&q=corolla&year=2021&propulsion=' +
+      encodeURIComponent('היברידי רגיל'),
+  );
+  await powertrainRequest;
+  const status = page.getByRole('status');
+  await expect(status).toHaveText('טוען תוצאות…');
+  await page.getByLabel('טכנולוגיית הנעה').selectOption('');
+  const result = page.locator(
+    'a[data-model][href="/MyOto/models/toyota/corolla/2021/"]',
+  );
+  await expect(result).toBeVisible();
+  const lateResponse = page.waitForResponse(
+    '**/models/indexes/toyota/powertrain.json',
+  );
+  completePreviousRequest();
+  await (await lateResponse).finished();
+  await expect(result).toBeVisible();
+  await expect(status).toContainText('דגמים בקטלוג');
 });

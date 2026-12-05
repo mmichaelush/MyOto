@@ -1,11 +1,11 @@
-import { catalog, totals, years } from '../../data/catalog';
+import { catalog, totals, years, type Make } from '../../data/catalog';
 import {
   normalizeCatalogTerm,
   type CatalogSearchItem,
 } from '../../presentation/catalog-search';
 
-export function GET() {
-  const index = catalog.makes.flatMap((make) =>
+export function buildSearchIndex(makes: readonly Make[]) {
+  return makes.flatMap((make) =>
     make.models.map((model): CatalogSearchItem => {
       const modelYears = years(model);
       const trims = new Set(
@@ -27,5 +27,8 @@ export function GET() {
       };
     }),
   );
-  return Response.json(index);
+}
+
+export function GET() {
+  return Response.json(buildSearchIndex(catalog.makes));
 }
