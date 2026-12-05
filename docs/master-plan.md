@@ -564,3 +564,7 @@
 ## מעקב ביצוע
 
 סטטוס היישום מתעדכן ב[מפת הדרכים](roadmap.md) וב־Issues המקושרים. כל מסלול מדווח בנפרד על ראיית מקור, אימות בתים, יישום, בדיקות ופרסום.
+
+## Execution checkpoint
+
+The [delivery roadmap](roadmap.md#delivery-checkpoint--6-december-2026) tracks merged work and approval gates. Use the [local evidence report](research/local-mileage-evidence.md) for the corrected road-entry and registration lineage, and the [archive handoff](research/parquet-footer-audit.md#minimum-contract-for-24-ingest) for multipart intake. The current sources support observation-date comparisons. The synthetic history UI, approved measurement evidence, and any real vehicle-history release have separate acceptance gates.
