@@ -1,0 +1,14 @@
+# Active fleet demographics contract
+
+This foundation addresses the active-stock portion of [#29](https://github.com/mmichaelush/MyOto/issues/29). It reuses the existing published catalog cells, with no new inputs or delivery routes. See the [statistics research](statistics-product.md) and the manufacturing-year and make-share rows in [master plan section 14](../master-plan.md).
+
+- **Reference and population.** Use the source version's calendar year for age and retain its full update and capture dates in the eventual view and export. Pass the public private/commercial catalog cells for the chosen population and reference period. Each cell is weighted by its active count. Inactive, cancelled and closed-month registration counts belong to separate populations. The eligible total describes only the cells supplied.
+- **Manufacturing-year age.** Age is the snapshot year minus the manufacturing year. Years before 1900, missing/noninteger years, and future years remain unknown even when their active counts are known. Provide eligible, known, unknown and known/eligible coverage. Mean, median and 10th through 90th percentiles require at least 100 known active vehicles. Percentiles interpolate between the adjacent vehicle-weighted ranks. Age is unavailable at zero known vehicles and sparse below the threshold.
+- **Manufacturer shares.** A make's active count is divided by the whole eligible active stock, including missing makes and known makes below the minimum. Show eligible, known, unknown and known/eligible coverage. Hide rows representing fewer than 10 active vehicles. Return shares only for denominators of at least 100 eligible active vehicles. This threshold is a presentation rule. Assess differencing across filters and exports separately before any release where small cells create a disclosure risk.
+- **Reference comparisons.** Evaluate official CBS comparisons only when date and definitions match. A manufacturing-year model includes unknown cases within its coverage denominator. Vehicles outside the source remain outside its coverage estimate.
+
+The unit tests use synthetic aggregate inputs. The next integration depends on the fleet presentation in [#27](https://github.com/mmichaelush/MyOto/pull/27). Closed-month registration comparisons, accessible charts and CSV equivalence are remaining acceptance work under #29.
+
+## Offline reconciliation
+
+The repository snapshot updated on November 25, 2026 at 03:35:12 reported 4,203,448 eligible active vehicles in the represented catalog population. All had a valid manufacturing year and a known make in the included cells. The weighted median manufacturing-year age was seven years. The make threshold retained 112 groups and suppressed 20. These figures identify the tested catalog capture. They do not estimate vehicles outside the catalog.
