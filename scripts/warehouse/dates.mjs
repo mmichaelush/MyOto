@@ -41,8 +41,21 @@ export function observedInstant(value) {
 
 export function measurementAfterObservation(measurement, observed) {
   if (measurement === null) return false;
-  if (measurement.includes('T'))
-    return instant(measurement).valueOf() > instant(observed).valueOf();
+  if (measurement.includes('T')) {
+    const [, , , minute, second, fraction] = time.exec(observed);
+    const precisionMs = fraction
+      ? 10 ** (4 - fraction.length)
+      : second
+        ? 1000
+        : minute
+          ? 60_000
+          : 3_600_000;
+    // A timestamp represents only the precision asserted by its source.
+    return (
+      instant(measurement).valueOf() >=
+      instant(observed).valueOf() + precisionMs
+    );
+  }
   // A coarse date is future only when the whole indicated calendar period is later.
   return measurement > observed.slice(0, measurement.length);
 }

@@ -608,4 +608,21 @@ describe('local warehouse', () => {
     ).rejects.toThrow(/Invalid calendar date/);
     expect(coverage(db)).toHaveLength(1);
   });
+  it('checks future measurements against the complete evidenced observation hour', async () => {
+    const input = await fixture(
+      'within-hour.json',
+      JSON.stringify([{ ...row, measurementDate: '2026-10-01T00:59:59Z' }]),
+    );
+    const hour = { ...descriptor, observedAt: '2026-10-01T00Z' };
+    await ingest(db, dir, input, hour);
+    expect(coverage(db)[0].observedAtEvidence).toBe(hour.observedAt);
+    const outside = await fixture(
+      'outside-hour.json',
+      JSON.stringify([{ ...row, measurementDate: '2026-10-01T01Z' }]),
+    );
+    await expect(
+      ingest(db, dir, outside, { ...hour, revision: 'outside-hour' }),
+    ).rejects.toThrow(/after its observation/);
+    expect(coverage(db)).toHaveLength(1);
+  });
 });
