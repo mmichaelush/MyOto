@@ -1,0 +1,189 @@
+---
+import Site from '../../../layouts/Site.astro';
+import {
+  dateLabel,
+  kinds,
+  type HistoryEvidence,
+} from '../../../domain/history-evidence';
+
+const evidence: HistoryEvidence[] = [
+  {
+    kind: 'odometer',
+    title: 'קריאת מד־אוץ בסתירה',
+    detail: 'בשני מקורות נרשמו 86,400 ק״מ ו־72,000 ק״מ באותו יום תצפית.',
+    observed: { value: '2026-11-14', precision: 'day' },
+    source: 'צילומי מצב סינתטיים',
+    identity: 'שיוך לפי לוחית בלבד',
+    conflict: true,
+  },
+  {
+    kind: 'engine',
+    title: 'מספר מנוע שונה בצילום נוסף',
+    detail: 'נדרש מסמך מתאים כדי לקבוע אם המנוע הוחלף.',
+    observed: { value: '2026-07-29T18:00Z', precision: 'hour' },
+    source: 'מרשם סינתטי',
+    identity: 'זהות נתמכת ברישום נוסף',
+  },
+  {
+    kind: 'odometer',
+    title: 'קריאה ממבחן רישוי',
+    detail: '82,100 ק״מ.',
+    observed: { value: '2026-03-19', precision: 'day' },
+    measurement: { value: '2026-03-11', precision: 'day' },
+    source: 'מסמך מבחן סינתטי',
+    identity: 'זהות נתמכת ברישום נוסף',
+  },
+  {
+    kind: 'registration',
+    title: 'עלייה לכביש ורישום ראשון',
+    detail: 'שני השדות נשמרו לפי הדיוק שהתקבל מכל מקור.',
+    observed: { value: '2025-06', precision: 'month' },
+    registration: { value: '2017', precision: 'year' },
+    roadEntry: { value: '2016-12', precision: 'month' },
+    source: 'מרשם רישוי סינתטי',
+    identity: 'זהות טרם הוכרעה',
+  },
+];
+---
+
+<Site title="הדגמת היסטוריית רכב" privatePage={true}>
+  <section class="panel history">
+    <h1>הדגמת היסטוריית רכב</h1>
+    <p>כל הרשומות בעמוד סינתטיות. העמוד אינו מבצע חיפוש רכב.</p>
+    <fieldset id="history-filters" hidden>
+      <legend>סינון לפי סוג ראיה</legend>
+      <label>
+        <input type="radio" name="kind" value="all" checked /> הכול
+      </label>
+      {Object.entries(kinds).map(([kind, label]) => (
+        <label>
+          <input type="radio" name="kind" value={kind} /> {label}
+        </label>
+      ))}
+    </fieldset>
+    <p id="history-count" role="status" hidden></p>
+    <ol aria-label="ראיות לפי מועד תצפית">
+      {evidence.map((entry) => (
+        <li data-history-kind={entry.kind}>
+          <article>
+            <h2>{entry.title}</h2>
+            <p>{entry.detail}</p>
+            {entry.conflict && (
+              <p>
+                <strong>ערכים סותרים מחייבים בירור.</strong>
+              </p>
+            )}
+            <dl>
+              <div>
+                <dt>מועד תצפית</dt>
+                <dd>
+                  <bdi>{dateLabel(entry.observed)}</bdi>
+                </dd>
+              </div>
+              {entry.kind === 'odometer' && (
+                <div>
+                  <dt>מועד מדידה</dt>
+                  <dd>
+                    {entry.measurement ? (
+                      <bdi>{dateLabel(entry.measurement)}</bdi>
+                    ) : (
+                      'לא אומת'
+                    )}
+                  </dd>
+                </div>
+              )}
+              {entry.registration && (
+                <div>
+                  <dt>רישום ראשון</dt>
+                  <dd>
+                    <bdi>{dateLabel(entry.registration)}</bdi>
+                  </dd>
+                </div>
+              )}
+              {entry.roadEntry && (
+                <div>
+                  <dt>עלייה לכביש</dt>
+                  <dd>
+                    <bdi>{dateLabel(entry.roadEntry)}</bdi>
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt>זהות</dt>
+                <dd>{entry.identity}</dd>
+              </div>
+              <div>
+                <dt>מקור</dt>
+                <dd>{entry.source}</dd>
+              </div>
+            </dl>
+          </article>
+        </li>
+      ))}
+    </ol>
+  </section>
+</Site>
+
+<script>
+  const controls =
+    document.querySelector<HTMLFieldSetElement>('#history-filters');
+  const status = document.querySelector<HTMLElement>('#history-count');
+  if (controls && status) {
+    const rows = [
+      ...document.querySelectorAll<HTMLElement>('[data-history-kind]'),
+    ];
+    controls.addEventListener('change', (event) => {
+      const selected = event.target;
+      if (!(selected instanceof HTMLInputElement)) return;
+      for (const row of rows)
+        row.hidden =
+          selected.value !== 'all' &&
+          row.dataset.historyKind !== selected.value;
+      status.textContent = `${rows.filter(({ hidden }) => !hidden).length} רשומות מוצגות`;
+      status.hidden = false;
+    });
+    controls.hidden = false;
+  }
+</script>
+
+<style>
+  [hidden] {
+    display: none;
+  }
+  fieldset {
+    margin-block: 1rem;
+    border: 1px solid currentColor;
+    border-radius: 0.5rem;
+  }
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-block-size: 44px;
+    margin-inline-end: 1rem;
+  }
+  ol {
+    display: grid;
+    gap: 1.2rem;
+    padding-inline-start: 1.6rem;
+  }
+  article {
+    border-inline-start: 3px solid currentColor;
+    padding-inline-start: 0.85rem;
+  }
+  h2 {
+    margin-block-start: 0;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 0.65rem;
+  }
+  dt {
+    font-weight: 700;
+  }
+  dd {
+    margin-inline-start: 0;
+    overflow-wrap: anywhere;
+  }
+</style>
