@@ -19,3 +19,9 @@ This is the repository's implementation index for the [master plan, revision 3 D
 A current odometer field, a changed test date, and a historical reading are distinct observations. The six historical files in the plan were reported to cover 1,207,517 unique plates, with no historical odometer readings identified. Eight separately reported historical readings still require primary evidence. Track pre-2017 coverage as an open research question and report verified coverage by source and population.
 
 Hosting remains GitHub Pages with direct CKAN data access. Research data and backups stay in the approved local warehouse. Use GitHub Actions for bounded processing and QA; keep publishing opt-in and separate from evidence collection.
+
+## Implementation checkpoints
+
+Local recovery and cloud object probes are tracked in [#10](https://github.com/mmichaelush/MyOto/issues/10) and [#11](https://github.com/mmichaelush/MyOto/issues/11), with evidence in [#25](https://github.com/mmichaelush/MyOto/pull/25) and [#26](https://github.com/mmichaelush/MyOto/pull/26). Local holdings have verified file hashes. Ten OVER objects have verified lengths and format markers, with payload qualification pending.
+
+The local warehouse, collection preflight and first fleet coverage implementation are tracked in [#21](https://github.com/mmichaelush/MyOto/issues/21), [#23](https://github.com/mmichaelush/MyOto/issues/23) and [#22](https://github.com/mmichaelush/MyOto/issues/22). See the [collection runbook](collection-preflight.md) for activation gates.
