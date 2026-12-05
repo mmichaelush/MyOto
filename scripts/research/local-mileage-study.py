@@ -23,7 +23,10 @@ REGISTRY = "SELECT * FROM vehicle_observations"
 def vin_key(value):
     if not isinstance(value, str):
         return None
-    value = value.strip().upper()
+    value = value.strip(' \t\n\v\f\r')
+    if not value.isascii():
+        return None
+    value = value.upper()
     if not VIN_SHAPE.fullmatch(value) or value in {"12345678901234567", "01234567890123456",
                                                    "98765432109876543", "ABCDEFGHJKLMNPRST"}:
         return None
@@ -148,8 +151,9 @@ def legacy_cohorts(db, repeated):
 def aliases(db, query, vin_column, vins):
     # Fetch normalized keys by index, plus noncanonical case and surrounding whitespace.
     yield from selected(db, query, vin_column, vins)
+    whitespace = "char(9) || char(10) || char(11) || char(12) || char(13) || ' '"
     yield from (
-        row for row in db.execute(f"{query} WHERE {vin_column} <> upper(trim({vin_column}))")
+        row for row in db.execute(f"{query} WHERE {vin_column} <> upper(trim({vin_column}, {whitespace}))")
         if vin_key(row[vin_column]) in vins
     )
 
@@ -507,6 +511,8 @@ def main():
         paths = [args.legacy.resolve(strict=True), args.consolidated.resolve(strict=True)]
         if any(path.is_relative_to(root) for path in paths for root in [repository, *roots]):
             parser.error("inputs must be outside every MyOto worktree")
+        if any(path.with_name(path.name + '-wal').exists() for path in paths):
+            parser.error('choose closed SQLite inputs with no pending WAL file')
         output = directory / "local-mileage-evidence.jsonl"
         if output.exists():
             parser.error('choose an empty output location for the normalized extract')

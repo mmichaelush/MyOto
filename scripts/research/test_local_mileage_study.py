@@ -33,6 +33,16 @@ class IdentityTest(unittest.TestCase):
             self.assertIsNone(study.vin_key(value), value)
         self.assertEqual(study.vin_key(A.lower().center(19)), A)
 
+    def test_alias_lookup_handles_ascii_whitespace_and_rejects_unicode(self):
+        self.assertIsNone(study.vin_key("ß" + A[2:]))
+        with sqlite3.connect(":memory:") as db:
+            db.row_factory = sqlite3.Row
+            db.execute("CREATE TABLE registry (id INTEGER, vin TEXT)")
+            db.executemany("INSERT INTO registry VALUES (?,?)",
+                           [(1, A), (2, "\t" + A.lower() + "\r")])
+            hits = study.aliases(db, "SELECT * FROM registry", "vin", {A})
+            self.assertEqual({row["id"] for row in hits}, {1, 2})
+
     def test_cross_source_identity_and_conflict(self):
         self.assertEqual(study.identity([mileage(A)], [registry(A)], None, {}, {}, {}),
                          "registry_corroborated")
