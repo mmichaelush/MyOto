@@ -31,18 +31,24 @@ export function fleetCells(makes: Make[]): FleetCell[] {
   return [...cells.values()];
 }
 
+export function filterFleetCells(cells: FleetCell[], filters: FleetFilters) {
+  return cells.filter(
+    ([make, year, type]) =>
+      (!filters.make || filters.make === make) &&
+      (!filters.year || filters.year === String(year)) &&
+      (!filters.type || filters.type === type),
+  );
+}
+
 export function groupFleet(
   cells: FleetCell[],
   filters: FleetFilters,
 ): FleetGroup[] {
   const groups = new Map<string, FleetGroup>();
-  for (const [make, year, type, active, inactive] of cells) {
-    if (
-      (filters.make && filters.make !== make) ||
-      (filters.year && filters.year !== String(year)) ||
-      (filters.type && filters.type !== type)
-    )
-      continue;
+  for (const [make, year, , active, inactive] of filterFleetCells(
+    cells,
+    filters,
+  )) {
     const key = filters.group === 'make' ? make : String(year);
     const row = groups.get(key) ?? { key, active: 0, inactive: 0 };
     row.active += active;

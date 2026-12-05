@@ -25,6 +25,33 @@ test('browses registration years and downloads the published monthly totals', as
   const lines = (await csv.text()).split('\r\n');
   expect(lines[0]).toBe('month,with_model_code,without_model_code,total');
   expect(lines[1]).toMatch(/^202501,\d+,\d+,\d+$/);
+  const trend = page.getByRole('region', {
+    name: 'רישומים חדשים בחודשים תואמים',
+  });
+  const trendLink = trend.getByRole('link', {
+    name: 'הורדת השוואת החודשים כ־CSV',
+  });
+  await expect(trendLink).toHaveAttribute(
+    'href',
+    '/MyOto/registrations/2025-trend.csv',
+  );
+  const january = trend.locator('li').first();
+  const displayed = await january
+    .locator('data')
+    .evaluateAll((values) =>
+      values.map((value) => Number(value.getAttribute('value'))),
+    );
+  expect(displayed).toHaveLength(2);
+  const trendCsv = await request.get('/MyOto/registrations/2025-trend.csv');
+  expect(trendCsv.ok()).toBeTruthy();
+  const trendLines = (await trendCsv.text()).split('\r\n');
+  expect(trendLines[0]).toContain(
+    '"month","previous_month","current_total","previous_total"',
+  );
+  expect(trendLines[1]).toContain(
+    `202501,202401,${displayed[0]},${displayed[1]},`,
+  );
+
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );
