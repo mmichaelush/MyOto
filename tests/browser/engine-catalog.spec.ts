@@ -1,6 +1,6 @@
 ﻿import { expect, test } from '@playwright/test';
 
-test('shows engine-code coverage and follows both catalog links by keyboard', async ({
+test('follows both engine and model-year catalog links by keyboard', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 800 });
@@ -14,6 +14,30 @@ test('shows engine-code coverage and follows both catalog links by keyboard', as
   ).toBeVisible();
   const region = page.getByRole('region', { name: 'דגמים המקושרים לקוד' });
   await expect(region).toBeVisible();
+  const year = region.locator('a[href="/MyOto/models/kia/picanto/2017/"]');
+  await year.focus();
+  await page.keyboard.press('Enter');
+  await expect(
+    page.getByRole('heading', { name: 'קודי מנוע שנצפו' }),
+  ).toBeVisible();
+  const engine = page.getByRole('link', { name: 'G4LA', exact: true });
+  await expect(engine).toHaveAttribute('href', '/MyOto/engines/g4la/');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await engine.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/engines\/g4la\/$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+});
+
+test('includes unmatched model-year observations in the engine share denominator', async ({
+  page,
+}) => {
+  await page.goto('/MyOto/engines/bky/');
+  const region = page.getByRole('region', { name: 'דגמים המקושרים לקוד' });
   await expect(
     region.getByRole('columnheader', { name: 'חלק מכלל התצפיות לקוד' }),
   ).toBeVisible();
@@ -38,6 +62,7 @@ test('shows engine-code coverage and follows both catalog links by keyboard', as
   expect(modelRows.reduce((total, row) => total + row.observations, 0)).toBe(
     matched,
   );
+  expect(unlinked).toBeGreaterThan(0);
   expect(matched + unlinked).toBe(observed);
   const share = new Intl.NumberFormat('he-IL', {
     style: 'percent',
@@ -46,22 +71,4 @@ test('shows engine-code coverage and follows both catalog links by keyboard', as
   for (const row of modelRows) {
     expect(row.share).toBe(share.format(row.observations / observed));
   }
-
-  const year = region.locator('a[href="/MyOto/models/kia/picanto/2017/"]');
-  await year.focus();
-  await page.keyboard.press('Enter');
-  await expect(
-    page.getByRole('heading', { name: 'קודי מנוע שנצפו' }),
-  ).toBeVisible();
-  const engine = page.getByRole('link', { name: 'G4LA', exact: true });
-  await expect(engine).toHaveAttribute('href', '/MyOto/engines/g4la/');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-    320,
-  );
-  await engine.focus();
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/engines\/g4la\/$/);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-    320,
-  );
 });
