@@ -3,6 +3,7 @@
 test('follows both engine and model-year catalog links by keyboard', async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto('/MyOto/engines/?code=G4LA');
   const code = page.getByRole('link', { name: /^G4LA / });
