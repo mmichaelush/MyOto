@@ -1,15 +1,18 @@
 import {
   activeShare,
   fleetDenominator,
+  filterFleetCells,
   groupFleet,
   type FleetCell,
   type FleetFilters,
   type FleetGroup,
 } from '../domain/fleet';
+import { fleetDemographics } from '../domain/fleet-demographics';
 import { csvBlob } from './csv';
 import { element, link } from './dom';
 
 const count = new Intl.NumberFormat('he-IL');
+const ageNumber = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 1 });
 const share = new Intl.NumberFormat('he-IL', {
   style: 'percent',
   maximumFractionDigits: 1,
@@ -31,6 +34,20 @@ export function initFleet() {
     years,
   } = form.dataset;
   const base = form.dataset.base!;
+  const ageCoverage = document.querySelector<HTMLElement>(
+    '#fleet-age-coverage',
+  )!;
+  const ageMean = document.querySelector<HTMLElement>('#fleet-age-mean')!;
+  const ageMedian = document.querySelector<HTMLElement>('#fleet-age-median')!;
+  const makeCoverage = document.querySelector<HTMLElement>(
+    '#fleet-make-coverage',
+  )!;
+  const makeChart =
+    document.querySelector<HTMLOListElement>('#fleet-make-shares')!;
+  const makeEmpty = document.querySelector<HTMLElement>('#fleet-make-empty')!;
+  const demographicsLink = document.querySelector<HTMLAnchorElement>(
+    '#fleet-demographics-export',
+  )!;
   const controls = [...form.querySelectorAll('select')];
   const makes = new Map(
     [...form.querySelector<HTMLSelectElement>('[name="make"]')!.options].map(
@@ -39,6 +56,7 @@ export function initFleet() {
   );
   let source: Promise<FleetCell[]> | undefined;
   let exportUrl: string | undefined;
+  let demographicsUrl: string | undefined;
   let request = 0;
 
   function render(
@@ -121,6 +139,112 @@ export function initFleet() {
     exportLink.hidden = !exportUrl;
   }
 
+  function renderDemographics(cells: FleetCell[], filters: FleetFilters) {
+    const snapshotYear = Number(form.dataset.snapshotYear);
+    const { age, makes: makeStats } = fleetDemographics(
+      filterFleetCells(cells, filters),
+      snapshotYear,
+    );
+    const label = (key: string) => makes.get(key) ?? key;
+    const { make, year, type } = filters;
+    const mean = age.status === 'available' ? age.mean : undefined;
+    const median = age.status === 'available' ? age.median : undefined;
+    ageCoverage.textContent = `${count.format(age.known)} מתוך ${count.format(age.eligible)} פעילים`;
+    ageMean.textContent =
+      mean === undefined ? 'לא זמין' : ageNumber.format(mean);
+    ageMedian.textContent =
+      median === undefined ? 'לא זמין' : ageNumber.format(median);
+    makeCoverage.textContent = `${count.format(makeStats.known)} מתוך ${count.format(makeStats.eligible)} פעילים עם יצרן ידוע`;
+
+    const rows = makeStats.rows.slice(0, Number(form.dataset.makeLimit));
+    const chart = document.createDocumentFragment();
+    for (const row of rows) {
+      const item = element('li');
+      const active = element('data', count.format(row.active));
+      active.value = String(row.active);
+      item.append(element('strong', label(row.make)), ' · ', active);
+      if (row.share !== undefined) {
+        const fraction = element('data');
+        fraction.value = String(row.share);
+        fraction.append(element('bdi', share.format(row.share)));
+        const meter = element('meter');
+        meter.max = 1;
+        meter.value = row.share;
+        meter.setAttribute('aria-hidden', 'true');
+        item.append(' · ', fraction, meter);
+      }
+      chart.append(item);
+    }
+    makeChart.replaceChildren(chart);
+    makeEmpty.hidden = rows.length > 0;
+
+    const provenance = [
+      make ? label(make) : '',
+      year,
+      type,
+      sourceUrl ?? '',
+      version ?? '',
+      snapshot ?? '',
+      'כלי רכב פעילים בפילוח',
+      snapshotYear,
+    ];
+    const rounded = (value: number | undefined) =>
+      value === undefined ? '' : Number(value.toFixed(1));
+    const csv: (string | number)[][] = [
+      [
+        'מדד',
+        'קבוצה',
+        'ערך',
+        'נתח באחוזים',
+        'כיסוי ידוע',
+        'זכאים (מכנה)',
+        'ללא כיסוי',
+        'יצרן במסנן',
+        'שנת ייצור במסנן',
+        'סוג דגם במסנן',
+        'מקור',
+        'גרסת מקור',
+        'צילום מצב',
+        'אוכלוסייה',
+        'שנת צילום מצב',
+      ],
+      [
+        'גיל ממוצע',
+        '',
+        rounded(mean),
+        '',
+        age.known,
+        age.eligible,
+        age.unknown,
+        ...provenance,
+      ],
+      [
+        'גיל חציוני',
+        '',
+        rounded(median),
+        '',
+        age.known,
+        age.eligible,
+        age.unknown,
+        ...provenance,
+      ],
+      ...rows.map((row) => [
+        'נתח יצרן',
+        label(row.make),
+        row.active,
+        rounded(row.share === undefined ? undefined : row.share * 100),
+        makeStats.known,
+        makeStats.eligible,
+        makeStats.unknown,
+        ...provenance,
+      ]),
+    ];
+    if (demographicsUrl) URL.revokeObjectURL(demographicsUrl);
+    demographicsUrl = URL.createObjectURL(csvBlob(csv));
+    demographicsLink.href = demographicsUrl;
+    demographicsLink.hidden = false;
+  }
+
   async function update(save: boolean) {
     const id = ++request;
     const values = new FormData(form);
@@ -143,6 +267,7 @@ export function initFleet() {
     }
     status.textContent = 'טוען נתונים…';
     exportLink.hidden = true;
+    demographicsLink.hidden = true;
     body.setAttribute('aria-busy', 'true');
     source ??= fetch(base + 'fleet/counts.json')
       .then((response) => {
@@ -168,6 +293,7 @@ export function initFleet() {
         return rank || labelOrder(a, b);
       });
       render(rows, filters, label);
+      renderDemographics(cells, filters);
     } catch {
       if (id !== request) return;
       status.textContent =

@@ -42,6 +42,44 @@ test('filters published fleet data, restores the URL, and exports CSV', async ({
     `,${digits(denominator)},"${await source.getAttribute('href')}",`,
   );
   expect(csvRow).toContain('היקף כלי הרכב מחוץ למקור אינו ידוע');
+  const metrics = page.getByRole('region', {
+    name: 'גיל הצי הפעיל ונתח היצרנים',
+  });
+  await expect(metrics.locator('#fleet-age-coverage')).toHaveText(
+    `${active} מתוך ${active} פעילים`,
+  );
+  await expect(metrics.locator('#fleet-make-coverage')).toHaveText(
+    `${active} מתוך ${active} פעילים עם יצרן ידוע`,
+  );
+  const make = metrics.locator('#fleet-make-shares li');
+  await expect(make).toHaveCount(1);
+  await expect(make).toContainText('טויוטה');
+  await expect(make.locator('data').nth(0)).toHaveAttribute(
+    'value',
+    String(digits(active)),
+  );
+  await expect(make.locator('data').nth(1)).toHaveAttribute('value', '1');
+  const snapshotYear = Number(
+    await page.locator('#fleet-filters').getAttribute('data-snapshot-year'),
+  );
+  await expect(metrics.locator('#fleet-age-mean')).toHaveText(
+    String(snapshotYear - 2021),
+  );
+  await expect(metrics.locator('#fleet-age-median')).toHaveText(
+    String(snapshotYear - 2021),
+  );
+
+  const metricsCsv = await metrics
+    .getByRole('link', { name: 'הורדת מדדי הצי הפעיל כ־CSV' })
+    .evaluate(async (link: HTMLAnchorElement) =>
+      (await fetch(link.href)).text(),
+    );
+  expect(metricsCsv).toContain(
+    `"נתח יצרן","טויוטה",${digits(active)},100,${digits(active)},${digits(active)},0,"טויוטה","2021","P"`,
+  );
+  expect(metricsCsv).toContain(
+    `"גיל ממוצע","",${snapshotYear - 2021},"",${digits(active)},${digits(active)},0`,
+  );
   await page.goBack();
   await expect(page.getByLabel('סוג דגם')).toHaveValue('');
   await expect(table.getByRole('link', { name: 'טויוטה' })).toBeVisible();
@@ -68,6 +106,10 @@ test('serves the snapshot and denominator as static HTML without scripts', async
       page.getByRole('columnheader', { name: 'סך הכל במקור (מכנה)' }),
     ).toBeVisible();
     await expect(page.locator('.fleet-provenance time')).toHaveCount(2);
+    await expect(
+      page.getByRole('heading', { name: 'גיל הצי הפעיל ונתח היצרנים' }),
+    ).toBeVisible();
+    await expect(page.locator('#fleet-make-shares li')).toHaveCount(10);
     await expect(
       page.getByRole('link', { name: '2021', exact: true }),
     ).toBeVisible();

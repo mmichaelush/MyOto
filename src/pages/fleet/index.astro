@@ -8,10 +8,17 @@ import {
   fleetDenominator,
   groupFleet,
 } from '../../domain/fleet';
+import { fleetDemographics } from '../../domain/fleet-demographics';
 import '../../styles/catalog.css';
 
 const base = import.meta.env.BASE_URL;
 const cells = fleetCells(catalog.makes);
+const snapshotYear = Number(catalog.fetchedAt.slice(0, 4));
+const demographics = fleetDemographics(cells, snapshotYear);
+const makeLimit = 10;
+const makeRows = demographics.makes.rows.slice(0, makeLimit);
+const makeNames = new Map(catalog.makes.map(({ id, name }) => [id, name]));
+const ageNumber = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 1 });
 const yearOptions = [...new Set(cells.map(([, year]) => year))].sort(
   (a, b) => b - a,
 );
@@ -60,6 +67,8 @@ const share = new Intl.NumberFormat('he-IL', {
       data-population={population}
       data-coverage={coverage}
       data-years={coveredYears}
+      data-snapshot-year={snapshotYear}
+      data-make-limit={makeLimit}
       hidden
     >
       <label class="control">
@@ -192,6 +201,82 @@ const share = new Intl.NumberFormat('he-IL', {
       </table>
     </div>
   </section>
+  <section
+    class="panel catalog-data"
+    aria-labelledby="fleet-demographics-title"
+  >
+    <h2 id="fleet-demographics-title">גיל הצי הפעיל ונתח היצרנים</h2>
+    <p>
+      גיל משוער בשנים מחושב כשנת צילום המצב פחות שנת הייצור. שנת צילום המצב:{' '}
+      <bdi>{snapshotYear}</bdi>.
+    </p>
+    <dl class="fleet-provenance">
+      <div>
+        <dt>כיסוי שנת ייצור</dt>
+        <dd id="fleet-age-coverage">
+          {count.format(demographics.age.known)} מתוך{' '}
+          {count.format(demographics.age.eligible)} פעילים
+        </dd>
+      </div>
+      <div>
+        <dt>גיל ממוצע</dt>
+        <dd id="fleet-age-mean">
+          {demographics.age.status === 'available'
+            ? ageNumber.format(demographics.age.mean)
+            : 'לא זמין'}
+        </dd>
+      </div>
+      <div>
+        <dt>גיל חציוני</dt>
+        <dd id="fleet-age-median">
+          {demographics.age.status === 'available'
+            ? ageNumber.format(demographics.age.median)
+            : 'לא זמין'}
+        </dd>
+      </div>
+    </dl>
+    <p class="muted">
+      מדדי גיל מוצגים כאשר שנת הייצור ידועה ל־100 כלי רכב פעילים לפחות בפילוח.
+    </p>
+    <h3>היצרנים המובילים לפי ספירת פעילים</h3>
+    <p id="fleet-make-coverage">
+      {count.format(demographics.makes.known)} מתוך{' '}
+      {count.format(demographics.makes.eligible)} פעילים עם יצרן ידוע
+    </p>
+    <p class="muted">
+      עד {makeLimit} יצרנים. נתח היצרן מחושב מתוך כלל כלי הרכב הפעילים בפילוח,
+      כולל יצרן לא ידוע. קבוצות עם פחות מ־10 פעילות אינן מוצגות. נתח מוצג בפילוח
+      של 100 פעילים לפחות.
+    </p>
+    <p id="fleet-make-empty" hidden={makeRows.length > 0}>
+      אין קבוצות יצרן עם כיסוי מספיק בפילוח שנבחר.
+    </p>
+    <ol id="fleet-make-shares">
+      {makeRows.map(({ make, active, share: fraction }) => (
+        <li>
+          <strong>{makeNames.get(make) ?? make}</strong>
+          {' · '}
+          <data value={active}>{count.format(active)}</data>
+          {fraction !== undefined && (
+            <>
+              {' · '}
+              <data value={fraction}>
+                <bdi>{share.format(fraction)}</bdi>
+              </data>
+              <meter max="1" value={fraction} aria-hidden="true"></meter>
+            </>
+          )}
+        </li>
+      ))}
+    </ol>
+    <a
+      id="fleet-demographics-export"
+      download="myoto-fleet-demographics.csv"
+      hidden
+    >
+      הורדת מדדי הצי הפעיל כ־CSV
+    </a>
+  </section>
 </Site>
 
 <script>
@@ -218,6 +303,11 @@ const share = new Intl.NumberFormat('he-IL', {
     display: grid;
     gap: 0.75rem;
     margin-block: 1rem 0;
+  }
+  #fleet-make-shares meter {
+    display: block;
+    width: min(100%, 20rem);
+    margin-block-end: 0.4rem;
   }
   .fleet-provenance dt {
     font-weight: 700;

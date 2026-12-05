@@ -5,6 +5,7 @@ import { registrations, registrationYears } from '../data/registrations';
 import { resources } from '../data/sources';
 import {
   registrationComparison,
+  registrationMatchedMonths,
   registrationTotal,
 } from '../domain/registrations';
 import '../styles/catalog.css';
@@ -19,6 +20,11 @@ const rows = registrations.months.filter(
 );
 const peak = Math.max(1, ...rows.map((row) => registrationTotal(row) ?? 0));
 const comparison = registrationComparison(registrations.months, year);
+const trend = registrationMatchedMonths(registrations.months, year);
+const trendPeak = Math.max(
+  1,
+  ...trend.flatMap((row) => [row.current, row.previous]),
+);
 const percent = new Intl.NumberFormat('he-IL', {
   style: 'percent',
   maximumFractionDigits: 1,
@@ -122,4 +128,74 @@ const number = (value: number | null) =>
       שפורסמו.
     </p>
   </section>
+  <section
+    class="panel catalog-data"
+    aria-labelledby="registration-trend-title"
+  >
+    <h2 id="registration-trend-title">רישומים חדשים בחודשים תואמים</h2>
+    <p>
+      ההשוואה כוללת חודשים שבהם שתי הספירות פורסמו עבור אותו חודש בשתי השנים.
+      היא מתארת רישומים חדשים, בנפרד מספירת הצי הפעיל.
+    </p>
+    {trend.length ? (
+      <>
+        <a href={base + year + '-trend.csv'} download>
+          הורדת השוואת החודשים כ־CSV
+        </a>
+        <ol class="registration-trend">
+          {trend.map((row) => (
+            <li>
+              <h3>{date.format(Date.UTC(year, (row.month % 100) - 1))}</h3>
+              <p>
+                <bdi>{year}</bdi>
+                {' · '}
+                <data value={row.current}>{count.format(row.current)}</data>
+                <meter
+                  value={row.current}
+                  max={trendPeak}
+                  aria-hidden="true"
+                ></meter>
+              </p>
+              <p>
+                <bdi>{year - 1}</bdi>
+                {' · '}
+                <data value={row.previous}>{count.format(row.previous)}</data>
+                <meter
+                  value={row.previous}
+                  max={trendPeak}
+                  aria-hidden="true"
+                ></meter>
+              </p>
+              <p>
+                שינוי ביחס לאותו חודש:{' '}
+                {row.change === null ? (
+                  'לא זמין'
+                ) : (
+                  <bdi>{percent.format(row.change)}</bdi>
+                )}
+              </p>
+            </li>
+          ))}
+        </ol>
+      </>
+    ) : (
+      <p>אין חודשים עם ספירות מלאות בשתי השנים.</p>
+    )}
+  </section>
 </Site>
+
+<style>
+  .registration-trend {
+    display: grid;
+    gap: 0.75rem 1.5rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    padding-inline-start: 1.5rem;
+  }
+  .registration-trend p {
+    margin-block: 0.3rem;
+  }
+  .registration-trend meter {
+    display: block;
+    width: 100%;
+  }
+</style>
