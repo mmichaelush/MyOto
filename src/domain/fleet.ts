@@ -52,7 +52,11 @@ export function groupFleet(
   return [...groups.values()];
 }
 
+export function fleetDenominator(row: Pick<FleetGroup, 'active' | 'inactive'>) {
+  return row.active + row.inactive;
+}
+
 export function activeShare(row: Pick<FleetGroup, 'active' | 'inactive'>) {
-  const covered = row.active + row.inactive;
+  const covered = fleetDenominator(row);
   return covered ? row.active / covered : undefined;
 }

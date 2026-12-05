@@ -1,5 +1,6 @@
 import {
   activeShare,
+  fleetDenominator,
   groupFleet,
   type FleetCell,
   type FleetFilters,
@@ -21,6 +22,14 @@ export function initFleet() {
   const dimension = document.querySelector<HTMLElement>('#fleet-dimension')!;
   const exportLink =
     document.querySelector<HTMLAnchorElement>('#fleet-export')!;
+  const {
+    source: sourceUrl,
+    version,
+    snapshot,
+    population,
+    coverage,
+    years,
+  } = form.dataset;
   const base = form.dataset.base!;
   const controls = [...form.querySelectorAll('select')];
   const makes = new Map(
@@ -44,6 +53,13 @@ export function initFleet() {
       'פעילים',
       'לא פעילים',
       'שיעור פעילים במקור',
+      'סך הכל במקור (מכנה)',
+      'מקור',
+      'גרסת מקור',
+      'צילום מצב',
+      'אוכלוסייה',
+      'שנות ייצור במקור',
+      'מגבלת כיסוי',
     ];
     const csv: (string | number)[][] = [header];
     const content = document.createDocumentFragment();
@@ -77,6 +93,7 @@ export function initFleet() {
         element('td', count.format(row.active)),
         element('td', count.format(row.inactive)),
         cell,
+        element('td', count.format(fleetDenominator(row))),
       );
       content.append(tr);
       csv.push([
@@ -84,11 +101,18 @@ export function initFleet() {
         row.active,
         row.inactive,
         fraction === undefined ? '' : Number((fraction * 100).toFixed(2)),
+        fleetDenominator(row),
+        sourceUrl ?? '',
+        version ?? '',
+        snapshot ?? '',
+        population ?? '',
+        years ?? '',
+        coverage ?? '',
       ]);
     }
     body.replaceChildren(content);
     status.textContent = rows.length
-      ? `${count.format(total.active)} פעילים ו־${count.format(total.inactive)} לא פעילים בפילוח שנבחר.`
+      ? `${count.format(total.active)} פעילים ו־${count.format(total.inactive)} לא פעילים בפילוח שנבחר. סך הכל במקור: ${count.format(fleetDenominator(total))}.`
       : 'לא נמצאו נתונים לשילוב המסננים שנבחר.';
     if (exportUrl) URL.revokeObjectURL(exportUrl);
     exportUrl = rows.length ? URL.createObjectURL(csvBlob(csv)) : undefined;
