@@ -1,27 +1,24 @@
-const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
+import { historicalChassis, standardVin } from '../vehicle-identity.mjs';
+import {
+  dateComparisonKey,
+  measurementAfterObservation,
+  normalizedDate,
+} from './dates.mjs';
 
-export function normalizedDate(value) {
-  if (value === null) return null;
-  // An explicit day remains a day. Only offset-bearing timestamps become UTC.
-  const day = value.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
-  if (dateOnly.test(day)) {
-    const parsed = new Date(day + 'T00:00:00Z');
-    if (
-      !Number.isFinite(parsed.valueOf()) ||
-      parsed.toISOString().slice(0, 10) !== day
-    )
-      throw new Error('Invalid calendar date');
-    return day;
-  }
-  if (!/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value))
-    throw new Error('Expected a date or timestamp with an explicit timezone');
-  normalizedDate(value.slice(0, 10));
-  const parsed = new Date(value);
-  if (!Number.isFinite(parsed.valueOf())) throw new Error('Invalid timestamp');
-  return parsed.toISOString();
+export function qualifyIdentityPolicy(policy) {
+  if (policy == null) return null;
+  if (
+    policy.kind !== 'historical-chassis' ||
+    typeof policy.evidenceRef !== 'string' ||
+    !policy.evidenceRef.trim()
+  )
+    throw new Error(
+      'Historical chassis identity requires documented source qualification',
+    );
+  return { kind: policy.kind, evidenceRef: policy.evidenceRef.trim() };
 }
 
-export function normalize(row) {
+export function normalize(row, observed, source, identityPolicy) {
   if (!row || typeof row !== 'object' || Array.isArray(row))
     throw new Error('Expected a record object');
   const text = (key) => {
@@ -32,13 +29,22 @@ export function normalize(row) {
     return String(value).trim() || null;
   };
   const hint = text('vin');
-  const sourceVin = hint?.toUpperCase();
-  const standard = sourceVin?.replace(/[\s-]/g, '');
-  const vin = /^[A-HJ-NPR-Z0-9]{17}$/.test(standard ?? '')
-    ? standard
-    : /^[A-Z0-9-]{5,40}$/.test(sourceVin ?? '')
-      ? sourceVin
+  const vin = standardVin(row.vin);
+  const chassisHint = text('historicalChassis');
+  const chassis = identityPolicy
+    ? historicalChassis(row.historicalChassis)
+    : null;
+  const identity = vin
+    ? { key: vin, kind: 'standard-vin', scope: null, value: vin }
+    : chassis
+      ? {
+          key: JSON.stringify(['historical-chassis', source, chassis]),
+          kind: 'historical-chassis',
+          scope: source,
+          value: chassis,
+        }
       : null;
+
   const distance = text('odometer');
   const odometer = distance === null ? null : Number(distance);
   if (
@@ -52,9 +58,13 @@ export function normalize(row) {
   const testDate =
     rawTest?.replace(/^(\d{4}-\d{2}-\d{2})[ T]00:00:00(?:\.0+)?$/, '$1') ??
     null;
+  const measurementDate = normalizedDate(text('measurementDate'));
+  if (measurementAfterObservation(measurementDate, observed))
+    throw new Error('Measurement date is after its observation');
   return {
-    vin,
+    identity,
     identityHint: hint,
+    chassisHint,
     state: {
       plate: text('plate'),
       odometer,
@@ -66,7 +76,7 @@ export function normalize(row) {
       engineModel: text('engineModel'),
       registrationDate: normalizedDate(text('registrationDate')),
       roadStartDate: normalizedDate(text('roadStartDate')),
-      measurementDate: normalizedDate(text('measurementDate')),
+      measurementDate,
     },
   };
 }
@@ -83,20 +93,11 @@ function comparisonEngine(value) {
   return value?.toUpperCase().replace(/[\s-]/g, '') || null;
 }
 
-function comparisonDate(value) {
-  try {
-    return normalizedDate(value);
-  } catch {
-    // Older warehouses may contain a value which the new adapter rejects.
-    return value;
-  }
-}
-
 export function registerComparisons(db) {
   for (const [name, compare] of Object.entries({
     comparison_plate: comparisonPlate,
     comparison_engine: comparisonEngine,
-    comparison_date: comparisonDate,
+    comparison_date: dateComparisonKey,
   }))
     db.function(name, { deterministic: true }, compare);
 }
@@ -104,5 +105,5 @@ export function registerComparisons(db) {
 export const comparableState = `json_array(
   comparison_plate(s.plate), s.odometer, comparison_date(s.test_date),
   comparison_engine(s.engine), s.owner_kind, s.maker, s.model, s.engine_model,
-  s.registration_date, s.road_start_date, s.measurement_date
+  comparison_date(s.registration_date), comparison_date(s.road_start_date), comparison_date(s.measurement_date)
 )`;

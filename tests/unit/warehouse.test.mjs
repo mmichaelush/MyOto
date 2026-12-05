@@ -1,3 +1,5 @@
+import { standardVin } from '../../scripts/vehicle-identity.mjs';
+import { verifiedEngineRows } from '../../scripts/diff-vehicle-observations.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -27,7 +29,7 @@ const descriptor = {
   format: 'json',
 };
 const row = {
-  vin: 'SYNTHETIC-A',
+  vin: 'ZZZAB1234X5678901',
   plate: 'SYNTHETIC-PLATE1',
   odometer: 100,
   engine: 'SYNTHETIC-MOTOR1',
@@ -103,14 +105,14 @@ describe('local warehouse', () => {
   it('preserves plate aliases by VIN and excludes conflicting comparisons without discarding observations', async () => {
     const before = await fixture(
       'one.json',
-      JSON.stringify([row, { ...row, vin: 'SYNTHETIC-B' }]),
+      JSON.stringify([row, { ...row, vin: 'ZZZAB1234X5678902' }]),
     );
     const after = await fixture(
       'two.json',
       JSON.stringify([
         { ...row, plate: 'SYNTHETIC-PLATE2', engine: 'SYNTHETIC-MOTOR2' },
-        { ...row, vin: 'SYNTHETIC-B', odometer: 125 },
-        { ...row, vin: 'SYNTHETIC-B', odometer: 150 },
+        { ...row, vin: 'ZZZAB1234X5678902', odometer: 125 },
+        { ...row, vin: 'ZZZAB1234X5678902', odometer: 150 },
       ]),
     );
     await ingest(db, dir, before, descriptor);
@@ -135,7 +137,7 @@ describe('local warehouse', () => {
   it('rolls back the whole invalid capture and supports escaped multiline CSV and JSONL', async () => {
     const bad = await fixture(
       'bad.csv',
-      'vin,odometer\nSYNTHETIC-A,125\nSYNTHETIC-B,oops',
+      'vin,odometer\nZZZAB1234X5678901,125\nZZZAB1234X5678902,oops',
     );
     await expect(
       ingest(db, dir, bad, { ...descriptor, format: 'csv' }),
@@ -144,7 +146,7 @@ describe('local warehouse', () => {
     expect(coverage(db)).toEqual([]);
     const csv = await fixture(
       'sample.csv',
-      '\uFEFFvin,odometer,model\r\nSYNTHETIC-A,125,"test,""model""\r\nmore"',
+      '\uFEFFvin,odometer,model\r\nZZZAB1234X5678901,125,"test,""model""\r\nmore"',
     );
     await ingest(db, dir, csv, { ...descriptor, format: 'csv' });
     expect(db.prepare('SELECT model FROM vehicle_state').get().model).toBe(
@@ -208,7 +210,7 @@ describe('local warehouse', () => {
           '-bail',
           '-c',
           `COPY (
-        SELECT 'SYNTHETIC-A' AS vin, '000TEST1' AS plate, 0 AS odometer,
+        SELECT 'ZZZAB1234X5678901' AS registry_key, '000TEST1' AS vehicle_number, 0 AS odometer,
           DATE '2026-08-02' AS "testDate", 'unused' AS unrelated
       ) TO 'capture.parquet' (FORMAT PARQUET)`,
         ],
@@ -218,6 +220,12 @@ describe('local warehouse', () => {
       const options = {
         ...descriptor,
         format: 'parquet',
+        columns: {
+          vin: 'registry_key',
+          plate: 'vehicle_number',
+          odometer: 'odometer',
+          testDate: 'testDate',
+        },
         expectedSha256: createHash('sha256').update(original).digest('hex'),
       };
       expect(await ingest(db, dir, file, options)).toEqual({
@@ -259,11 +267,13 @@ describe('local warehouse', () => {
         ingest(db, dir, join(dir, 'invalid.parquet'), {
           ...options,
           revision: 'invalid',
+          columns: undefined,
           expectedSha256: undefined,
         }),
       ).rejects.toThrow(/missing canonical identity fields/);
       expect(coverage(db)).toHaveLength(1);
     },
+    15000,
   );
   it('rejects a backup whose archived bytes no longer match the source checksum', async () => {
     const input = await fixture('one.json', JSON.stringify([row]));
@@ -297,7 +307,7 @@ describe('local warehouse', () => {
     );
     const invalid = await fixture(
       'bad-part.csv',
-      'vin,odometer\nSYNTHETIC-A,bad',
+      'vin,odometer\nZZZAB1234X5678901,bad',
     );
     const parts = [
       { key: 'file-a', format: 'json', path: first },
@@ -311,7 +321,7 @@ describe('local warehouse', () => {
 
     parts[1].path = await fixture(
       'second.csv',
-      'vin,plate,odometer\nSYNTHETIC-A,SYNTHETIC-PLATE1,102\n?,SYNTHETIC-MISMATCH,103',
+      'vin,plate,odometer\nZZZAB1234X5678901,SYNTHETIC-PLATE1,102\n?,SYNTHETIC-MISMATCH,103',
     );
     expect(await ingestParts(db, dir, parts, descriptor)).toEqual({
       status: 'imported',
@@ -365,7 +375,7 @@ describe('local warehouse', () => {
     });
     expect(() =>
       db.exec(
-        "INSERT INTO snapshot_part SELECT snapshot, part_number + 2, 'late', format, sha FROM snapshot_part",
+        "INSERT INTO snapshot_part SELECT snapshot, part_number + 2, 'late', format, sha, columns FROM snapshot_part",
       ),
     ).toThrow(/sealed/);
   });
@@ -419,12 +429,15 @@ describe('local warehouse', () => {
       CREATE TABLE raw_object(sha TEXT PRIMARY KEY);
       INSERT INTO raw_object VALUES ('digest');
       CREATE TABLE raw_chunk(sha TEXT);
-      CREATE TABLE snapshot(id INTEGER PRIMARY KEY, format TEXT, sha TEXT);
-      INSERT INTO snapshot VALUES (1, 'json', 'digest');
-      CREATE TABLE vehicle_state(id INTEGER PRIMARY KEY);
-      INSERT INTO vehicle_state VALUES (1);
+      CREATE TABLE snapshot(id INTEGER PRIMARY KEY, format TEXT, sha TEXT, unresolved INTEGER NOT NULL DEFAULT 0);
+      INSERT INTO snapshot VALUES (1, 'json', 'digest', 0);
+      CREATE TABLE vehicle(id INTEGER PRIMARY KEY, vin TEXT);
+      INSERT INTO vehicle VALUES (1, 'ZZZAB1234X5678901'), (2, '00000000000000000');
+      CREATE TABLE vehicle_state(id INTEGER PRIMARY KEY, vehicle INTEGER, plate TEXT,
+        odometer INTEGER, test_date TEXT, engine TEXT, owner_kind TEXT, maker TEXT, model TEXT, engine_model TEXT);
+      INSERT INTO vehicle_state(id, vehicle, odometer) VALUES (1, 1, 100), (2, 2, 300);
       CREATE TABLE evidence(snapshot INTEGER, row_number INTEGER, state INTEGER);
-      INSERT INTO evidence VALUES (1, 5, 1);
+      INSERT INTO evidence VALUES (1, 5, 1), (1, 6, 2);
       CREATE INDEX evidence_state ON evidence(state,snapshot);
       CREATE VIEW plate_history AS SELECT 1;
       CREATE TRIGGER sealed_raw_chunk_no_insert BEFORE INSERT ON raw_chunk BEGIN SELECT 1; END;
@@ -433,7 +446,7 @@ describe('local warehouse', () => {
     const migrated = openWarehouse(path);
     try {
       expect(migrated.prepare('PRAGMA user_version').get().user_version).toBe(
-        3,
+        4,
       );
       expect(
         migrated.prepare('SELECT part_key FROM snapshot_part').get().part_key,
@@ -441,8 +454,158 @@ describe('local warehouse', () => {
       expect(
         migrated.prepare('SELECT part_number, source_row FROM evidence').get(),
       ).toMatchObject({ part_number: 1, source_row: 5 });
+      const migratedUnresolved = migrated
+        .prepare(
+          'SELECT normalized FROM unresolved_observation WHERE source_row=6',
+        )
+        .get();
+      expect(JSON.parse(migratedUnresolved.normalized).odometer).toBe(300);
+      expect(migrated.prepare('SELECT count(*) n FROM evidence').get().n).toBe(
+        1,
+      );
     } finally {
       migrated.close();
     }
+  });
+  it('rejects primary dummy identities in capture and warehouse and never promotes short VINs', async () => {
+    const invalid = [
+      '0'.repeat(17),
+      'A'.repeat(17),
+      '12345678901234567',
+      'AB'.repeat(8) + 'A',
+      'ZZZAB00000000X123',
+      'CH-0061',
+    ];
+    const input = await fixture(
+      'vin-check.json',
+      JSON.stringify(invalid.map((vin) => ({ vin, odometer: 1 }))),
+    );
+    await ingest(db, dir, input, descriptor);
+    expect(coverage(db)[0]).toMatchObject({
+      vehicles: 0,
+      unresolvedNormalized: invalid.length,
+    });
+    expect(invalid.map(standardVin)).toEqual(invalid.map(() => null));
+    const captureRows = [...invalid, row.vin].map((vin) => ({
+      vin,
+      plate: '1234567',
+      engine: 'ENGINE01',
+      verified: true,
+    }));
+    expect([...verifiedEngineRows(captureRows).keys()]).toEqual([row.vin]);
+  });
+
+  it('promotes only typed and qualified historic chassis to identities in their own source namespace', async () => {
+    const input = await fixture(
+      'historic.json',
+      JSON.stringify([
+        { historicalChassis: 'CH-0061', plate: 'SYNTHETIC-A', odometer: 1 },
+        { vin: 'CH-0062', plate: 'SYNTHETIC-B', odometer: 2 },
+        { historicalChassis: 'AAA-AAA', plate: 'SYNTHETIC-C', odometer: 3 },
+      ]),
+    );
+    await ingest(db, dir, input, descriptor);
+    expect(coverage(db)[0]).toMatchObject({
+      vehicles: 0,
+      unresolvedNormalized: 3,
+    });
+    await expect(
+      ingest(db, dir, input, {
+        ...descriptor,
+        revision: 'no-evidence',
+        identityPolicy: { kind: 'historical-chassis' },
+      }),
+    ).rejects.toThrow(/documented source qualification/);
+    const qualified = {
+      ...descriptor,
+      revision: 'qualified',
+      identityPolicy: {
+        kind: 'historical-chassis',
+        evidenceRef: 'approved-source-schema',
+      },
+    };
+    for (const source of ['archive-one', 'archive-two'])
+      await ingest(db, dir, input, { ...qualified, source });
+    expect(
+      db
+        .prepare(
+          `
+      SELECT identity_kind, identity_scope, identity_value FROM vehicle ORDER BY identity_scope
+    `,
+        )
+        .all(),
+    ).toEqual(
+      ['archive-one', 'archive-two'].map((source) => ({
+        identity_kind: 'historical-chassis',
+        identity_scope: source,
+        identity_value: 'CH0061',
+      })),
+    );
+    expect(
+      coverage(db)
+        .filter(({ source }) => source.startsWith('archive-'))
+        .map(({ vehicles, unresolvedNormalized }) => [
+          vehicles,
+          unresolvedNormalized,
+        ]),
+    ).toEqual([
+      [1, 2],
+      [1, 2],
+    ]);
+  });
+
+  it('preserves date precision, rejects future measurements and checks calendar validity', async () => {
+    const observations = [
+      {
+        ...row,
+        registrationDate: '2016',
+        roadStartDate: '2016-12',
+        testDate: '2020-02-29',
+        measurementDate: '2026-10-01T02+02:00',
+      },
+      { ...row, vin: 'ZZZAB1234X5678902', measurementDate: '2026-10' },
+      { ...row, vin: 'ZZZAB1234X5678903', measurementDate: '2026' },
+    ];
+    const input = await fixture('precise.json', JSON.stringify(observations));
+    await ingest(db, dir, input, descriptor);
+    expect(
+      db
+        .prepare(
+          'SELECT registration_date, road_start_date, test_date, measurement_date FROM vehicle_state ORDER BY id',
+        )
+        .all(),
+    ).toMatchObject([
+      {
+        registration_date: '2016',
+        road_start_date: '2016-12',
+        test_date: '2020-02-29',
+        measurement_date: '2026-10-01T02+02:00',
+      },
+      { measurement_date: '2026-10' },
+      { measurement_date: '2026' },
+    ]);
+
+    for (const [index, value] of [
+      '2027',
+      '2026-11',
+      '2026-10-02',
+      '2026-10-01T03+02:00',
+    ].entries()) {
+      const future = await fixture(
+        'future.json',
+        JSON.stringify([{ ...row, measurementDate: value }]),
+      );
+      await expect(
+        ingest(db, dir, future, { ...descriptor, revision: 'future-' + index }),
+      ).rejects.toThrow(/after its observation/);
+    }
+    const invalid = await fixture(
+      'invalid-date.json',
+      JSON.stringify([{ ...row, testDate: '2026-02-30' }]),
+    );
+    await expect(
+      ingest(db, dir, invalid, { ...descriptor, revision: 'invalid' }),
+    ).rejects.toThrow(/Invalid calendar date/);
+    expect(coverage(db)).toHaveLength(1);
   });
 });

@@ -1,21 +1,8 @@
 import { spawn } from 'node:child_process';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
+import { inputFields } from './fields.mjs';
 
-const fields = [
-  'vin',
-  'plate',
-  'odometer',
-  'testDate',
-  'engine',
-  'ownerKind',
-  'maker',
-  'model',
-  'engineModel',
-  'registrationDate',
-  'roadStartDate',
-  'measurementDate',
-];
 const read = "read_parquet('source')";
 
 async function* query(path, sql) {
@@ -61,18 +48,32 @@ async function* query(path, sql) {
   }
 }
 
-export async function* parquetRows(path) {
+export async function* parquetRows(path, mapping) {
   const columns = new Set();
   for await (const row of query(path, 'DESCRIBE SELECT * FROM ' + read))
     columns.add(row.column_name);
-  if (!columns.has('vin') && !columns.has('plate'))
+  const fields = mapping
+    ? Object.entries(mapping)
+    : inputFields
+        .filter((field) => columns.has(field))
+        .map((field) => [field, field]);
+  if (fields.some(([, source]) => !columns.has(source)))
+    throw new Error('Missing mapped source columns');
+  if (
+    !fields.some(([field]) =>
+      ['vin', 'plate', 'historicalChassis'].includes(field),
+    )
+  )
     throw new Error('Parquet source is missing canonical identity fields');
 
-  // Names come from the fixed allowlist. Cast numbers in DuckDB so JavaScript
-  // does not silently round large identifiers or odometer values at decode time.
+  // Quote arbitrary source names as identifiers; canonical names use a fixed allowlist.
+  // Cast in DuckDB so JavaScript does not silently round exact identifier values.
+  const identifier = (value) => '"' + value.replaceAll('"', '""') + '"';
   const projection = fields
-    .filter((field) => columns.has(field))
-    .map((field) => `CAST("${field}" AS VARCHAR) AS "${field}"`)
+    .map(
+      ([field, source]) =>
+        `CAST(${identifier(source)} AS VARCHAR) AS ${identifier(field)}`,
+    )
     .join(', ');
   yield* query(path, `SELECT ${projection} FROM ${read}`);
 }

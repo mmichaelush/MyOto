@@ -1,7 +1,10 @@
+import { standardVin } from '../vehicle-identity.mjs';
+
 export const warehouseId = 0x4d594f54;
-export const warehouseVersion = 3;
+export const warehouseVersion = 4;
 
 export function openSchema(db) {
+  db.function('qualified_standard_vin', { deterministic: true }, standardVin);
   db.exec(
     'PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE',
   );
@@ -165,6 +168,48 @@ export function openSchema(db) {
         PRAGMA user_version = 3;
       `);
     }
+    if (version < 4) {
+      db.exec(`
+        ALTER TABLE snapshot_part ADD COLUMN columns TEXT NOT NULL DEFAULT 'null' CHECK (json_valid(columns));
+        ALTER TABLE snapshot ADD COLUMN observed_evidence TEXT;
+        ALTER TABLE snapshot ADD COLUMN identity_policy TEXT CHECK (json_valid(identity_policy));
+        ALTER TABLE vehicle ADD COLUMN identity_kind TEXT NOT NULL DEFAULT 'standard-vin'
+          CHECK (identity_kind IN ('standard-vin', 'historical-chassis', 'legacy-unqualified'));
+        ALTER TABLE vehicle ADD COLUMN identity_scope TEXT;
+        ALTER TABLE vehicle ADD COLUMN identity_value TEXT;
+
+        UPDATE vehicle
+        SET identity_value=qualified_standard_vin(vin),
+          identity_kind=CASE WHEN qualified_standard_vin(vin) IS NULL
+            THEN 'legacy-unqualified' ELSE 'standard-vin' END;
+
+        INSERT INTO unresolved_observation
+        SELECT e.snapshot, e.row_number, e.part_number, e.source_row, 'invalid-vin',
+          json_object('identityHint',v.vin,'chassisHint',NULL,'plate',s.plate,'odometer',s.odometer,
+            'testDate',s.test_date,'engine',s.engine,'ownerKind',s.owner_kind,
+            'maker',s.maker,'model',s.model,'engineModel',s.engine_model,
+            'registrationDate',s.registration_date,'roadStartDate',s.road_start_date,
+            'measurementDate',s.measurement_date)
+        FROM evidence e JOIN vehicle_state s ON e.state=s.id
+        JOIN vehicle v ON s.vehicle=v.id WHERE v.identity_kind='legacy-unqualified';
+
+        UPDATE snapshot SET unresolved=unresolved+(
+          SELECT count(*) FROM evidence e JOIN vehicle_state s ON e.state=s.id
+          JOIN vehicle v ON s.vehicle=v.id
+          WHERE e.snapshot=snapshot.id AND v.identity_kind='legacy-unqualified'
+        );
+        DELETE FROM evidence WHERE state IN (
+          SELECT s.id FROM vehicle_state s JOIN vehicle v ON s.vehicle=v.id
+          WHERE v.identity_kind='legacy-unqualified'
+        );
+
+        CREATE TRIGGER snapshot_identity_no_update BEFORE UPDATE OF identity_policy, observed_evidence ON snapshot BEGIN
+          SELECT RAISE(ABORT, 'Snapshot identity qualification is immutable');
+        END;
+        PRAGMA user_version = 4;
+      `);
+    }
+
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');

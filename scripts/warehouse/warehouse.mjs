@@ -1,3 +1,5 @@
+import { observedInstant } from './dates.mjs';
+import { qualifyColumns, remapColumns } from './fields.mjs';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { copyFile, mkdtemp, rm, rmdir, stat } from 'node:fs/promises';
@@ -8,7 +10,7 @@ import { openSchema } from './schema.mjs';
 import {
   comparableState,
   normalize,
-  normalizedDate,
+  qualifyIdentityPolicy,
   registerComparisons,
 } from './normalize.mjs';
 
@@ -38,6 +40,7 @@ export function ingest(db, privateDirectory, input, descriptor) {
         path: input,
         format: descriptor.format,
         expectedSha256: descriptor.expectedSha256,
+        columns: descriptor.columns,
       },
     ],
     descriptor,
@@ -74,6 +77,7 @@ async function stagePart(folder, { path, format, expectedSha256 }) {
 
 export async function ingestParts(db, privateDirectory, parts, descriptor) {
   const { source, revision, license = null, observedAt } = descriptor;
+  const identityPolicy = qualifyIdentityPolicy(descriptor.identityPolicy);
   if (
     ![source, revision, observedAt].every(
       (value) => typeof value === 'string' && value.trim(),
@@ -82,7 +86,7 @@ export async function ingestParts(db, privateDirectory, parts, descriptor) {
     (license !== null && typeof license !== 'string')
   )
     throw new Error('Invalid snapshot descriptor');
-  const observed = normalizedDate(observedAt);
+  const observed = observedInstant(observedAt);
   const keys = new Set();
   if (!parts.length) throw new Error('Expected at least one source part');
   for (const { key, path, format, expectedSha256 } of parts) {
@@ -105,7 +109,11 @@ export async function ingestParts(db, privateDirectory, parts, descriptor) {
     for (const part of parts) {
       const folder = await mkdtemp(join(privateDirectory, '.ingest-'));
       staging.push(folder);
-      prepared.push({ ...part, ...(await stagePart(folder, part)) });
+      prepared.push({
+        ...part,
+        ...(await stagePart(folder, part)),
+        columns: qualifyColumns(part.columns),
+      });
     }
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -116,6 +124,8 @@ export async function ingestParts(db, privateDirectory, parts, descriptor) {
         revision,
         license,
         prepared,
+        observedAt,
+        identityPolicy,
       );
       db.exec('COMMIT');
       return result;
@@ -132,26 +142,40 @@ export async function ingestParts(db, privateDirectory, parts, descriptor) {
   }
 }
 
-async function loadSnapshot(db, observed, source, revision, license, parts) {
+async function loadSnapshot(
+  db,
+  observed,
+  source,
+  revision,
+  license,
+  parts,
+  observedAt,
+  identityPolicy,
+) {
+  const policy = identityPolicy ? JSON.stringify(identityPolicy) : null;
   const previous = db
     .prepare(
-      'SELECT id, license FROM snapshot WHERE source=? AND revision=? AND observed=?',
+      'SELECT id, license, identity_policy, observed_evidence FROM snapshot WHERE source=? AND revision=? AND observed=?',
     )
     .get(source, revision, observed);
   if (previous) {
     const saved = db
       .prepare(
-        'SELECT part_key, format, sha FROM snapshot_part WHERE snapshot=? ORDER BY part_number',
+        'SELECT part_key, format, sha, columns FROM snapshot_part WHERE snapshot=? ORDER BY part_number',
       )
       .all(previous.id);
     if (
       previous.license !== license ||
+      previous.identity_policy !== policy ||
+      (previous.observed_evidence !== null &&
+        previous.observed_evidence !== observedAt) ||
       saved.length !== parts.length ||
       saved.some(
         (part, index) =>
           part.part_key !== parts[index].key ||
           part.format !== parts[index].format ||
-          part.sha !== parts[index].sha,
+          part.sha !== parts[index].sha ||
+          part.columns !== JSON.stringify(parts[index].columns),
       )
     )
       throw new Error('Snapshot provenance conflicts with a previous import');
@@ -172,12 +196,23 @@ async function loadSnapshot(db, observed, source, revision, license, parts) {
   }
   const { lastInsertRowid: id } = db
     .prepare(
-      'INSERT INTO snapshot(source,revision,observed,license,format,sha) VALUES (?,?,?,?,?,?)',
+      'INSERT INTO snapshot(source,revision,observed,license,format,sha,identity_policy,observed_evidence) VALUES (?,?,?,?,?,?,?,?)',
     )
-    .run(source, revision, observed, license, parts[0].format, parts[0].sha);
-  const putPart = db.prepare('INSERT INTO snapshot_part VALUES (?,?,?,?,?)');
+    .run(
+      source,
+      revision,
+      observed,
+      license,
+      parts[0].format,
+      parts[0].sha,
+      policy,
+      observedAt,
+    );
+  const putPart = db.prepare(
+    'INSERT INTO snapshot_part(snapshot,part_number,part_key,format,sha,columns) VALUES (?,?,?,?,?,?)',
+  );
   const putVehicle = db.prepare(
-    'INSERT INTO vehicle(vin) VALUES (?) ON CONFLICT DO NOTHING',
+    'INSERT INTO vehicle(vin,identity_kind,identity_scope,identity_value) VALUES (?,?,?,?) ON CONFLICT DO NOTHING',
   );
   const getVehicle = db.prepare('SELECT id FROM vehicle WHERE vin=?');
   const putState = db.prepare(`
@@ -196,26 +231,48 @@ async function loadSnapshot(db, observed, source, revision, license, parts) {
   let unresolved = 0;
   for (const [index, part] of parts.entries()) {
     const partNumber = index + 1;
-    putPart.run(id, partNumber, part.key, part.format, part.sha);
+    putPart.run(
+      id,
+      partNumber,
+      part.key,
+      part.format,
+      part.sha,
+      JSON.stringify(part.columns),
+    );
     let sourceRow = 0;
-    for await (const raw of readRows(part.file, part.format, observed)) {
+    for await (const raw of readRows(
+      part.file,
+      part.format,
+      observed,
+      part.columns,
+    )) {
       rows++;
       sourceRow++;
-      const { vin, identityHint, state } = normalize(raw);
-      if (!vin) {
+      const { identity, identityHint, chassisHint, state } = normalize(
+        part.format === 'parquet' ? raw : remapColumns(raw, part.columns),
+        observedAt,
+        source,
+        identityPolicy,
+      );
+      if (!identity) {
         unresolved++;
         putUnresolved.run(
           id,
           rows,
           partNumber,
           sourceRow,
-          identityHint ? 'invalid-vin' : 'missing-vin',
-          JSON.stringify({ identityHint, ...state }),
+          identityHint || chassisHint ? 'invalid-vin' : 'missing-vin',
+          JSON.stringify({ identityHint, chassisHint, ...state }),
         );
         continue;
       }
-      putVehicle.run(vin);
-      const { id: vehicle } = getVehicle.get(vin);
+      putVehicle.run(
+        identity.key,
+        identity.kind,
+        identity.scope,
+        identity.value,
+      );
+      const { id: vehicle } = getVehicle.get(identity.key);
       const { registrationDate, roadStartDate, measurementDate, ...legacy } =
         state;
       const fingerprint = hash()
@@ -252,7 +309,7 @@ export function coverage(db) {
         max(s.odometer IS NOT NULL) has_odometer, max(s.engine IS NOT NULL) has_engine
       FROM evidence e JOIN vehicle_state s ON e.state=s.id GROUP BY e.snapshot,s.vehicle
     )
-    SELECT p.id, p.source, p.revision, p.observed, p.input_rows AS inputRows, p.unresolved,
+    SELECT p.id, p.source, p.revision, p.observed, p.observed_evidence AS observedAtEvidence, p.input_rows AS inputRows, p.unresolved,
       (SELECT count(*) FROM unresolved_observation u WHERE u.snapshot = p.id) AS unresolvedNormalized,
       count(o.vehicle) AS vehicles, coalesce(sum(o.has_odometer),0) AS odometerVehicles,
       coalesce(sum(o.has_engine),0) AS engineVehicles,

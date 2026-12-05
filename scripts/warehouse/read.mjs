@@ -74,7 +74,7 @@ function csvRecord(header, fields) {
   return Object.fromEntries(header.map((key, index) => [key, fields[index]]));
 }
 
-export async function* readRows(path, format, expectedObserved) {
+export async function* readRows(path, format, expectedObserved, columns) {
   if (format === 'csv') {
     yield* csvRows(path);
   } else if (format === 'json') {
@@ -92,7 +92,7 @@ export async function* readRows(path, format, expectedObserved) {
       if (line.trim()) yield JSON.parse(line.replace(/^\uFEFF/, ''));
     }
   } else if (format === 'parquet') {
-    yield* parquetRows(path);
+    yield* parquetRows(path, columns);
   } else if (format === 'sqlite') {
     // Compatible with the completed snapshots produced by capture-private-history.mjs.
     const source = new DatabaseSync(path, { readOnly: true });
