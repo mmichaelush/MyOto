@@ -1,6 +1,6 @@
-import { createServer } from 'node:http';
 import { expect, test, type Route } from '@playwright/test';
 import { resources } from '../../src/data/sources';
+import { startStalledRegistry } from './fixtures/stalled-registry.mjs';
 
 const syntheticRegistration = '70000007';
 const nextRegistration = '70000008';
@@ -210,24 +210,9 @@ test('keeps a registry match visible when the parallel equipment search fails', 
 test('enforces the browser client deadline when the registry stalls', async ({
   page,
 }) => {
-  let attempts = 0;
-  let cancelled = 0;
-  // Exercise the browser's native Fetch cancellation against a stalled transport.
   // A paused Playwright route may keep a WebKit request unresolved on abort.
-  const server = createServer((_, response) => {
-    attempts++;
-    response.once('close', () => cancelled++);
-    // Intentionally do not send response headers.
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
-
+  const stall = await startStalledRegistry();
   try {
-    const address = server.address();
-    if (!address || typeof address === 'string')
-      throw new Error('Synthetic CKAN stall server did not start');
     await page.addInitScript(
       ({ resource, target }) => {
         const nativeFetch = window.fetch.bind(window);
@@ -247,7 +232,7 @@ test('enforces the browser client deadline when the registry stalls', async ({
       },
       {
         resource: resources.private_cars_1.id,
-        target: `http://127.0.0.1:${address.port}/synthetic-ckan-stall`,
+        target: stall.url,
       },
     );
     await page.route(ckan, (route) => reply(route));
@@ -257,17 +242,14 @@ test('enforces the browser client deadline when the registry stalls', async ({
       page.getByRole('heading', { name: 'הבדיקה חלקית' }),
     ).toBeVisible({ timeout: 18000 });
     await expect(page.getByRole('button', { name: 'נסה שוב' })).toBeVisible();
-    expect(attempts).toBe(2);
-    await expect.poll(() => cancelled).toBe(2);
+    expect(stall.attempts()).toBe(2);
+    await expect.poll(stall.cancelled).toBe(2);
     const diagnostics = page.locator('[data-lookup-diagnostics]');
     await diagnostics.getByText('אבחון חיפוש', { exact: true }).click();
     await expect(
       diagnostics.getByText('המאגר לא השיב בזמן').first(),
     ).toBeVisible();
   } finally {
-    await new Promise<void>((resolve) => {
-      server.close(() => resolve());
-      server.closeAllConnections();
-    });
+    await stall.close();
   }
 });
