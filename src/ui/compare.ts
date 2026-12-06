@@ -18,6 +18,11 @@ import { diagnosticPanel, logFailure, logLookup } from './diagnostics';
 
 const engine = new VehicleEngine();
 const form = document.querySelector<HTMLFormElement>('#compare')!;
+// Unnamed controls are never serialized by a browser-native form submission.
+const plates = {
+  a: form.querySelector<HTMLInputElement>('#compare-first')!,
+  b: form.querySelector<HTMLInputElement>('#compare-second')!,
+};
 const result = document.querySelector<HTMLElement>('#comparison')!;
 const status = document.querySelector<HTMLElement>('#comparison-status')!;
 let active: AbortController | undefined;
@@ -328,8 +333,7 @@ function comparison(reports: Report[], signal: AbortSignal) {
 
 function fill(restore = false) {
   const query = new URLSearchParams(location.search);
-  for (const key of ['a', 'b']) {
-    const field = form.elements.namedItem(key) as HTMLInputElement;
+  for (const [key, field] of Object.entries(plates)) {
     if (restore || !field.value) field.value = query.get(key) ?? '';
   }
 }
@@ -337,9 +341,8 @@ function fill(restore = false) {
 async function compare(updateUrl: boolean) {
   active?.abort();
   result.hidden = true;
-  const values = new FormData(form);
-  const a = parsePlate(String(values.get('a') ?? ''));
-  const b = parsePlate(String(values.get('b') ?? ''));
+  const a = parsePlate(plates.a.value);
+  const b = parsePlate(plates.b.value);
   if (!a || !b) {
     status.textContent = updateUrl ? 'הזינו שני מספרי רישוי תקינים.' : '';
     return;
@@ -394,4 +397,6 @@ addEventListener('popstate', () => {
   void compare(false);
 });
 fill();
+form.hidden = false;
+document.querySelector<HTMLElement>('#compare-form-fallback')!.hidden = true;
 void compare(false);
