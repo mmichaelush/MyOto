@@ -675,7 +675,19 @@ main:has(.lookup-hero) {
     border-inline-start: 0;
   }
 }
+.report-print-only {
+  display: none;
+}
 @media print {
+  .report-print-only {
+    display: block;
+  }
+  .report-print-note {
+    font-size: 0.81rem;
+  }
+  .source-list .raw-source pre {
+    display: none;
+  }
   body:has(.lookup-hero) {
     background: white;
   }
