@@ -28,7 +28,9 @@ test('public coverage separates live sources, saved snapshot dates and limits', 
     'href',
     /^https:\/\/data\.gov\.il\/.*\/56063a99-8a3e-4ff4-912e-5966c0279bad$/,
   );
-  await expect(live.getByText(/תאריך טסט אינו תאריך המדידה/)).toBeVisible();
+  await expect(
+    live.getByText(/תאריך הטסט במרשם אינו מאמת את תאריך המדידה של הקריאה/),
+  ).toBeVisible();
   await expect(live.locator('time')).toHaveCount(0);
 
   const snapshots = page.getByRole('region', { name: 'נתונים שמורים' });
