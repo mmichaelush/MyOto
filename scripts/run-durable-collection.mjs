@@ -16,7 +16,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { captureEngineObservations } from './capture-engine-observations.mjs';
 import { capturePrivateHistory } from './capture-private-history.mjs';
 import { assertOutsideGit } from './collection-journal.mjs';
-import { promoteCollection, readLatestComplete } from './collection-state.mjs';
+import {
+  promoteCollection,
+  readLatestComplete,
+  verifyCollectionBackupIntegrity,
+} from './collection-state.mjs';
 import resources from '../src/data/resources.json' with { type: 'json' };
 
 export async function gpg(args, passphrase, home) {
@@ -199,7 +203,24 @@ export async function runDurableCollection({
             signal,
           });
     signal?.throwIfAborted();
-    if (result.status === 'unchanged') return { status: 'unchanged' };
+    if (result.status === 'unchanged') {
+      try {
+        await verifyCollectionBackupIntegrity({
+          backup,
+          manifestId: baseline?.id,
+          signal,
+        });
+      } catch (cause) {
+        signal?.throwIfAborted();
+        throw Object.assign(
+          new Error('Latest independent backup integrity check failed.', {
+            cause,
+          }),
+          { code: 'MYOTO_BACKUP_INTEGRITY' },
+        );
+      }
+      return { status: 'unchanged' };
+    }
     const handoff = JSON.parse(
       await readFile(output + '.receipt.json', 'utf8'),
     );
@@ -269,8 +290,12 @@ if (import.meta.main) {
     });
     // Do not publish private paths, identifiers, data or low-level provider errors.
     console.log(JSON.stringify({ status: result.status }));
-  } catch {
-    console.error('Durable collection stopped without promoting partial data.');
+  } catch (error) {
+    console.error(
+      error?.code === 'MYOTO_BACKUP_INTEGRITY'
+        ? 'Latest independent backup failed verification. Collection stopped; inspect the backup without replacing the current pointer.'
+        : 'Durable collection stopped without promoting partial data.',
+    );
     process.exitCode = stop.signal.aborted ? 130 : 1;
   } finally {
     process.off('SIGINT', cancel);

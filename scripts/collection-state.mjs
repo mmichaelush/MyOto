@@ -91,17 +91,17 @@ export function collectionBudget({
   };
 }
 
-async function fingerprint(path) {
+async function fingerprint(path, signal) {
   const hash = createHash('sha256');
   let bytes = 0;
-  for await (const chunk of createReadStream(path)) {
+  for await (const chunk of createReadStream(path, { signal })) {
     bytes += chunk.length;
     hash.update(chunk);
   }
   return { sha256: hash.digest('hex'), bytes };
 }
-async function verifyFile(path, expected) {
-  const actual = await fingerprint(path);
+async function verifyFile(path, expected, signal) {
+  const actual = await fingerprint(path, signal);
   if (actual.sha256 !== expected.sha256 || actual.bytes !== expected.bytes)
     throw new Error('Encrypted snapshot size or digest mismatch.');
 }
@@ -380,15 +380,18 @@ export async function promoteCollection({
   }
 }
 
-export async function verifyCollectionBackup({
+export async function verifyCollectionBackupIntegrity({
   backup,
   manifestId,
-  verifyRestore,
+  signal,
 }) {
   if (!hashPattern.test(manifestId))
     throw new Error('Invalid snapshot manifest ID.');
   const manifest = JSON.parse(
-    await readFile(join(backup, 'manifests', manifestId + '.json'), 'utf8'),
+    await readFile(join(backup, 'manifests', manifestId + '.json'), {
+      encoding: 'utf8',
+      signal,
+    }),
   );
   verifyManifest(manifest, manifestId);
   const asset = join(
@@ -396,7 +399,19 @@ export async function verifyCollectionBackup({
     'objects',
     manifest.encrypted.sha256 + '.encrypted',
   );
-  await verifyFile(asset, manifest.encrypted);
+  await verifyFile(asset, manifest.encrypted, signal);
+  return { manifest, asset };
+}
+
+export async function verifyCollectionBackup({
+  backup,
+  manifestId,
+  verifyRestore,
+}) {
+  const { manifest, asset } = await verifyCollectionBackupIntegrity({
+    backup,
+    manifestId,
+  });
   await validateRestore(asset, manifest, verifyRestore);
   return manifest;
 }

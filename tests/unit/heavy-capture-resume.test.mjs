@@ -296,6 +296,9 @@ test('promotes encrypted fixture only after a format-verified independent restor
   const followup = provider();
   const unchanged = await runDurableCollection({
     ...options,
+    async crypt() {
+      throw new Error('Unexpected crypto call on unchanged source');
+    },
     captureHeavy: (options) =>
       capture(followup.fetcher, {
         ...options,
@@ -321,6 +324,55 @@ test('promotes encrypted fixture only after a format-verified independent restor
   ).rejects.toThrow(/Broken fixture restore/);
   expect((await readLatestComplete(primary)).id).toBe(result.manifest);
 });
+
+test.each(['manifest missing', 'ciphertext missing', 'ciphertext corrupted'])(
+  'unchanged heavy source fails closed when the independent backup is %s',
+  async (problem) => {
+    await writePlan({ checkpointPerGeneration: true });
+    const options = durable({ crypt: fixtureCrypt });
+    await runDurableCollection(options);
+    const baseline = await readLatestComplete(primary);
+    const pointer = join(primary, 'latest-complete.json');
+    const before = await readFile(pointer);
+    const asset = join(
+      backup,
+      'objects',
+      baseline.encrypted.sha256 + '.encrypted',
+    );
+    if (problem === 'manifest missing') {
+      await unlink(join(backup, 'manifests', baseline.id + '.json'));
+    } else if (problem === 'ciphertext missing') {
+      await unlink(asset);
+    } else {
+      const ciphertext = await readFile(asset);
+      ciphertext[0] ^= 255;
+      await writeFile(asset, ciphertext);
+    }
+
+    const followup = provider();
+    await expect(
+      runDurableCollection({
+        ...options,
+        captureHeavy: (options) =>
+          capture(followup.fetcher, {
+            ...options,
+            inspectPlan: async () => ({
+              ready: true,
+              changes: { outcome: 'unchanged' },
+            }),
+          }),
+        async crypt() {
+          throw new Error('Unexpected crypto call on unchanged source');
+        },
+        async promote() {
+          throw new Error('Unexpected promotion on unchanged source');
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'MYOTO_BACKUP_INTEGRITY' });
+    expect(followup.attempts).toEqual([]);
+    expect(await readFile(pointer)).toEqual(before);
+  },
+);
 
 test.skipIf(process.env.MYOTO_TEST_GPG !== '1')(
   'verifies a real GPG independent backup for synthetic heavy JSON before promotion',
@@ -402,6 +454,7 @@ test('same-volume plan is rejected before provider access', async () => {
 
 test('second runner cannot call either collector while a root is leased', async () => {
   await writePlan({ checkpointPerGeneration: true });
+  await runDurableCollection(durable({ crypt: fixtureCrypt }));
   const held = Promise.withResolvers();
   const release = Promise.withResolvers();
   const idle = Symbol('idle');
@@ -433,6 +486,7 @@ test('second runner cannot call either collector while a root is leased', async 
 
 test('an abandoned lease is not stolen and only operator removal permits recovery', async () => {
   await writePlan({ checkpointPerGeneration: true });
+  await runDurableCollection(durable({ crypt: fixtureCrypt }));
   const abandoned = join(primary, 'collection-run.lock');
   await writeFile(abandoned, '');
   let entered = false;
@@ -447,7 +501,7 @@ test('an abandoned lease is not stolen and only operator removal permits recover
   );
   expect(entered).toBe(false);
   expect(await readFile(abandoned, 'utf8')).toBe('');
-  expect(await readdir(backup)).toEqual([]);
+  expect((await readdir(backup)).sort()).toEqual(['manifests', 'objects']);
 
   // The test created the inert lock itself; an operator verifies liveness first.
   await unlink(abandoned);
