@@ -1,7 +1,7 @@
 /** Public national aggregate figures; no vehicle-level observations. */
 export const annualFleetSource = {
   publisher: 'הלשכה המרכזית לסטטיסטיקה (הלמ״ס)',
-  title: 'כלי רכב מנועים בישראל בשנת 2025',
+  title: 'כלי רכב מנועיים בישראל בשנת 2025',
   edition: '126/2026',
   publishedAt: '2026-04-29',
   accessedAt: '2026-12-06',
