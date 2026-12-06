@@ -5,9 +5,14 @@ import {
   displayValue,
   fieldLabels,
   expiredDays,
-  ownershipDate,
 } from '../domain/format';
 import { annualBaseFee, effectiveFeeSchedule } from '../domain/licensing-fees';
+import {
+  ownershipGap,
+  ownershipHistory,
+  ownershipOverlap,
+  ownershipPeriodLabel,
+} from '../domain/ownership-history';
 import { inspectionRates } from '../domain/inspection-fees';
 import { formatPlate } from '../domain/plate';
 import { issueText } from '../domain/diagnostics';
@@ -788,77 +793,66 @@ export function vehicleViewModel(report: Report, today = new Date()) {
   if (report.sources.anchors?.rows.length)
     alerts.push('הלוחית מופיעה במאגר חובת התקנת נקודות עיגון.');
   const tables: DataTable[] = [];
-  // Without trader IDs, count distinct reported periods, not people or businesses.
+  const ownership = ownershipHistory(report.ownership, today);
+  const ownershipPartial = Boolean(report.sources.history_2?.issue);
   const dealerPeriods = new Set(
-    report.ownership
-      .filter(
-        ({ baalut }) =>
-          typeof baalut === 'string' && /^סוחר(?:\s|$)/.test(baalut.trim()),
-      )
-      .map(({ baalut_dt }) =>
-        baalut_dt == null ? '' : ownershipDate(baalut_dt),
-      )
-      .filter((period) => period && period !== 'מועד לא זמין'),
+    ownership
+      .filter(({ period, future, dealer }) => period.valid && !future && dealer)
+      .map(({ period }) => ownershipPeriodLabel(period)),
   ).size;
   if (dealerPeriods >= 3)
     alerts.push(
       `ברישומי הלוחית מופיעה בעלות מסוג סוחר ב־${dealerPeriods} תקופות שונות. כדאי לעיין בהיסטוריית הבעלויות ולבקש תיעוד.`,
     );
-  const owners = report.ownership.filter(
-    ({ baalut }) =>
-      typeof baalut === 'string' &&
-      baalut.trim() &&
-      !/^סוחר(?:\s|$)/.test(baalut.trim()),
+  const owners = ownership.filter(
+    ({ type, dealer, future, period }) =>
+      type && !dealer && !future && period.valid,
   );
-  if (owners.length && !report.sources.history_2?.issue)
+  if (owners.length && !ownershipPartial)
     highlights.push({
       id: 'ownership-count',
-      label: 'ידיים רשומות',
+      label: 'רישומי בעלות שאינם סוחר',
       text: String(owners.length),
+      help: 'רישומים לפי לוחית, לא מספר בעלים ייחודיים.',
       icon: 'users',
     });
-  const hands = new Map(
-    [...owners].reverse().map((row, index) => [row, index + 1]),
-  );
-  if (report.ownership.length)
+  if (ownership.length) {
+    const periodsOverlap = ownership.map((event, index) =>
+      ownership.some(
+        (other, otherIndex) =>
+          otherIndex !== index && ownershipOverlap(event, other),
+      ),
+    );
     tables.push({
       id: 'ownership-history',
       title: 'היסטוריית בעלויות',
       icon: 'users',
-      labels: ['מועד', 'סוג בעלות', 'משך משוער', 'יד'],
-      rows: report.ownership.map((row, index) => {
-        const start = dateOrder(row.baalut_dt);
-        const end = index
-          ? dateOrder(report.ownership[index - 1]?.baalut_dt)
-          : today.valueOf();
-        const from = new Date(start);
-        const to = new Date(end);
-        const months =
-          (to.getUTCFullYear() - from.getUTCFullYear()) * 12 +
-          to.getUTCMonth() -
-          from.getUTCMonth();
-        const years = Math.floor(months / 12);
-        const remainder = months % 12;
-        const duration = [
-          years === 1 ? 'שנה' : years > 1 ? `${years} שנים` : '',
-          remainder === 1 ? 'חודש' : remainder > 1 ? `${remainder} חודשים` : '',
+      labels: ['תקופה', 'סוג בעלות במקור', 'טווח ימים לרישום הבא', 'הערה'],
+      rows: ownership.map((event, index) => [
+        ownershipPeriodLabel(event.period),
+        event.type || 'לא זמין',
+        ownershipPartial ||
+        periodsOverlap[index] ||
+        (index > 0 && periodsOverlap[index - 1])
+          ? '—'
+          : ownershipGap(event, ownership[index - 1]),
+        [
+          event.dealer ? 'רישום סוחר' : '',
+          event.future ? 'מועד עתידי במקור' : '',
+          periodsOverlap[index] ? 'סדר בתוך התקופה לא ידוע' : '',
         ]
           .filter(Boolean)
-          .join(remainder > 1 ? ' ו־' : ' ו');
-        return [
-          ownershipDate(row.baalut_dt ?? null),
-          String(row.baalut ?? 'לא זמין'),
-          start &&
-          end &&
-          months > 0 &&
-          (index > 0 || report.status === 'listed')
-            ? duration
-            : '—',
-          hands.has(row) ? `יד ${hands.get(row)}` : '',
-        ];
-      }),
-      note: 'לפי מספר רישוי · סוחר לא נספר כיד.',
+          .join(' · '),
+      ]),
+      note: [
+        'לפי מספר רישוי בלבד, ללא אימות שלדה. משרד התחבורה מפרסם תאריכי בעלות ברמת רבעון, לא חודש או יום.',
+        'הטווח הוא בין הרישומים ואינו משך בעלות מוכח.',
+        ownershipPartial ? 'היסטוריית הבעלויות חלקית.' : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     });
+  }
   const additional = supplements
     .flatMap(([id, title, icon, map, allowMapped]) => {
       const rows = report.sources[id]?.rows;
@@ -917,14 +911,30 @@ export function vehicleViewModel(report: Report, today = new Date()) {
           .join(' · ') || 'פחות מחודש'
       : undefined;
   const shown = new Set(highlights.map(({ id }) => id));
-  const firstOwner = owners.findLast(({ baalut_dt }) => dateOrder(baalut_dt));
+  const earliestOwnership = ownership.at(-1);
+  const firstOwner =
+    !ownershipPartial &&
+    report.identity === 'private_cars_1' &&
+    report.status === 'listed' &&
+    !report.separated.includes('private_cars_1') &&
+    earliestOwnership?.type &&
+    !earliestOwnership.dealer &&
+    ownership.every(
+      ({ period, future, type }) => period.valid && !future && type,
+    ) &&
+    !ownership
+      .slice(0, -1)
+      .some((event) => ownershipOverlap(earliestOwnership, event))
+      ? earliestOwnership
+      : undefined;
   const recallSource = report.sources.recall;
   const registrationRows: DataRow[] = [];
-  if (firstOwner && !report.sources.history_2?.issue)
+  if (firstOwner)
     registrationRows.push({
       id: 'first-ownership',
-      label: 'סוג בעלות ראשונה',
-      text: String(firstOwner.baalut),
+      label: 'סוג הבעלות ברישום המוקדם ביותר במקור',
+      text: firstOwner.type,
+      help: 'לפי הלוחית במקור, ללא אימות שלדה.',
       icon: 'users',
     });
   if (report.domain === 'registration' && recallSource)
