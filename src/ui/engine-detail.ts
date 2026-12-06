@@ -4,17 +4,32 @@ const section = document.querySelector<HTMLElement>('[data-engine-models]');
 const controls = section?.querySelector<HTMLFormElement>('form');
 const make = controls?.querySelector<HTMLSelectElement>('[name="make"]');
 const year = controls?.querySelector<HTMLSelectElement>('[name="year"]');
+const model = controls?.querySelector<HTMLSelectElement>('[name="model"]');
+const volume = controls?.querySelector<HTMLSelectElement>('[name="volume"]');
 const download = controls?.querySelector<HTMLButtonElement>('[data-export]');
 const table = section?.querySelector<HTMLElement>('.table-scroll');
 const status = section?.querySelector<HTMLElement>('[role="status"]');
 
-if (section && controls && make && year && download && table && status) {
+if (
+  section &&
+  controls &&
+  make &&
+  year &&
+  model &&
+  volume &&
+  download &&
+  table &&
+  status
+) {
   const rows = Array.from(
     table.querySelectorAll<HTMLTableRowElement>('tbody tr'),
     (element) => ({
       element,
       make: element.dataset.make ?? '',
       model: element.dataset.model ?? '',
+      modelKey: element.dataset.modelKey ?? '',
+      volumes: (element.dataset.volumes ?? '').split('|'),
+      volumePartial: element.dataset.volumePartial === 'true',
       year: Number(element.dataset.year),
       observed: Number(element.dataset.observed),
     }),
@@ -32,7 +47,9 @@ if (section && controls && make && year && download && table && status) {
     visible = rows.filter((row) => {
       const include =
         (!make.value || row.make === make.value) &&
-        (!year.value || row.year === Number(year.value));
+        (!year.value || row.year === Number(year.value)) &&
+        (!model.value || row.modelKey === model.value) &&
+        (!volume.value || row.volumes.includes(volume.value));
       row.element.hidden = !include;
       return include;
     });
@@ -64,6 +81,9 @@ if (section && controls && make && year && download && table && status) {
           'registry_rows_sampled',
           'snapshot_date',
           'source',
+          'model_catalog_key',
+          'spec_displacement_cc',
+          'spec_displacement_partial',
         ],
         ...visible.map((row) => [
           code,
@@ -79,6 +99,9 @@ if (section && controls && make && year && download && table && status) {
           sampled,
           snapshot,
           source,
+          row.modelKey,
+          row.volumes.join('|'),
+          String(row.volumePartial),
         ]),
       ]),
     );
