@@ -25,8 +25,22 @@ Supply a format-specific `verifyRestore(path, manifest)` implementation that dec
 
 For a promotion interrupted while the exclusive lock is held, first verify that no other process is active. The operator can then clear only the stale lock, verify both immutable copies and retry. Do not delete accepted payloads or manifests during recovery. Storage must support SQLite durability, same-directory atomic rename and hard links. Choose a supported local filesystem and test these properties before real capture.
 
+## Private collector adapter
+
+After operator approval of the same storage requirements above, the local private collector can opt into the resume contract. Keep the legacy capture and its approval-gated workflow unchanged while testing this adapter.
+
+```powershell
+node --use-system-ca scripts/capture-private-history.mjs C:/approved-private-store/observations.sqlite --resume C:/approved-private-store/local-plan.json
+```
+
+Use an operator-owned plan outside Git with `primary`, `backup`, `checkpoint` (an absolute private SQLite path on the primary volume), `estimates` as in the planning command, and integer `requestLimit` and `payloadLimit` limits. The adapter obtains the source plans itself from two metadata requests and two disclosure-free exact-count queries on each launch. It validates IDs and exact counts, checks volume independence and peak headroom, and skips generations already promoted. Both the output and checkpoint must remain under the approved primary root. The checkpoint retains private projected rows and belongs on encrypted storage. The initial metadata bootstrap is separate from the persistent request budget. Include the post-capture verification requests and retry allowance in that budget.
+
+The journal binds both revisions, exact totals, field projection, page size and limits. A retry replays the persisted pages in order and only requests the unfinished offsets. Resumes retain the initial journal capture time. A failed or interrupted run carries forward consumed request attempts. A changed source plan refuses to resume. An exclusive local lease prevents two adapters from scanning the same checkpoint. After an interrupted process, confirm that it is inactive before removing only its stale sibling capture lock. On successful completion the adapter rechecks exact counts and revisions before sealing an unfinished journal, runs SQLite `quick_check`, and writes a private `observations.sqlite.receipt.json` containing the completed source receipt, capture timestamp, plaintext SHA-256, bytes and schema version. It never advances the latest-complete pointer. Verify and encrypt that exact output before invoking the existing independent-backup promotion and restore gate. If a host crash leaves an export without its receipt, retain it outside the promoted baseline and choose a new output filename to re-export the finalized checkpoint. Re-export from a finalized journal rechecks the source plan without fetching vehicle rows.
+
+This path has been evaluated using only synthetic HTTP responses and pages. The current full capture workflows do not use the local adapter. Approved independent volumes, real peak measurements and a GPG-backed restore remain required before live activation.
+
 ## Activation status
 
 Automated tests exercise restart, revision and request/payload ceilings, independent-device and peak-capacity gates, authenticated encrypted restore, corruption detection and preservation of the last-good pointer. The library has no external storage or paid service dependency.
 
-The existing capture workflows do not call this local contract yet. Connect source-specific checkpoint adapters and validate exact provider counts and stable source revisions before running them only on approved staging. Actual destinations, a representative peak-size measurement and a real GPG-backed recovery test remain required for activation. Hosted encrypted artifacts continue to serve as expiring staging evidence.
+The private collector can use the local checkpoint adapter above. The hosted workflow and heavy fleet collector have yet to integrate this contract. Actual destinations, a representative peak-size measurement and a real GPG-backed recovery test remain required for activation. Hosted encrypted artifacts continue to serve as expiring staging evidence.

@@ -49,7 +49,7 @@ function transaction(db, work) {
 // This journal may contain source records. Keep it on an approved encrypted volume.
 export function openCollectionJournal(
   path,
-  { sources, requestLimit, payloadLimit },
+  { sources, requestLimit, payloadLimit, binding },
 ) {
   const planned = normalizedSourcePlan(sources);
   if (
@@ -70,7 +70,12 @@ export function openCollectionJournal(
     if (error.code !== 'EEXIST') throw error;
   }
   const db = new DatabaseSync(path);
-  const plan = JSON.stringify({ sources: planned, requestLimit, payloadLimit });
+  const plan = JSON.stringify({
+    sources: planned,
+    requestLimit,
+    payloadLimit,
+    binding,
+  });
   try {
     db.exec('PRAGMA busy_timeout = 5000; PRAGMA synchronous = FULL');
     transaction(db, () => {
@@ -79,6 +84,9 @@ export function openCollectionJournal(
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           plan TEXT NOT NULL, requests INTEGER NOT NULL DEFAULT 0,
           payloadBytes INTEGER NOT NULL DEFAULT 0, complete INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS collection_timing (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1), startedAt TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS collection_source (
           key TEXT PRIMARY KEY, nextOffset INTEGER NOT NULL DEFAULT 0,
@@ -89,10 +97,13 @@ export function openCollectionJournal(
           PRIMARY KEY (key, offset)
         );
       `);
+      db.prepare('INSERT OR IGNORE INTO collection_timing VALUES (1, ?)').run(
+        new Date().toISOString(),
+      );
       const existing = db.prepare('SELECT plan FROM collection').get()?.plan;
       if (existing && existing !== plan)
         throw new Error(
-          'Checkpoint belongs to a different revision, count or budget.',
+          'Checkpoint belongs to a different revision, count, budget or adapter binding.',
         );
       if (!existing) {
         db.prepare(
@@ -125,6 +136,8 @@ export function openCollectionJournal(
     status() {
       return {
         ...readState(),
+        startedAt: db.prepare('SELECT startedAt FROM collection_timing').get()
+          .startedAt,
         sources: planned.map((source) => ({
           ...source,
           ...cursor(source.key),
