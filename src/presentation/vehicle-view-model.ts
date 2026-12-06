@@ -9,6 +9,7 @@ import {
 } from '../domain/format';
 import { annualBaseFee, effectiveFeeSchedule } from '../domain/licensing-fees';
 import { inspectionRates } from '../domain/inspection-fees';
+import { reportedInspectionEvidence } from '../domain/vehicle-timeline';
 import { formatPlate } from '../domain/plate';
 import { issueText } from '../domain/diagnostics';
 import { fieldPriority, type Observation, type Report } from '../domain/report';
@@ -277,7 +278,8 @@ function textFor(key: string, value: Scalar, unit?: string) {
 function fieldRow(
   rule: DisplayRule,
   report: Pick<Report, 'fields' | 'identity'>,
-  today?: Date,
+  today: Date,
+  warnExpired = false,
 ): DataRow | undefined {
   const { fields, identity } = report;
   const observations = rule.keys.flatMap((key) => {
@@ -317,17 +319,28 @@ function fieldRow(
       text: textFor(rule.id, observation.value, rule.unit),
     }));
   const overdue =
-    today && rule.id === 'tokef_dt' && !differences.length
+    warnExpired && rule.id === 'tokef_dt' && !differences.length
       ? expiredDays(first.value, today)
       : 0;
+  const testEvidence =
+    rule.id === 'mivchan_acharon_dt'
+      ? reportedInspectionEvidence(report, today)
+      : undefined;
+  const suspectTest = testEvidence != null && testEvidence.kind !== 'occurred';
   return {
     id: rule.id,
-    label: rule.label,
-    text: textFor(rule.id, first.value, rule.unit),
+    label: suspectTest ? 'מועד מבחן שדווח במקור' : rule.label,
+    text: textFor(rule.id, testEvidence?.date ?? first.value, rule.unit),
     icon: rule.icon ?? fieldIcon(rule.id, categories[rule.category].icon),
     warning: overdue
       ? `תוקף הרישיון פג לפני ${overdue === 1 ? 'יום אחד' : new Intl.NumberFormat('he-IL').format(overdue) + ' ימים'}`
-      : undefined,
+      : testEvidence?.kind === 'future'
+        ? 'תאריך עתידי במקור. לא ניתן לאמת שבוצע מבחן במועד זה.'
+        : testEvidence?.kind === 'invalid'
+          ? 'תאריך מבחן לא תקין במקור.'
+          : testEvidence?.kind === 'chronology-conflict'
+            ? 'התאריך במקור קודם לרישום הראשון ולעלייה לכביש. מועד המבחן אינו מאומת.'
+            : undefined,
     help: rule.help,
     differences: differences.length
       ? [
@@ -558,7 +571,7 @@ const priority: Partial<Record<VehicleKind, Category[]>> = {
 export const baseSections = (
   report: Report,
   kind = vehicleKind(report),
-  today?: Date,
+  today = new Date(),
 ) => {
   const order = [...new Set([...(priority[kind] ?? []), ...defaultOrder])];
   const variants = catalogRows(report);
@@ -681,7 +694,7 @@ export function vehicleViewModel(report: Report, today = new Date()) {
     'baalut',
   ]) {
     const rule = fieldSchema.find((field) => field.id === id);
-    const row = rule && fieldRow(rule, report, today);
+    const row = rule && fieldRow(rule, report, today, true);
     if (row) highlights.push(row);
   }
   const singleMileage =
@@ -938,7 +951,7 @@ export function vehicleViewModel(report: Report, today = new Date()) {
           : 'לא נמצאה קריאת ריקול פתוחה במאגר ההגבלות',
       icon: 'triangle-alert',
     });
-  const sections = baseSections(report, kind).flatMap((section) => {
+  const sections = baseSections(report, kind, today).flatMap((section) => {
     const groups = section.groups
       .map((group) =>
         group.filter(
