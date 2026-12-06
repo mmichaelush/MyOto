@@ -72,6 +72,9 @@ export function engineModels(engine: (typeof engines)[number]) {
     {
       make: string;
       model: string;
+      modelKey: string;
+      volumes: number[];
+      volumePartial: boolean;
       path: string;
       year: number;
       observed: number;
@@ -89,20 +92,35 @@ export function engineModels(engine: (typeof engines)[number]) {
     const entry = models.get(path) ?? {
       make: make.name,
       model: model.name,
+      modelKey: make.id + '/' + model.id,
+      volumes: [],
+      volumePartial: false,
       path,
       year: row.year,
       observed: 0,
     };
     entry.observed += observed;
+    // Join exact variant IDs, and never attribute ambiguous variant specs to one code.
+    if (byVariant.get(key)?.size !== 1 || !row.variants.length) {
+      entry.volumePartial = true;
+    } else {
+      for (const [, , cc] of row.variants) {
+        if (cc && cc > 0 && Number.isSafeInteger(cc)) {
+          if (!entry.volumes.includes(cc)) entry.volumes.push(cc);
+        } else entry.volumePartial = true;
+      }
+    }
     models.set(path, entry);
   }
   return {
     unlinked,
-    rows: [...models.values()].sort(
-      (a, b) =>
-        b.year - a.year ||
-        b.observed - a.observed ||
-        a.path.localeCompare(b.path),
-    ),
+    rows: [...models.values()]
+      .map((row) => ({ ...row, volumes: row.volumes.sort((a, b) => a - b) }))
+      .sort(
+        (a, b) =>
+          b.year - a.year ||
+          b.observed - a.observed ||
+          a.path.localeCompare(b.path),
+      ),
   };
 }

@@ -1,5 +1,6 @@
 ---
 import Site from '../layouts/Site.astro';
+import RegistrationMakers from './RegistrationMakers.astro';
 import { count } from '../data/catalog';
 import { registrations, registrationYears } from '../data/registrations';
 import { resources } from '../data/sources';
@@ -182,6 +183,7 @@ const number = (value: number | null) =>
       <p>אין חודשים עם ספירות מלאות בשתי השנים.</p>
     )}
   </section>
+  <RegistrationMakers {year} />
 </Site>
 
 <style>

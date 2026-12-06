@@ -3,9 +3,11 @@ import Site from '../../../layouts/Site.astro';
 import {
   dateLabel,
   kinds,
+  typeLabels,
   type HistoryEvidence,
 } from '../../../domain/history-evidence';
 
+// Fictional fixtures, newest observation first. Precision belongs to each date.
 const evidence: HistoryEvidence[] = [
   {
     kind: 'odometer',
@@ -14,7 +16,18 @@ const evidence: HistoryEvidence[] = [
     observed: { value: '2026-11-14', precision: 'day' },
     source: 'צילומי מצב סינתטיים',
     identity: 'שיוך לפי לוחית בלבד',
+    type: 'source_conflict',
     conflict: true,
+  },
+  {
+    kind: 'registration',
+    title: 'שינוי אפשרי בלוחית ובסיווג',
+    detail:
+      'בצילום מוקדם מופיעה לוחית א׳ בסיווג מונית, ובצילום מאוחר לוחית ב׳ בסיווג פרטי. הרישומים תומכים בקשר אך אינם מוכיחים שינוי רישוי רשמי.',
+    observed: { value: '2026-10-08', precision: 'day' },
+    source: 'השוואת צילומי מרשם סינתטיים',
+    identity: 'התאמת זהות נתמכת במרשם נוסף',
+    type: 'registry_snapshot',
   },
   {
     kind: 'engine',
@@ -22,7 +35,19 @@ const evidence: HistoryEvidence[] = [
     detail: 'נדרש מסמך מתאים כדי לקבוע אם המנוע הוחלף.',
     observed: { value: '2026-07-29T18:00Z', precision: 'hour' },
     source: 'מרשם סינתטי',
+    type: 'registry_snapshot',
     identity: 'זהות נתמכת ברישום נוסף',
+  },
+  {
+    kind: 'ownership',
+    title: 'רישום בעלות ברמת רבעון',
+    detail:
+      'במרשם מופיעה בעלות מסוג חברה. המקור אינו קובע את יום ההעברה או את החודש המדויק.',
+    observed: { value: '2026-06-22', precision: 'day' },
+    ownershipPeriod: { value: '2026-Q2', precision: 'quarter' },
+    source: 'מרשם בעלויות סינתטי',
+    identity: 'שיוך לפי לוחית בלבד',
+    type: 'registry_snapshot',
   },
   {
     kind: 'odometer',
@@ -31,6 +56,7 @@ const evidence: HistoryEvidence[] = [
     observed: { value: '2026-03-19', precision: 'day' },
     measurement: { value: '2026-03-11', precision: 'day' },
     source: 'מסמך מבחן סינתטי',
+    type: 'test_document',
     identity: 'זהות נתמכת ברישום נוסף',
   },
   {
@@ -41,6 +67,7 @@ const evidence: HistoryEvidence[] = [
     registration: { value: '2017', precision: 'year' },
     roadEntry: { value: '2016-12', precision: 'month' },
     source: 'מרשם רישוי סינתטי',
+    type: 'registry_snapshot',
     identity: 'זהות טרם הוכרעה',
   },
 ];
@@ -49,7 +76,13 @@ const evidence: HistoryEvidence[] = [
 <Site title="הדגמת היסטוריית רכב" privatePage={true}>
   <section class="panel history">
     <h1>הדגמת היסטוריית רכב</h1>
-    <p>כל הרשומות בעמוד סינתטיות. העמוד אינו מבצע חיפוש רכב.</p>
+    <p>
+      <strong>כל הרשומות בעמוד סינתטיות.</strong> העמוד אינו מבצע חיפוש רכב.
+    </p>
+    <p>
+      הרשומות מסודרות לפי מועד התצפית, מהחדש לישן. מועד התצפית אינו מועד המדידה,
+      שינוי הבעלות או שינוי הרישוי.
+    </p>
     <fieldset id="history-filters" hidden>
       <legend>סינון לפי סוג ראיה</legend>
       <label>
@@ -61,11 +94,12 @@ const evidence: HistoryEvidence[] = [
         </label>
       ))}
     </fieldset>
-    <p id="history-count" role="status" hidden></p>
+    <p id="history-count" role="status"></p>
     <ol aria-label="ראיות לפי מועד תצפית">
       {evidence.map((entry) => (
         <li data-history-kind={entry.kind}>
           <article>
+            <p class="kind">{kinds[entry.kind]}</p>
             <h2>{entry.title}</h2>
             <p>{entry.detail}</p>
             {entry.conflict && (
@@ -74,6 +108,10 @@ const evidence: HistoryEvidence[] = [
               </p>
             )}
             <dl>
+              <div>
+                <dt>סוג ראיה</dt>
+                <dd>{typeLabels[entry.type]}</dd>
+              </div>
               <div>
                 <dt>מועד תצפית</dt>
                 <dd>
@@ -89,6 +127,14 @@ const evidence: HistoryEvidence[] = [
                     ) : (
                       'לא אומת'
                     )}
+                  </dd>
+                </div>
+              )}
+              {entry.ownershipPeriod && (
+                <div>
+                  <dt>תקופת בעלות במקור</dt>
+                  <dd>
+                    <bdi>{dateLabel(entry.ownershipPeriod)}</bdi>
                   </dd>
                 </div>
               )}
@@ -139,8 +185,9 @@ const evidence: HistoryEvidence[] = [
         row.hidden =
           selected.value !== 'all' &&
           row.dataset.historyKind !== selected.value;
-      status.textContent = `${rows.filter(({ hidden }) => !hidden).length} רשומות מוצגות`;
-      status.hidden = false;
+      const visible = rows.filter(({ hidden }) => !hidden).length;
+      status.textContent =
+        visible === 1 ? 'רשומה אחת מוצגת' : `${visible} רשומות מוצגות`;
     });
     controls.hidden = false;
   }
@@ -149,6 +196,9 @@ const evidence: HistoryEvidence[] = [
 <style>
   [hidden] {
     display: none;
+  }
+  #history-count:empty {
+    margin: 0;
   }
   fieldset {
     margin-block: 1rem;
@@ -170,6 +220,11 @@ const evidence: HistoryEvidence[] = [
   article {
     border-inline-start: 3px solid currentColor;
     padding-inline-start: 0.85rem;
+  }
+  .kind {
+    margin-block: 0 0.2rem;
+    font-size: 0.875rem;
+    font-weight: 700;
   }
   h2 {
     margin-block-start: 0;

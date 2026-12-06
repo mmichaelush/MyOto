@@ -2,6 +2,7 @@
 import type { RegistrationMonth } from '../domain/registrations';
 
 type RegistrationSnapshot = {
+  catalogRevision: string;
   updatedAt: { monthly: string; monthlyNoModel: string };
   fetchedAt: string;
   months: RegistrationMonth[];

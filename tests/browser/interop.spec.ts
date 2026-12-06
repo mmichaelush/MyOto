@@ -44,7 +44,11 @@ for (const engine of [firefox, webkit]) {
       await expect(page.getByRole('heading', { level: 1 })).toContainText(
         '2025',
       );
-      await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(12);
+      await expect(
+        page
+          .getByRole('region', { name: 'כלי רכב חדשים לפי חודש' })
+          .locator('tbody tr'),
+      ).toHaveCount(12);
       await page.goto('/MyOto/electric/');
       await page.locator('summary').filter({ hasText: 'המרכז' }).click();
       await expect(

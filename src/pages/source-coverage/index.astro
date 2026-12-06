@@ -1,0 +1,341 @@
+---
+import Site from '../../layouts/Site.astro';
+import { resources, type SourceId } from '../../data/sources';
+import catalogSource from '../../data/catalog.json?raw';
+import { electricFleet } from '../../data/electric-fleet';
+import engineSource from '../../data/engine-catalog.json?raw';
+import { registrations, registrationYears } from '../../data/registrations';
+import { specialtyCatalog } from '../../data/specialty-catalog';
+import tireSource from '../../data/tire-catalog.json?raw';
+import '../../styles/catalog.css';
+
+const catalog = JSON.parse(catalogSource) as {
+  generation?: { modelCounts: string; modelDetails: string };
+  fetchedAt: string;
+};
+const engineSnapshot = JSON.parse(engineSource) as {
+  updatedAt: string;
+  fetchedAt: string;
+};
+const tireCatalog = JSON.parse(tireSource) as { updatedAt: string };
+const base = import.meta.env.BASE_URL;
+type SourceGroup = { title: string; ids: SourceId[]; note: string };
+const live: SourceGroup[] = [
+  {
+    title: 'רישוי ומצב הרכב',
+    ids: [
+      'private_cars_1',
+      'private_cars_2',
+      'personalImport',
+      'heavy',
+      'twoWheeled',
+      'publicTransport',
+      'cme',
+      'offRoad_1',
+      'offRoad_2',
+      'offRoad_3',
+      'frozen_with_model',
+      'frozen_no_model',
+    ],
+    note: 'המרשם הפעיל, מקורות לכלי רכב מיוחדים, רכבים לא פעילים וביטולי רישום. יבוא אישי אינו הוכחה לסטטוס רישוי. לצמ״ה יש מרחב מספרים נפרד.',
+  },
+  {
+    title: 'נסועה, שינויי מבנה ובעלויות',
+    ids: ['history_1', 'history_2'],
+    note: 'קריאת מד־אוץ אחרונה לפי המקור, לא סדרת מדידות מתוארכות. תאריך הטסט במרשם אינו מאמת את תאריך המדידה של הקריאה. רישומי בעלות אינם כוללים פרטי בעלים.',
+  },
+  {
+    title: 'מפרט, ריקולים והעשרות',
+    ids: [
+      'modelDetails',
+      'modelCounts',
+      'importers',
+      'recall',
+      'campaigns',
+      'disabledPermit',
+      'filters',
+      'safetyDiscount',
+      'busFleet',
+      'anchors',
+    ],
+    note: 'מפרט דגם דורש מפתח דגם מתאים. בדיקת מגבלת ריקול לפי לוחית שונה מחיפוש הודעה לפי דגם.',
+  },
+  {
+    title: 'שירותים',
+    ids: ['garages', 'dealers'],
+    note: 'רשימות רשמיות הנשלפות לפי בקשה, לא היסטוריית שירות של רכב מסוים.',
+  },
+];
+
+type Snapshot = {
+  title: string;
+  route: string;
+  ids: SourceId[];
+  updated: { id: SourceId; date?: string }[];
+  fetched?: string;
+  note: string;
+};
+
+const snapshots: Snapshot[] = [
+  {
+    title: 'קטלוג יצרנים ודגמים',
+    route: 'models/',
+    ids: ['modelCounts', 'modelDetails'],
+    updated: [
+      { id: 'modelCounts', date: catalog.generation?.modelCounts },
+      { id: 'modelDetails', date: catalog.generation?.modelDetails },
+    ],
+    fetched: catalog.fetchedAt,
+    note: 'נתוני דגם ושנת ייצור; הכיסוי משתנה לפי הדגם.',
+  },
+  {
+    title: 'רישומי רכב חדש',
+    route: 'registrations/',
+    ids: ['monthly', 'monthlyNoModel'],
+    updated: [
+      { id: 'monthly', date: registrations.updatedAt.monthly },
+      { id: 'monthlyNoModel', date: registrations.updatedAt.monthlyNoModel },
+    ],
+    fetched: registrations.fetchedAt,
+    note: registrationYears.length
+      ? 'שנות רישום הכלולות בנתונים: ' +
+        [...registrationYears].reverse().join(', ') +
+        '. אלה רישומים במרשם, לא מכירות.'
+      : 'אלה רישומים במרשם, לא מכירות.',
+  },
+  {
+    title: 'קודי מנוע בקטלוג הפעיל',
+    route: 'engines/',
+    ids: ['private_cars_1'],
+    updated: [{ id: 'private_cars_1', date: engineSnapshot.updatedAt }],
+    fetched: engineSnapshot.fetchedAt,
+    note: 'קודי מנוע לפי תצפיות במרשם הפעיל. קוד מנוע אינו מספר סידורי או הוכחה להחלפה.',
+  },
+  {
+    title: 'מידות צמיגים',
+    route: 'tires/',
+    ids: ['private_cars_1'],
+    updated: [{ id: 'private_cars_1', date: tireCatalog.updatedAt }],
+    note: 'מידות שנרשמו במרשם הפעיל; אינן אישור להתאמת מידה לרכב מסוים.',
+  },
+  {
+    title: 'צי חשמלי לפי אזור',
+    route: 'electric/',
+    ids: ['electric'],
+    updated: [{ id: 'electric', date: electricFleet.updatedAt }],
+    fetched: electricFleet.fetchedAt,
+    note: 'סיכום לפי אזור ובעלות כפי שסווגו במקור; לא מאגר רכב חשמלי לפי לוחית.',
+  },
+  ...(
+    ['twoWheeled', 'heavy', 'cme', 'personalImport', 'publicTransport'] as const
+  ).map((id) => ({
+    title: resources[id].label,
+    route: 'vehicle-catalogs/' + id + '/',
+    ids: [id],
+    updated: [{ id, date: specialtyCatalog[id].updatedAt }],
+    note: 'סיכום רשומות במקור זה. ייתכן שיש חפיפה עם מקורות אחרים; אין לחבר את הספירות.',
+  })),
+];
+
+function dateOnly(value?: string) {
+  const day = value?.match(/^\d{4}-\d{2}-\d{2}(?=T|$)/)?.[0];
+  if (!day) return undefined;
+  const utc = new Date(day + 'T00:00:00Z');
+  return Number.isFinite(+utc) && utc.toISOString().slice(0, 10) === day
+    ? day
+    : undefined;
+}
+---
+
+<Site
+  title="מקורות מידע ועדכניות"
+  description="אילו נתונים MyOto קורא ממקורות רשמיים בזמן חיפוש, אילו נתונים מבוססים על צילום שמור, ומה לא כלול."
+>
+  <section class="panel catalog-heading" aria-labelledby="coverage-heading">
+    <h1 id="coverage-heading">מקורות מידע ועדכניות</h1>
+    <p>
+      חיפוש רכב קורא מידע ממאגרי משרד התחבורה. הקטלוגים והסטטיסטיקות שבדף זה
+      מבוססים על עותקים מצרפיים. תאריך מקור, תאריך משיכה ותאריך אירוע אינם אותו
+      דבר.
+    </p>
+    <nav aria-label="בדף זה">
+      <a href="#live-sources">שליפה לפי בקשה</a>
+      <a href="#snapshot-sources">נתונים שמורים</a>
+      <a href="#cbs-sources">פרסומי הלמ״ס</a>
+      <a href="#coverage-limits">מגבלות הכיסוי</a>
+    </nav>
+  </section>
+
+  <section class="panel" aria-labelledby="live-sources">
+    <h2 id="live-sources">שליפה לפי בקשה</h2>
+    <p>
+      הנתונים מתעדכנים אצל ספק המקור. בעת החיפוש אפשר לקבל גם תשובה שנשמרה לזמן
+      קצר. מועד השליפה אינו מועד עדכון אצל הספק.
+    </p>
+    {live.map((group) => (
+      <details>
+        <summary>{group.title}</summary>
+        <p>{group.note}</p>
+        <ul>
+          {group.ids.map((id) => (
+            <li>
+              <a href={resources[id].url}>{resources[id].label}</a>
+            </li>
+          ))}
+        </ul>
+      </details>
+    ))}
+  </section>
+
+  <section class="panel" aria-labelledby="snapshot-sources">
+    <h2 id="snapshot-sources">נתונים שמורים</h2>
+    <p>התאריכים משקפים את העותקים הכלולים באתר, לא בדיקת עדכניות בזמן אמת.</p>
+    <ul class="snapshots">
+      {snapshots.map((snapshot) => {
+        const fetched = dateOnly(snapshot.fetched);
+        return (
+          <li>
+            <h3>
+              <a href={base + snapshot.route}>{snapshot.title}</a>
+            </h3>
+            <p>{snapshot.note}</p>
+            <dl>
+              {snapshot.ids.map((id) => {
+                const updated = dateOnly(
+                  snapshot.updated.find((row) => row.id === id)?.date,
+                );
+                return (
+                  <>
+                    <dt>
+                      עדכון מקור:{' '}
+                      <a href={resources[id].url}>{resources[id].label}</a>
+                    </dt>
+                    <dd>
+                      {updated ? (
+                        <time datetime={updated} dir="ltr">
+                          {updated}
+                        </time>
+                      ) : (
+                        'לא מוצג'
+                      )}
+                    </dd>
+                  </>
+                );
+              })}
+              <dt>מועד משיכת העותק</dt>
+              <dd>
+                {fetched ? (
+                  <time datetime={fetched} dir="ltr">
+                    {fetched}
+                  </time>
+                ) : (
+                  'לא מתועד בעותק'
+                )}
+              </dd>
+            </dl>
+          </li>
+        );
+      })}
+    </ul>
+  </section>
+
+  <section class="panel" aria-labelledby="cbs-sources">
+    <h2 id="cbs-sources">פרסומי הלמ״ס</h2>
+    <p>
+      <a href="https://www.cbs.gov.il/he/mediarelease/DocLib/2026/126/27_26_126b.pdf">
+        כלי רכב מנועיים בישראל בשנת 2025
+      </a>{' '}
+      הוא פרסום של הלשכה המרכזית לסטטיסטיקה, מס׳ <bdi>126/2026</bdi>.
+    </p>
+    <dl>
+      <dt>תאריך פרסום</dt>
+      <dd>
+        <time datetime="2026-04-29" dir="ltr">
+          2026-04-29
+        </time>
+      </dd>
+      <dt>שנת ייחוס</dt>
+      <dd>2025 (בחלק מהסדרות: 2021–2025)</dd>
+    </dl>
+    <ul>
+      <li>
+        סוג רכב והנעה במצבת כלי הרכב המנועיים בסוף 2025, לצד סדרות ארציות של רכב
+        חשמלי והיברידי בסוף כל שנה.
+      </li>
+      <li>
+        ארץ ייצור במצבה הארצית ובעלות בשתי אוכלוסיות נפרדות: מצבת הרכב הפרטי
+        בסוף השנה, וכלי רכב פרטיים חדשים שעלו לכביש במהלך 2025.
+      </li>
+    </ul>
+    <p>
+      הפרסום מצרפי ואינו כולל רשומות לפי לוחית. המכנה משתנה בין האוכלוסיות, ואין
+      להסיק ספירות מדויקות מאחוזים מעוגלים.
+    </p>
+  </section>
+
+  <section class="panel" aria-labelledby="coverage-limits">
+    <h2 id="coverage-limits">מגבלות הכיסוי</h2>
+    <ul>
+      <li>
+        לא לכל רכב יש תוצאה בכל מאגר. היעדר תוצאה, מקור שלא זמין או שליפה חלקית
+        אינם הוכחה שהרכב או המידע אינם קיימים.
+      </li>
+      <li>
+        ייתכנו פערים בין סוגי רכב ושנתונים. חיבור לפי מספר רישוי בלבד אינו אימות
+        שהרשומות מתייחסות לאותו כלי.
+      </li>
+      <li>
+        אין כאן היסטוריית מדידות מלאה לכל רכב, פרטי בעלי רכב או קביעה שמנוע
+        הוחלף על סמך קוד מנוע.
+      </li>
+    </ul>
+    <p>
+      <a href={resources.makers.url}>קובץ התוצרים הרשמי</a> מופיע במרשם המקורות,
+      אבל אינו מקור ישיר לדוח הבדיקה.
+    </p>
+    <p>
+      <a href={base}>חזרה לחיפוש רכב</a>
+    </p>
+  </section>
+</Site>
+
+<style>
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+  }
+  details {
+    padding-block: 0.4rem;
+  }
+  summary {
+    cursor: pointer;
+    font-weight: 650;
+  }
+  .snapshots {
+    list-style: none;
+    padding-inline-start: 0;
+  }
+  .snapshots > li + li {
+    border-block-start: 1px solid currentColor;
+    margin-block-start: 1rem;
+    padding-block-start: 0.5rem;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.35rem 1rem;
+    margin-block-end: 0;
+  }
+  dd {
+    margin: 0;
+  }
+  @media (max-width: 30rem) {
+    dl {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    dd {
+      margin-block-end: 0.45rem;
+    }
+  }
+</style>

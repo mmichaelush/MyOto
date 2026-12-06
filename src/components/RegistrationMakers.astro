@@ -1,0 +1,209 @@
+---
+import { count } from '../data/catalog';
+import { registrationMakerRankings } from '../data/registration-makers';
+import { registrations } from '../data/registrations';
+import { resources } from '../data/sources';
+
+interface Props {
+  year: number;
+}
+const { year } = Astro.props;
+const ranking = registrationMakerRankings.get(year);
+const percentage = new Intl.NumberFormat('he-IL', {
+  style: 'percent',
+  maximumFractionDigits: 1,
+});
+const difference = new Intl.NumberFormat('he-IL', {
+  style: 'percent',
+  maximumFractionDigits: 1,
+  signDisplay: 'exceptZero',
+});
+const ym = (month: number) =>
+  String(month).slice(0, 4) + '-' + String(month).slice(4);
+const base = import.meta.env.BASE_URL;
+---
+
+{ranking && ranking.rows.length > 0 && (
+  <section
+    class="panel catalog-data"
+    aria-labelledby="registration-maker-title"
+    data-registration-makers
+    data-months={ranking.current.months.map(ym).join(', ')}
+    data-candidate-months={ranking.previous?.months.map(ym).join(', ') ?? ''}
+    data-coded={ranking.current.coded}
+    data-matched={ranking.current.matched}
+    data-prior-coded={ranking.previous?.coded ?? ''}
+    data-prior-matched={ranking.previous?.matched ?? ''}
+    data-revision={registrations.updatedAt.monthly}
+    data-source={resources.monthly.url}
+  >
+    <h2 id="registration-maker-title">רישומים חדשים לפי יצרן</h2>
+    <p>
+      מוצגים עד 20 היצרנים עם הכי הרבה רישומים ששויכו לפי קוד דגם. השיעור מחושב
+      מכלל הרישומים <strong>עם קוד דגם</strong> בחודשים שנבחרו, כולל רישומים שלא
+      שויכו ליצרן. רישומים ללא קוד אינם במכנה. אלה רישומים, לא מכירות. שינוי בין
+      תקופות מתאר רישומים ששויכו, לא שינוי בכלל הרישומים.
+    </p>
+    <p>
+      חודשים: <bdi>{ranking.current.months.map(ym).join(', ')}</bdi>.
+      {ranking.previous
+        ? ' ההשוואה היא לאותם חודשי לוח בשנה הקודמת.'
+        : ' אין כיסוי מתאים להשוואה לשנה הקודמת.'}
+    </p>
+    <p>
+      בתקופה הנוכחית שויכו {count.format(ranking.current.matched)} מתוך{' '}
+      {count.format(ranking.current.coded)}
+      רישומים עם קוד דגם (
+      {percentage.format(ranking.current.matched / ranking.current.coded)}).
+      {ranking.previous && ranking.previous.coded > 0 && (
+        <>
+          {' '}
+          בתקופה המקבילה שויכו {count.format(
+            ranking.previous.matched,
+          )} מתוך {count.format(ranking.previous.coded)}(
+          {percentage.format(ranking.previous.matched / ranking.previous.coded)}
+          ).
+        </>
+      )}
+    </p>
+    <p class="muted">
+      פחות מחמישה רישומים משויכים או היעדר שיוך אינם מוצגים כמספר; קו מפריד אינו
+      אפס.
+      <a href={resources.monthly.url}>מקור רישומים עם קוד דגם</a> · עדכון:{' '}
+      <bdi>{registrations.updatedAt.monthly.slice(0, 10)}</bdi>.
+    </p>
+    <button type="button" data-maker-export hidden>
+      הורדת דירוג היצרנים כ־CSV
+    </button>
+    <div
+      class="table-scroll"
+      role="region"
+      aria-label="רישומים משויכים לפי יצרן"
+      tabindex="0"
+    >
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">יצרן</th>
+            <th scope="col">רישומים ששויכו</th>
+            <th scope="col">שיעור מכלל הרישומים עם קוד</th>
+            {ranking.previous && (
+              <>
+                <th scope="col">רישומים ששויכו בתקופה המקבילה</th>
+                <th scope="col">שינוי ברישומים ששויכו</th>
+              </>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {ranking.rows.map((row) => (
+            <tr
+              data-make={row.make}
+              data-name={row.name}
+              data-current={row.currentCount}
+              data-prior={row.priorCount ?? ''}
+              data-share={row.shareOfCoded}
+              data-change={row.change ?? ''}
+            >
+              <th scope="row">
+                <a href={base + 'models/' + row.make + '/'}>{row.name}</a>
+              </th>
+              <td>
+                <data value={row.currentCount}>
+                  {count.format(row.currentCount)}
+                </data>
+              </td>
+              <td>
+                <bdi>{percentage.format(row.shareOfCoded)}</bdi>
+              </td>
+              {ranking.previous && (
+                <>
+                  <td>
+                    {row.priorCount === null
+                      ? '—'
+                      : count.format(row.priorCount)}
+                  </td>
+                  <td>
+                    <bdi>
+                      {row.change === null
+                        ? '—'
+                        : difference.format(row.change)}
+                    </bdi>
+                  </td>
+                </>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+)}
+
+<script>
+  import { csvBlob } from '../ui/csv';
+
+  const section = document.querySelector<HTMLElement>(
+    '[data-registration-makers]',
+  );
+  const button = section?.querySelector<HTMLButtonElement>(
+    '[data-maker-export]',
+  );
+  if (section && button) {
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      const {
+        months,
+        candidateMonths,
+        coded,
+        matched,
+        priorCoded,
+        priorMatched,
+        revision,
+        source,
+      } = section.dataset;
+      const header = [
+        'manufacturer_key',
+        'manufacturer',
+        'matched_registrations',
+        'previous_matched_registrations',
+        'share_of_current_coded',
+        'change_in_matched_registrations_fraction',
+        'current_months',
+        'previous_months',
+        'total_current_coded',
+        'total_current_matched',
+        'total_previous_coded',
+        'total_previous_matched',
+        'source_revision',
+        'source',
+      ];
+      const rows = Array.from(
+        section.querySelectorAll<HTMLElement>('tbody tr'),
+        ({ dataset }) =>
+          [
+            dataset.make,
+            dataset.name,
+            Number(dataset.current),
+            dataset.prior ? Number(dataset.prior) : '',
+            Number(dataset.share),
+            dataset.change ? Number(dataset.change) : '',
+            months,
+            candidateMonths,
+            Number(coded),
+            Number(matched),
+            priorCoded ? Number(priorCoded) : '',
+            priorMatched ? Number(priorMatched) : '',
+            revision,
+            source,
+          ].map((value) => value ?? ''),
+      );
+      const url = URL.createObjectURL(csvBlob([header, ...rows]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'myoto-registration-manufacturers.csv';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
+</script>
