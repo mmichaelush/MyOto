@@ -189,21 +189,7 @@ export async function runDurableCollection({
         .join(',') !== expectedKeys
     )
       throw new Error('Collection roots must be dedicated to a single fleet.');
-    temporary = await mkdtemp(join(primary, 'capture-staging-'));
-    await chmod(temporary, 0o700);
-    const filename = fleet === 'private' ? 'current.sqlite' : 'current.json';
-    const output = join(temporary, filename);
-    const result =
-      fleet === 'private'
-        ? await capturePrivate({ path: output, resume: resolvedPlan, signal })
-        : await captureHeavy({
-            output,
-            full: true,
-            resume: resolvedPlan,
-            signal,
-          });
-    signal?.throwIfAborted();
-    if (result.status === 'unchanged') {
+    async function verifyPreviousBackup() {
       try {
         await verifyCollectionBackupIntegrity({
           backup,
@@ -219,6 +205,26 @@ export async function runDurableCollection({
           { code: 'MYOTO_BACKUP_INTEGRITY' },
         );
       }
+    }
+    // Do not spend source allowance or start staging if recovery of the
+    // previous generation already fails its independent ciphertext check.
+    if (baseline) await verifyPreviousBackup();
+    temporary = await mkdtemp(join(primary, 'capture-staging-'));
+    await chmod(temporary, 0o700);
+    const filename = fleet === 'private' ? 'current.sqlite' : 'current.json';
+    const output = join(temporary, filename);
+    const result =
+      fleet === 'private'
+        ? await capturePrivate({ path: output, resume: resolvedPlan, signal })
+        : await captureHeavy({
+            output,
+            full: true,
+            resume: resolvedPlan,
+            signal,
+          });
+    signal?.throwIfAborted();
+    if (result.status === 'unchanged') {
+      if (!baseline) await verifyPreviousBackup();
       return { status: 'unchanged' };
     }
     const handoff = JSON.parse(

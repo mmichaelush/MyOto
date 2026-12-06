@@ -374,6 +374,75 @@ test.each(['manifest missing', 'ciphertext missing', 'ciphertext corrupted'])(
   },
 );
 
+test.each(['ciphertext missing', 'ciphertext corrupted'])(
+  'does not resume capture or replace the pointer when the previous backup is %s',
+  async (problem) => {
+    await writePlan({ checkpointPerGeneration: true });
+    const options = durable({ crypt: fixtureCrypt });
+    await runDurableCollection(options);
+    const baseline = await readLatestComplete(primary);
+    const pointer = join(primary, 'latest-complete.json');
+
+    // Leave a genuine partial checkpoint for a newer source generation.
+    const failed = provider({ changed: true, fail: true });
+    await expect(
+      runDurableCollection({
+        ...options,
+        captureHeavy: (args) => capture(failed.fetcher, args),
+      }),
+    ).rejects.toThrow('HTTP 503');
+    expect(failed.attempts).toEqual([0, 2, 2, 2]);
+    const before = await readFile(pointer);
+    const asset = join(
+      backup,
+      'objects',
+      baseline.encrypted.sha256 + '.encrypted',
+    );
+    if (problem === 'ciphertext missing') {
+      await unlink(asset);
+    } else {
+      const ciphertext = await readFile(asset);
+      ciphertext[0] ^= 255;
+      await writeFile(asset, ciphertext);
+    }
+
+    let captureCalls = 0;
+    let sourceRequests = 0;
+    const followup = provider({ changed: true });
+    await expect(
+      runDurableCollection({
+        ...options,
+        captureHeavy: (args) => {
+          captureCalls++;
+          return capture(async (...request) => {
+            sourceRequests++;
+            return followup.fetcher(...request);
+          }, args);
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'MYOTO_BACKUP_INTEGRITY' });
+    expect(captureCalls).toBe(0);
+    expect(sourceRequests).toBe(0);
+    expect(await readFile(pointer)).toEqual(before);
+    for (const directory of [primary, backup]) {
+      expect(
+        (await readdir(directory)).filter((name) => /lock|staging/.test(name)),
+      ).toEqual([]);
+    }
+  },
+);
+
+test('does not accept an unchanged result without a promoted primary baseline', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  await expect(
+    runDurableCollection({
+      ...durable({ crypt: fixtureCrypt }),
+      captureHeavy: async () => ({ status: 'unchanged' }),
+    }),
+  ).rejects.toMatchObject({ code: 'MYOTO_BACKUP_INTEGRITY' });
+  await expect(readLatestComplete(primary)).resolves.toBeUndefined();
+});
+
 test.skipIf(process.env.MYOTO_TEST_GPG !== '1')(
   'verifies a real GPG independent backup for synthetic heavy JSON before promotion',
   async () => {
