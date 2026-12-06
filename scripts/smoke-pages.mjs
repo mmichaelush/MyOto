@@ -1,18 +1,64 @@
-import { chromium } from '@playwright/test';
+import { strict as assert } from 'node:assert';
+import { chromium, expect } from '@playwright/test';
 import registry from '../src/data/resources.json' with { type: 'json' };
 
-const base = new URL('https://mmichaelush.github.io/MyOto/');
-const browser = await chromium.launch();
+const base = new URL(
+  process.env.MYOTO_SMOKE_BASE ?? 'https://mmichaelush.github.io/MyOto/',
+);
+const staticOnly = process.argv.includes('--static-only');
+if (!base.pathname.endsWith('/') || base.search || base.hash)
+  throw new Error('Use a site base URL ending in a slash.');
+if (staticOnly && !['localhost', '127.0.0.1', '[::1]'].includes(base.hostname))
+  throw new Error('Static-only verification is restricted to a local preview.');
+const browser = await chromium.launch({
+  executablePath: process.env.MYOTO_CHROMIUM_EXECUTABLE,
+});
 const checks = [];
-async function check(name, probe) {
-  const pass = await Promise.resolve()
-    .then(probe)
-    .catch(() => false);
-  checks.push(Boolean(pass));
-  console.log(`${name}: ${pass ? 'passed' : 'failed'}`);
+async function check(name, probe, { privateInput = false } = {}) {
+  try {
+    assert.notEqual(await probe(), false, 'The probe returned false.');
+    checks.push(true);
+    console.log(`${name}: passed`);
+  } catch (error) {
+    checks.push(false);
+    console.error(`${name}: failed`);
+    // The real lookup may include its plate in browser diagnostics.
+    if (!privateInput) console.error(error.message);
+  }
 }
+
+async function go(page, path) {
+  const response = await page.goto(new URL(path, base).href, {
+    timeout: 20000,
+  });
+  assert(response?.ok(), `Failed to open ${path || '/'}`);
+}
+
 try {
   const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  const expected = process.env.MYOTO_EXPECTED_REVISION;
+  if (expected) {
+    assert.match(expected, /^[a-f0-9]{40}$/);
+    await check('deployed release revision', async () => {
+      await expect
+        .poll(
+          async () => {
+            try {
+              const marker = new URL('release.json', base);
+              marker.searchParams.set('verify', expected + '-' + Date.now());
+              const response = await page.request.get(marker.href, {
+                timeout: 5000,
+              });
+              return response.ok() ? (await response.json()).revision : null;
+            } catch {
+              return null;
+            }
+          },
+          { timeout: 90000, intervals: [1000, 2000, 5000] },
+        )
+        .toBe(expected);
+    });
+  }
   for (const path of [
     '',
     'fleet/',
@@ -52,52 +98,222 @@ try {
       (await page.request.get(new URL(link, base).href)).ok()
     );
   });
-  await check('government API and actual vehicle report', async () => {
-    const url = new URL('https://data.gov.il/api/3/action/datastore_search');
-    url.search = new URLSearchParams({
-      resource_id: registry.private_cars_1.id,
-      limit: '1',
-      include_total: 'false',
-      fields: 'mispar_rechev',
-    });
-    const api = await fetch(url, {
-      headers: { Origin: base.origin },
-      signal: AbortSignal.timeout(12000),
-    });
-    if (
-      !api.ok ||
-      !['*', base.origin].includes(
-        api.headers.get('access-control-allow-origin'),
-      )
-    )
-      return false;
-    const body = await api.json();
-    const plate = String(body.result?.records?.[0]?.mispar_rechev ?? '');
-    if (!/^\d{7,8}$/.test(plate)) return false;
-    await page.goto(base.href, { timeout: 20000 });
-    await page
-      .locator('form input:not([type=hidden])')
-      .first()
-      .fill(plate, { timeout: 5000 });
-    await page
-      .locator('form button[type=submit]')
-      .first()
-      .click({ timeout: 5000 });
-    await page.locator('.vehicle-report').waitFor({ timeout: 35000 });
-    return true;
-  });
-  await check('sandboxed embed', async () => {
-    await page.goto('about:blank');
-    await page.setContent(
-      `<iframe title="MyOto smoke" src="${new URL('embed/', base)}" sandbox="allow-scripts allow-same-origin allow-popups"></iframe>`,
+  if (!staticOnly)
+    await check(
+      'government API and actual vehicle report',
+      async () => {
+        const url = new URL(
+          'https://data.gov.il/api/3/action/datastore_search',
+        );
+        url.search = new URLSearchParams({
+          resource_id: registry.private_cars_1.id,
+          limit: '1',
+          include_total: 'false',
+          fields: 'mispar_rechev',
+        });
+        const api = await fetch(url, {
+          headers: { Origin: base.origin },
+          signal: AbortSignal.timeout(12000),
+        });
+        if (
+          !api.ok ||
+          !['*', base.origin].includes(
+            api.headers.get('access-control-allow-origin'),
+          )
+        )
+          return false;
+        const body = await api.json();
+        const plate = String(body.result?.records?.[0]?.mispar_rechev ?? '');
+        if (!/^\d{7,8}$/.test(plate)) return false;
+        await page.goto(base.href, { timeout: 20000 });
+        await page
+          .locator('form input:not([type=hidden])')
+          .first()
+          .fill(plate, { timeout: 5000 });
+        await page
+          .locator('form button[type=submit]')
+          .first()
+          .click({ timeout: 5000 });
+        await page
+          .locator('.vehicle-report .vehicle-heading')
+          .waitFor({ timeout: 35000 });
+      },
+      { privateInput: true },
     );
+  await check('model catalog search and model year', async () => {
+    await go(page, 'models/');
     await page
-      .frameLocator('iframe')
-      .locator('html[dir=rtl] form')
-      .first()
-      .waitFor({ timeout: 18000 });
-    return true;
+      .getByRole('combobox', { name: 'חיפוש בקטלוג' })
+      .fill('לנסר 2010');
+    const model = page.getByRole('link', { name: /LANCER 2010/ });
+    await expect(model).toBeVisible({ timeout: 15000 });
+    await model.click();
+    await expect(page).toHaveURL(/models\/mitsubishi\/lancer\/2010\/$/);
+    await expect(
+      page.getByRole('heading', { name: 'גרסאות וקודי דגם' }),
+    ).toBeVisible();
   });
+  await check('fleet filters, age, manufacturer share and CSV', async () => {
+    await go(page, 'fleet/?make=toyota&year=2021&group=make');
+    await page.getByLabel('סוג דגם').selectOption('P');
+    await page.getByRole('button', { name: 'הצגת נתונים' }).click();
+    await expect(page).toHaveURL(/type=P/);
+    const row = page.getByRole('table').locator('tbody tr');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('טויוטה');
+    const digits = (value) => Number(value.replace(/\D/g, ''));
+    const [active, inactive, , denominator] = await row
+      .getByRole('cell')
+      .allTextContents();
+    assert(digits(active) > 0);
+    assert.equal(digits(denominator), digits(active) + digits(inactive));
+    const year = Number(
+      await page.locator('#fleet-filters').getAttribute('data-snapshot-year'),
+    );
+    await expect(page.locator('#fleet-age-mean')).toHaveText(
+      String(year - 2021),
+    );
+    await expect(
+      page.locator('#fleet-make-shares li data').nth(1),
+    ).toHaveAttribute('value', '1');
+    const link = page.getByRole('link', { name: 'הורדת מדדי הצי הפעיל כ־CSV' });
+    const csv = await link.evaluate(async (element) =>
+      (await fetch(element.href)).text(),
+    );
+    assert(csv.includes(`"נתח יצרן","טויוטה",${digits(active)},100,`));
+  });
+  await check('registration trend and chart/CSV agreement', async () => {
+    await go(page, 'registrations/2025/');
+    await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(12);
+    const trend = page.getByRole('region', {
+      name: 'רישומים חדשים בחודשים תואמים',
+    });
+    const values = await trend
+      .locator('li')
+      .first()
+      .locator('data')
+      .evaluateAll((elements) =>
+        elements.map((element) => Number(element.getAttribute('value'))),
+      );
+    assert.equal(values.length, 2);
+    const link = trend.getByRole('link', {
+      name: 'הורדת השוואת החודשים כ־CSV',
+    });
+    const href = await link.getAttribute('href');
+    const csv = await page.request.get(new URL(href, base).href, {
+      timeout: 12000,
+    });
+    assert(csv.ok());
+    assert(
+      (await csv.text())
+        .split(/\r?\n/)[1]
+        ?.startsWith(`202501,202401,${values[0]},${values[1]},`),
+    );
+  });
+  await check('engine detail filter and CSV download', async () => {
+    await go(page, 'engines/?code=G4LA');
+    await page.getByRole('link', { name: /^G4LA / }).click();
+    await expect(page).toHaveURL(/engines\/g4la\/$/);
+    const filters = page.getByRole('form', { name: 'סינון דגמים ושנתונים' });
+    const rows = page.locator('[data-engine-models] tbody tr');
+    const { make, year } = await rows
+      .first()
+      .evaluate(({ dataset }) => dataset);
+    const matches = await rows.evaluateAll(
+      (elements, criteria) =>
+        elements.filter(
+          ({ dataset }) =>
+            dataset.make === criteria.make && dataset.year === criteria.year,
+        ).length,
+      { make, year },
+    );
+    assert(matches > 0);
+    await filters.getByLabel('יצרן רכב').selectOption(make);
+    await filters.getByLabel('שנת ייצור').selectOption(year);
+    await expect(rows.filter({ visible: true })).toHaveCount(matches);
+    const [file] = await Promise.all([
+      page.waitForEvent('download', { timeout: 12000 }),
+      filters.getByRole('button', { name: 'הורדת תוצאות CSV' }).click(),
+    ]);
+    assert.equal(file.suggestedFilename(), 'myoto-engine-model-years.csv');
+    const stream = await file.createReadStream();
+    let content = '';
+    stream.setEncoding('utf8');
+    for await (const chunk of stream) content += chunk;
+    assert(content.split(/\r?\n/)[0].includes('"share_of_code_observations"'));
+    assert.equal(content.trimEnd().split(/\r?\n/).length, matches + 1);
+  });
+  await check(
+    'history fixture is conspicuously synthetic and not indexed',
+    async () => {
+      await go(page, 'lab/history/');
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+        'content',
+        'noindex,follow',
+      );
+      await expect(
+        page.getByText('כל הרשומות בעמוד סינתטיות.', { exact: false }),
+      ).toBeVisible();
+      await expect(page.getByText('לא אומת', { exact: true })).toBeVisible();
+      await page.getByRole('radio', { name: 'מד־אוץ', exact: true }).check();
+      await expect(page.getByRole('status')).toHaveText('2 רשומות מוצגות');
+    },
+  );
+  await check(
+    `320px ${staticOnly ? 'preview' : 'cross-origin'} sandboxed embed and report`,
+    async () => {
+      // A synthetic host and lookup avoid sending a real plate through this test.
+      const host = new URL('__myoto_embed_host__', base);
+      // A public host cannot frame a loopback preview in current Chromium.
+      // Verify the actual cross-origin deployment only on the public URL.
+      if (!staticOnly) host.hostname = 'example.invalid';
+      await page.route(host.href, (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: `<iframe title="MyOto smoke" width="320" height="720"
+        src="${new URL('embed/', base)}" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>`,
+        }),
+      );
+      await page.route(
+        'https://data.gov.il/api/3/action/datastore_search?**',
+        async (route) => {
+          const resource = new URL(route.request().url()).searchParams.get(
+            'resource_id',
+          );
+          const records =
+            resource === registry.private_cars_1.id
+              ? [
+                  {
+                    mispar_rechev: 123456,
+                    tozeret_nm: 'יצרן בדיקה',
+                    shnat_yitzur: 2022,
+                  },
+                ]
+              : [];
+          await route.fulfill({
+            headers: { 'access-control-allow-origin': '*' },
+            json: { success: true, result: { records } },
+          });
+        },
+      );
+      await page.goto(host.href, { timeout: 20000 });
+      const frame = page.frameLocator('iframe');
+      await expect(frame.locator('html')).toHaveAttribute('dir', 'rtl');
+      await frame.getByLabel('מספר רישוי או צמ״ה').fill('0123456');
+      await frame.getByRole('button', { name: 'חיפוש רכב' }).click();
+      await expect(frame.locator('.vehicle-report')).toContainText(
+        'יצרן בדיקה',
+        {
+          timeout: 15000,
+        },
+      );
+      assert(
+        await frame
+          .locator('html')
+          .evaluate((element) => element.scrollWidth <= 320),
+      );
+    },
+  );
 } finally {
   await browser.close();
 }

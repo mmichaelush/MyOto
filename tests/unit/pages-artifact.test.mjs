@@ -1,0 +1,78 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+
+const script = fileURLToPath(
+  new URL('../../scripts/check-pages-artifact.mjs', import.meta.url),
+);
+let dir;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'myoto-pages-fixture-'));
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+async function put(name, data) {
+  const path = join(dir, name);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, data);
+}
+
+const verify = () =>
+  spawnSync(process.execPath, [script, dir], { encoding: 'utf8' });
+
+test('allows a minimal public build, aggregate exports and a revision marker', async () => {
+  await put('index.html', '<title>MyOto</title>');
+  await put('fleet/counts.json', JSON.stringify({ total: 1 }));
+  await put('registrations/2025.csv', 'month,total\n202501,1');
+  // Engine history can have an underscore shard, but not vehicle payloads.
+  await put('engines/history/z_.json', '{}');
+  await put('release.json', JSON.stringify({ revision: 'a'.repeat(40) }));
+  expect(verify().status).toBe(0);
+});
+
+test.each([
+  ['raw-data/source.html', '<p>synthetic</p>', /restricted artifact path/i],
+  ['private.parquet', 'mock', /unexpected artifact path or type/i],
+  [
+    'engines/kia.json',
+    '{"plate_number":"SYNTHETIC-ONLY"}',
+    /identifier field/i,
+  ],
+  [
+    'registrations/2025.csv',
+    '"VIN",total\nSYNTHETIC-ONLY,1',
+    /identifier field/i,
+  ],
+  ['_astro/bundle.js', 'gh' + 'p_' + 'x'.repeat(36), /possible credential/i],
+  [
+    'images/innocent.png',
+    Buffer.from('50415231', 'hex'),
+    /database signature/i,
+  ],
+  [
+    'release.json',
+    '{"revision":"not-a-revision"}',
+    /invalid public release marker/i,
+  ],
+])('rejects disallowed artifact payload in %s', async (file, data, reason) => {
+  await put(file, data);
+  const checked = verify();
+  expect(checked.status).toBe(1);
+  expect(checked.stderr).toMatch(reason);
+});
+
+test.skipIf(process.platform === 'win32')(
+  'rejects symlinks before upload',
+  async () => {
+    await put('index.html', '<title>MyOto</title>');
+    await symlink('index.html', join(dir, 'link.html'));
+    const checked = verify();
+    expect(checked.status).toBe(1);
+    expect(checked.stderr).toMatch(/unexpected artifact path or type/i);
+  },
+);
