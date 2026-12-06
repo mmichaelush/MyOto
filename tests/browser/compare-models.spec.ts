@@ -59,7 +59,7 @@ test('adds, shares and removes a third model without changing the first two', as
   const third = page.getByRole('group', { name: 'דגם ג׳' });
   await expect(third.getByLabel('יצרן')).toBeFocused();
   await third.getByLabel('יצרן').selectOption('kia');
-  await third.getByLabel('דגם', { exact: true }).selectOption('kia/picanto');
+  await third.locator('select[name="model"]').selectOption('kia/picanto');
   await third.getByLabel('שנת ייצור').selectOption('2017');
   await third.getByLabel('קוד מנוע').selectOption('G4LA');
   await page.getByRole('button', { name: 'השוואה', exact: true }).click();
