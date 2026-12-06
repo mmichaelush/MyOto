@@ -5,6 +5,7 @@ import {
   open,
   readFile,
   realpath,
+  stat,
   unlink,
   writeFile,
 } from 'node:fs/promises';
@@ -48,9 +49,9 @@ export const sourceCountQuery = (id) => ({
   total_estimation_threshold: '10000000',
 });
 
-async function readPrivatePlan(read, reserveRequest) {
+async function readPrivatePlan(read, sourceProfile, reserveRequest) {
   const sources = [];
-  for (const [key, { id }] of Object.entries(privateSources)) {
+  for (const [key, { id }] of Object.entries(sourceProfile)) {
     const meta = await read('resource_show', { id }, reserveRequest);
     if (
       meta.id !== id ||
@@ -86,6 +87,10 @@ async function requirePrivatePath(path, root) {
   if (isAbsolute(within) || within === '..' || within.startsWith('..' + sep))
     throw new Error(
       'Output and checkpoint must be under the approved primary storage root.',
+    );
+  if ((await stat(directory)).dev !== (await stat(root)).dev)
+    throw new Error(
+      'Output and checkpoint must use the approved primary volume.',
     );
   assertOutsideGit(directory);
 }
@@ -134,6 +139,11 @@ export async function openPrivateCaptureSession({
   read,
   pageSize,
   inspectPlan = inspectCollectionPlan,
+  profile = {
+    adapter: 'private-history',
+    sources: privateSources,
+    schemaVersion,
+  },
 }) {
   const resolvedPlan = await realpath(planPath);
   assertOutsideGit(dirname(resolvedPlan));
@@ -149,24 +159,32 @@ export async function openPrivateCaptureSession({
   )
     throw new Error('Invalid private capture plan paths or limits.');
   const primary = await realpath(plan.primary);
-  const checkpoint = resolve(plan.checkpoint);
+  let checkpoint = resolve(plan.checkpoint);
   await requirePrivatePath(file, primary);
   await requirePrivatePath(checkpoint, primary);
   if (file === checkpoint || file + '.receipt.json' === checkpoint)
     throw new Error('The capture and checkpoint paths must be different.');
 
   // Bootstrap a bounded metadata plan before opening or resuming the journal.
-  const sources = await readPrivatePlan(read);
+  const sources = await readPrivatePlan(read, profile.sources);
   const readiness = await inspectPlan({ ...plan, sources });
   if (!readiness.ready)
     throw new Error('Private capture storage readiness gates failed.');
   if (readiness.changes.outcome === 'unchanged') return { unchanged: true };
+  if (plan.checkpointPerGeneration === true) {
+    const version = createHash('sha256')
+      .update(JSON.stringify(sources))
+      .digest('hex');
+    checkpoint += '.' + version + '.sqlite';
+    if (file === checkpoint || file + '.receipt.json' === checkpoint)
+      throw new Error('The capture and checkpoint paths must be different.');
+  }
 
   const binding = JSON.stringify({
-    adapter: 'private-history',
-    schemaVersion,
+    adapter: profile.adapter,
+    schemaVersion: profile.schemaVersion,
     pageSize,
-    fields: Object.values(privateSources).map(({ fields }) => fields),
+    fields: Object.values(profile.sources).map(({ fields }) => fields),
   });
   const { journal, status, close } = await openPrivateJournal(checkpoint, {
     sources,
@@ -183,7 +201,7 @@ export async function openPrivateCaptureSession({
       // A finalized journal can be re-exported after the same-revision bootstrap check.
       const current = status.complete
         ? sources
-        : await readPrivatePlan(read, journal.reserveRequest);
+        : await readPrivatePlan(read, profile.sources, journal.reserveRequest);
       return journal.complete(current);
     },
   };

@@ -39,8 +39,24 @@ The journal binds both revisions, exact totals, field projection, page size and 
 
 This path has been evaluated using only synthetic HTTP responses and pages. The current full capture workflows do not use the local adapter. Approved independent volumes, real peak measurements and a GPG-backed restore remain required before live activation.
 
+## Heavy fleet and durable runner
+
+For a local, operator-approved heavy generation, use the same plan contract with its own primary and backup roots:
+
+```powershell
+node --use-system-ca scripts/capture-engine-observations.mjs --full C:/approved-heavy-store/observations.json --resume C:/path/outside/git/heavy.json
+```
+
+The heavy adapter reuses the durable journal and binds the exact source ID, revision, row count, page size and projection. It validates page identity, length, ordered IDs and the presence of each expected field before committing. On retry it replays committed pages and resumes at the first missing page. Every page attempt and the final metadata recheck consume persistent request allowance; each invocation has a separate bounded metadata bootstrap. A completed journal can regenerate output without scanning provider pages. The heavy export remains compatible with the existing JSON comparator.
+
+The end-to-end runner is `node scripts/run-durable-collection.mjs heavy /private/plans/heavy.json` (or `private /private/plans/private.json`). Supply `SNAPSHOT_PASSPHRASE` through the approved secret mechanism, not a command line. Provide separate fleet-specific primary and backup directories, even when using the same underlying two independent media; each plan must include its own `fleet` and opt in with `"checkpointPerGeneration": true`. This derives the journal filename from the exact provider revision/count plan. Old journals and accepted snapshots are not deleted. Separate source plans use separate fleet roots and each latest-complete pointer is fleet-local. Account for all retained and interrupted journals in free-space planning. Do not point either fleet at an existing legacy or mixed root.
+
+The runner writes transient plaintext only under the approved encrypted volumes. It encrypts with GPG and restores from the independent encrypted backup before promotion. It verifies plaintext byte count and SHA-256 through the promotion gate, checks SQLite integrity and exact source revisions for private output, and validates the heavy JSON shape and source. Backup restore failure preserves the previous latest-complete manifest. If a host is interrupted before cleanup, only its encrypted volumes contain its temporary output; confirm it is inactive before removing any lock or staging directory. Keep and verify independent backups according to the approved retention policy.
+
 ## Activation status
 
-Automated tests exercise restart, revision and request/payload ceilings, independent-device and peak-capacity gates, authenticated encrypted restore, corruption detection and preservation of the last-good pointer. The library has no external storage or paid service dependency.
+Hosted scheduled and dry-run jobs only perform preflight. Durable capture requires an explicit manual capture on the default branch, both `ENGINE_CAPTURE_APPROVED` and `ENGINE_DURABLE_RUNNER_APPROVED`, and the protected `myoto-private-collection` environment and a dedicated isolated runner. Do **not** register a general-purpose or public pull-request runner for this job. Restrict runner access to this approved default-branch workflow, verify environment review/branch policies and encrypted persistent mounts, and configure the environment-level plan root and passphrase only after the owner approves the destinations. If that isolation cannot be enforced, run the collector locally and leave hosted acquisition disabled.
 
-The private collector can use the local checkpoint adapter above. The hosted workflow and heavy fleet collector have yet to integrate this contract. Actual destinations, a representative peak-size measurement and a real GPG-backed recovery test remain required for activation. Hosted encrypted artifacts continue to serve as expiring staging evidence.
+The workflow does not upload snapshots or automatically propose aggregates. Historical 80-day artifacts are not a durable baseline or an authorization to restore old data. A new independently verified snapshot can establish a baseline; any earlier artifact migration or publication is a separate reviewed operation. The existing offline comparators remain available against approved restored inputs.
+
+Routine CI uses synthetic pages, restart/limit/schema checks and an authenticated encrypted restore fixture. `MYOTO_TEST_GPG=1` additionally runs a real GPG fixture test on a host that permits the GPG agent socket. Production activation still requires an independent physical-storage decision, representative peak measurements (including loaded heavy JSON memory, SQLite compaction, retained generations and restore), and a successful GPG restore of a representative production-format capture on the approved host. No live capture or storage activation is implied by tests.

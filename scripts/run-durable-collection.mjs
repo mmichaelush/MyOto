@@ -1,0 +1,209 @@
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { chmod, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { dirname, isAbsolute, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { captureEngineObservations } from './capture-engine-observations.mjs';
+import { capturePrivateHistory } from './capture-private-history.mjs';
+import { assertOutsideGit } from './collection-journal.mjs';
+import { promoteCollection, readLatestComplete } from './collection-state.mjs';
+import resources from '../src/data/resources.json' with { type: 'json' };
+
+async function gpg(args, passphrase, home) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      'gpg',
+      [
+        '--no-options',
+        '--homedir',
+        home,
+        '--no-symkey-cache',
+        '--batch',
+        '--quiet',
+        '--pinentry-mode',
+        'loopback',
+        '--passphrase-fd',
+        '0',
+        ...args,
+      ],
+      {
+        env: Object.fromEntries(
+          Object.entries(process.env).filter(
+            ([key]) => key !== 'SNAPSHOT_PASSPHRASE',
+          ),
+        ),
+        stdio: ['pipe', 'ignore', 'ignore'],
+      },
+    );
+    child.once('error', reject);
+    child.once('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error('Collection encryption or decryption failed.'));
+    });
+    child.stdin.on('error', reject);
+    child.stdin.end(passphrase + '\n');
+  });
+}
+
+async function evidence(fleet, output, expected) {
+  const hash = createHash('sha256');
+  let plaintextBytes = 0;
+  for await (const value of createReadStream(output)) {
+    plaintextBytes += value.length;
+    hash.update(value);
+  }
+  if (fleet === 'private') {
+    const db = new DatabaseSync(output, { readOnly: true });
+    try {
+      const capture = db
+        .prepare(
+          'SELECT observedAt, registryRevision, historyRevision FROM capture',
+        )
+        .all();
+      const revisions = new Map(
+        expected.sources.map((entry) => [entry.key, entry.revision]),
+      );
+      if (
+        db.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok' ||
+        !db
+          .prepare(
+            'SELECT plate, vin, engine, odometer FROM observations LIMIT 1',
+          )
+          .get() ||
+        capture.length !== 1 ||
+        capture[0].observedAt !== expected.capturedAt ||
+        capture[0].registryRevision !== revisions.get('private_cars_1') ||
+        capture[0].historyRevision !== revisions.get('history_1')
+      )
+        throw new Error('Restored private snapshot failed its format check.');
+    } finally {
+      db.close();
+    }
+  } else {
+    const contents = JSON.parse(await readFile(output, 'utf8'));
+    if (
+      contents.source !== resources.heavy.id ||
+      contents.fetchedAt !== expected.capturedAt ||
+      !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(contents.month ?? '') ||
+      !Array.isArray(contents.rows) ||
+      !contents.rows.length ||
+      contents.rows.some(
+        (row) =>
+          row?.verified !== true ||
+          typeof row.vin !== 'string' ||
+          typeof row.plate !== 'string' ||
+          typeof row.engine !== 'string',
+      )
+    )
+      throw new Error('Restored heavy snapshot failed its format check.');
+  }
+  return {
+    plaintextBytes,
+    plaintextSha256: hash.digest('hex'),
+    schemaVersion: 1,
+  };
+}
+
+export async function runDurableCollection({
+  fleet,
+  planPath,
+  passphrase,
+  captureHeavy = captureEngineObservations,
+  capturePrivate = capturePrivateHistory,
+  promote = promoteCollection,
+  crypt = gpg,
+}) {
+  if (
+    !isAbsolute(planPath ?? '') ||
+    !['heavy', 'private'].includes(fleet) ||
+    typeof passphrase !== 'string' ||
+    !passphrase ||
+    /[\r\n\0]/.test(passphrase)
+  )
+    throw new Error('Invalid durable collection options.');
+  const resolvedPlan = await realpath(planPath);
+  assertOutsideGit(dirname(resolvedPlan));
+  const plan = JSON.parse(await readFile(resolvedPlan, 'utf8'));
+  if (
+    !isAbsolute(plan.primary) ||
+    !isAbsolute(plan.backup) ||
+    plan.fleet !== fleet ||
+    plan.checkpointPerGeneration !== true
+  )
+    throw new Error(
+      'Expected a fleet-specific durable plan with generation checkpoints.',
+    );
+  const primary = await realpath(plan.primary);
+  const backup = await realpath(plan.backup);
+  assertOutsideGit(primary);
+  assertOutsideGit(backup);
+  const baseline = await readLatestComplete(primary);
+  const expectedKeys = fleet === 'heavy' ? 'heavy' : 'history_1,private_cars_1';
+  if (
+    baseline &&
+    baseline.sources
+      .map((entry) => entry.key)
+      .sort()
+      .join(',') !== expectedKeys
+  )
+    throw new Error('Collection roots must be dedicated to a single fleet.');
+  const temporary = await mkdtemp(join(primary, 'capture-staging-'));
+  try {
+    await chmod(temporary, 0o700);
+    const filename = fleet === 'private' ? 'current.sqlite' : 'current.json';
+    const output = join(temporary, filename);
+    const result =
+      fleet === 'private'
+        ? await capturePrivate({ path: output, resume: resolvedPlan })
+        : await captureHeavy({ output, full: true, resume: resolvedPlan });
+    if (result.status === 'unchanged') return { status: 'unchanged' };
+    const handoff = JSON.parse(
+      await readFile(output + '.receipt.json', 'utf8'),
+    );
+    const encrypted = join(temporary, 'snapshot.gpg');
+    await crypt(
+      ['--cipher-algo', 'AES256', '--symmetric', '--output', encrypted, output],
+      passphrase,
+      temporary,
+    );
+    const latest = await promote({
+      ...handoff,
+      primary,
+      backup,
+      ciphertext: encrypted,
+      async verifyRestore(backupAsset, manifest) {
+        const staging = await mkdtemp(join(backup, 'restore-staging-'));
+        try {
+          await chmod(staging, 0o700);
+          const path = join(staging, filename);
+          await crypt(
+            ['--output', path, '--decrypt', backupAsset],
+            passphrase,
+            staging,
+          );
+          return evidence(fleet, path, manifest);
+        } finally {
+          await rm(staging, { recursive: true, force: true });
+        }
+      },
+    });
+    return { status: 'complete', manifest: latest.id };
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.main) {
+  try {
+    const [fleet, planPath] = process.argv.slice(2);
+    const passphrase = process.env.SNAPSHOT_PASSPHRASE;
+    delete process.env.SNAPSHOT_PASSPHRASE;
+    const result = await runDurableCollection({ fleet, planPath, passphrase });
+    // Do not publish private paths, identifiers, data or low-level provider errors.
+    console.log(JSON.stringify({ status: result.status }));
+  } catch {
+    console.error('Durable collection stopped without promoting partial data.');
+    process.exitCode = 1;
+  }
+}
