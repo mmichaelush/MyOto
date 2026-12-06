@@ -91,11 +91,11 @@ try {
       .locator('a[href^="/MyOto/"]:not([href="/MyOto/"])')
       .first()
       .getAttribute('href');
+    assert(asset && link, 'Expected a bundled asset and an internal route.');
+    const options = { timeout: 12000 };
     return (
-      asset &&
-      link &&
-      (await page.request.get(asset)).ok() &&
-      (await page.request.get(new URL(link, base).href)).ok()
+      (await page.request.get(asset, options)).ok() &&
+      (await page.request.get(new URL(link, base).href, options)).ok()
     );
   });
   if (!staticOnly)

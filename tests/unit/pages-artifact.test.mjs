@@ -35,9 +35,24 @@ test('allows a minimal public build, aggregate exports and a revision marker', a
   expect(verify().status).toBe(0);
 });
 
+test('accepts only the reviewed 13-column electric metadata layout', async () => {
+  const name = 'electric/counts-with-metadata.csv';
+  const header =
+    '"מחוז","נפה","בעלות","כמות","מקור","מזהה משאב","עדכון מקור","מועד משיכה","אוכלוסייה","היקף הפילוח","סך החשמליים בצילום","ספירה עם פילוח חסר בצילום","מגבלת כיסוי"';
+  await put(name, `\uFEFF${header}\r\n`);
+  expect(verify().status).toBe(0);
+  await put(name, `${header},"VIN"\r\n`);
+  expect(verify().stderr).toMatch(/identifier field/i);
+  await put(name, `${header},"other"\r\n`);
+  expect(verify().stderr).toMatch(
+    /unexpected electric aggregate metadata columns/i,
+  );
+});
+
 test.each([
   ['raw-data/source.html', '<p>synthetic</p>', /restricted artifact path/i],
   ['private.parquet', 'mock', /unexpected artifact path or type/i],
+  ['electric/other.csv', 'total', /unexpected artifact path or type/i],
   [
     'engines/kia.json',
     '{"plate_number":"SYNTHETIC-ONLY"}',

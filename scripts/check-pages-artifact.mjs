@@ -23,7 +23,25 @@ const textExtensions = new Set([
   '.xml',
 ]);
 const aggregatePath =
-  /^(?:(?:compare-models|engine-changes|engines|fleet|models|tires|vehicle-catalogs)\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.json|electric\/counts\.csv|registrations\/20\d\d(?:-trend)?\.csv)$/;
+  /^(?:(?:compare-models|engine-changes|engines|fleet|models|tires|vehicle-catalogs)\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.json|electric\/counts(?:-with-metadata)?\.csv|registrations\/20\d\d(?:-trend)?\.csv)$/;
+const metadataExport = 'electric/counts-with-metadata.csv';
+const metadataHeader = [
+  'מחוז',
+  'נפה',
+  'בעלות',
+  'כמות',
+  'מקור',
+  'מזהה משאב',
+  'עדכון מקור',
+  'מועד משיכה',
+  'אוכלוסייה',
+  'היקף הפילוח',
+  'סך החשמליים בצילום',
+  'ספירה עם פילוח חסר בצילום',
+  'מגבלת כיסוי',
+]
+  .map((name) => `"${name}"`)
+  .join(',');
 const credential =
   /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{15,}|(?:AKIA|ASIA)[A-Z0-9]{16}|sk-(?:proj-)?[A-Za-z0-9_-]{24,})\b|\bhttps?:\/\/[^\s:@/]+:[^\s@/]+@[^\s/]+/;
 const identifier =
@@ -80,17 +98,18 @@ async function walk(path = '') {
     }
     if (credential.test(text))
       throw new Error('Possible credential in artifact: ' + file);
+    const csvHeader =
+      ext === '.csv' ? text.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] : '';
     if (
       (ext === '.json' && containsIdentifiers(JSON.parse(text))) ||
-      (ext === '.csv' &&
-        text
-          .replace(/^\uFEFF/, '')
-          .split(/\r?\n/, 1)[0]
-          .split(/[;,\t]/)
-          .some((field) => identifier.test(field.trim().replace(/^"|"$/g, ''))))
+      csvHeader
+        .split(/[;,\t]/)
+        .some((field) => identifier.test(field.trim().replace(/^"|"$/g, '')))
     ) {
       throw new Error('Vehicle identifier field in published data: ' + file);
     }
+    if (file === metadataExport && csvHeader !== metadataHeader)
+      throw new Error('Unexpected electric aggregate metadata columns.');
   }
 }
 
