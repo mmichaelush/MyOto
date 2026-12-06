@@ -2,6 +2,7 @@ import { resources } from '../data/sources';
 import type { Scalar } from '../data/types';
 import { dateLabel, dateOrder, ownershipDate } from './format';
 import type { Report } from './report';
+import { registryInspectionEvidence } from './inspection-date';
 
 const datedFields = [
   ['rishum_rishon_dt', 'רישום ראשון'],
@@ -22,6 +23,11 @@ export function vehicleTimeline(report: Report) {
     const observation = report.fields[field];
     if (!observation || observation.conflicting) continue;
     const { source, value } = observation.chosen;
+    if (
+      field === 'mivchan_acharon_dt' &&
+      registryInspectionEvidence(value) !== 'occurred'
+    )
+      continue;
     const date = calendarValue(value);
     const order = dateOrder(date);
     if (!order) continue;
