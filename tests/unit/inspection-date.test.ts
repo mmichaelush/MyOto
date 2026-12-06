@@ -21,7 +21,7 @@ test('uses the Israeli calendar and rejects non-day or impossible inspection val
 });
 
 test.each([
-  undefined,
+  null,
   '',
   '2026-11-01T00:00:00+99:99',
   '2026-11-01T00:00:00-2400',
