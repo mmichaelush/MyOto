@@ -1,7 +1,16 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { chmod, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import {
+  chmod,
+  mkdtemp,
+  open,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  unlink,
+} from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { captureEngineObservations } from './capture-engine-observations.mjs';
@@ -10,7 +19,7 @@ import { assertOutsideGit } from './collection-journal.mjs';
 import { promoteCollection, readLatestComplete } from './collection-state.mjs';
 import resources from '../src/data/resources.json' with { type: 'json' };
 
-async function gpg(args, passphrase, home) {
+export async function gpg(args, passphrase, home) {
   return new Promise((resolve, reject) => {
     const child = spawn(
       'gpg',
@@ -46,7 +55,7 @@ async function gpg(args, passphrase, home) {
   });
 }
 
-async function evidence(fleet, output, expected) {
+export async function collectionEvidence(fleet, output, expected) {
   const hash = createHash('sha256');
   let plaintextBytes = 0;
   for await (const value of createReadStream(output)) {
@@ -113,6 +122,7 @@ export async function runDurableCollection({
   capturePrivate = capturePrivateHistory,
   promote = promoteCollection,
   crypt = gpg,
+  getDevice = async (path) => (await stat(path)).dev,
 }) {
   if (
     !isAbsolute(planPath ?? '') ||
@@ -138,18 +148,41 @@ export async function runDurableCollection({
   const backup = await realpath(plan.backup);
   assertOutsideGit(primary);
   assertOutsideGit(backup);
-  const baseline = await readLatestComplete(primary);
-  const expectedKeys = fleet === 'heavy' ? 'heavy' : 'history_1,private_cars_1';
   if (
-    baseline &&
-    baseline.sources
-      .map((entry) => entry.key)
-      .sort()
-      .join(',') !== expectedKeys
+    primary === backup ||
+    (await getDevice(primary)) === (await getDevice(backup))
   )
-    throw new Error('Collection roots must be dedicated to a single fleet.');
-  const temporary = await mkdtemp(join(primary, 'capture-staging-'));
+    throw new Error(
+      'Collection requires distinct approved primary and backup volumes.',
+    );
+  // Use the same fixed lock for both roles and acquire in deterministic order.
+  // This covers metadata checks, capture, verification and promotion together.
+  const locks = [];
+  let temporary;
   try {
+    for (const root of [primary, backup].sort()) {
+      const path = join(root, 'collection-run.lock');
+      const handle = await open(path, 'wx', 0o600).catch((error) => {
+        if (error.code === 'EEXIST')
+          throw new Error(
+            'Another collection run owns this storage volume root.',
+          );
+        throw error;
+      });
+      locks.push({ path, handle });
+    }
+    const baseline = await readLatestComplete(primary);
+    const expectedKeys =
+      fleet === 'heavy' ? 'heavy' : 'history_1,private_cars_1';
+    if (
+      baseline &&
+      baseline.sources
+        .map((entry) => entry.key)
+        .sort()
+        .join(',') !== expectedKeys
+    )
+      throw new Error('Collection roots must be dedicated to a single fleet.');
+    temporary = await mkdtemp(join(primary, 'capture-staging-'));
     await chmod(temporary, 0o700);
     const filename = fleet === 'private' ? 'current.sqlite' : 'current.json';
     const output = join(temporary, filename);
@@ -182,7 +215,7 @@ export async function runDurableCollection({
             passphrase,
             staging,
           );
-          return evidence(fleet, path, manifest);
+          return await collectionEvidence(fleet, path, manifest);
         } finally {
           await rm(staging, { recursive: true, force: true });
         }
@@ -190,7 +223,19 @@ export async function runDurableCollection({
     });
     return { status: 'complete', manifest: latest.id };
   } finally {
-    await rm(temporary, { recursive: true, force: true });
+    try {
+      if (temporary) await rm(temporary, { recursive: true, force: true });
+    } finally {
+      await Promise.all(
+        locks.map(async ({ path, handle }) => {
+          try {
+            await handle.close();
+          } finally {
+            await unlink(path);
+          }
+        }),
+      );
+    }
   }
 }
 

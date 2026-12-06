@@ -4,9 +4,19 @@ import {
   createHash,
   randomBytes,
 } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { writePrivateCaptureReceipt } from '../../scripts/private-capture-session.mjs';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { captureEngineObservations } from '../../scripts/capture-engine-observations.mjs';
 import {
@@ -14,6 +24,8 @@ import {
   readLatestComplete,
 } from '../../scripts/collection-state.mjs';
 import { runDurableCollection } from '../../scripts/run-durable-collection.mjs';
+import { prepareCollectionWarehouse } from '../../scripts/prepare-collection-warehouse.mjs';
+import { ingest, openWarehouse } from '../../scripts/warehouse/warehouse.mjs';
 import resources from '../../src/data/resources.json' with { type: 'json' };
 
 const id = resources.heavy.id;
@@ -58,6 +70,7 @@ function provider({
   changed = false,
   schema = false,
   wrongId = false,
+  replyRows = fixture,
 } = {}) {
   const attempts = [];
   const fetcher = async (url) => {
@@ -71,7 +84,7 @@ function provider({
     } else if (url.searchParams.get('limit') === '0') {
       result = {
         resource_id: id,
-        total: fixture.length,
+        total: replyRows.length,
         total_was_estimated: false,
       };
     } else {
@@ -79,7 +92,7 @@ function provider({
       const limit = Number(url.searchParams.get('limit'));
       attempts.push(offset);
       if (fail && offset >= 2) return new Response(null, { status: 503 });
-      const records = fixture
+      const records = replyRows
         .slice(offset, offset + limit)
         .map((row) => ({ ...row }));
       if (schema) delete records[0].degem_nm;
@@ -197,6 +210,7 @@ const durable = (overrides = {}) => ({
   passphrase: randomBytes(24).toString('hex'),
   captureHeavy: (options) => capture(provider().fetcher, options),
   promote: testPromotion,
+  getDevice: async (path) => path,
   ...overrides,
 });
 
@@ -243,4 +257,197 @@ test.skipIf(process.env.MYOTO_TEST_GPG !== '1')(
     expect(result.status).toBe('complete');
     expect((await readLatestComplete(primary)).id).toBe(result.manifest);
   },
+);
+
+test('same-volume plan is rejected before provider access', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  let entered = false;
+  await expect(
+    runDurableCollection(
+      durable({
+        getDevice: async () => 'same',
+        async captureHeavy() {
+          entered = true;
+        },
+      }),
+    ),
+  ).rejects.toThrow(/distinct approved/);
+  expect(entered).toBe(false);
+});
+
+test('second runner cannot call either collector while a root is leased', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  const held = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const idle = Symbol('idle');
+  let entered = 0;
+  const options = durable({
+    async captureHeavy() {
+      entered++;
+      held.resolve(idle);
+      await release.promise;
+      return { status: 'unchanged' };
+    },
+  });
+  const first = runDurableCollection(options);
+  try {
+    await Promise.race([held.promise, first]);
+    await expect(runDurableCollection(options)).rejects.toThrow(
+      /owns this storage/,
+    );
+    expect(entered).toBe(1);
+  } finally {
+    release.resolve();
+    await first;
+  }
+  await expect(runDurableCollection(options)).resolves.toEqual({
+    status: 'unchanged',
+  });
+  expect(entered).toBe(2);
+});
+
+test('verifies backup and stages a hash-bound handoff accepted by the warehouse', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  const options = durable({ crypt: fixtureCrypt });
+  const promoted = await runDurableCollection(options);
+  const stage = join(root, 'warehouse-staging');
+  const warehouseDir = join(root, 'warehouse');
+  await Promise.all([mkdir(stage), mkdir(warehouseDir)]);
+  const staged = await prepareCollectionWarehouse({
+    fleet: 'heavy',
+    backupRoot: backup,
+    manifestId: promoted.manifest,
+    outputRoot: stage,
+    passphrase: options.passphrase,
+    license: 'Synthetic fixture only',
+    crypt: fixtureCrypt,
+  });
+  const descriptor = JSON.parse(
+    await readFile(staged.sourceDescriptor, 'utf8'),
+  );
+  expect(descriptor.revision).toBe(promoted.manifest);
+  const db = openWarehouse(join(warehouseDir, 'warehouse.sqlite'));
+  try {
+    const first = await ingest(db, warehouseDir, staged.sourcePath, descriptor);
+    const second = await ingest(
+      db,
+      warehouseDir,
+      staged.sourcePath,
+      descriptor,
+    );
+    expect(first).toMatchObject({ status: 'imported', rows: 3 });
+    expect(second).toEqual({ status: 'unchanged' });
+    expect(db.prepare('SELECT count(*) AS rows FROM evidence').get().rows).toBe(
+      3,
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test.skipIf(process.env.MYOTO_TEST_GPG !== '1')(
+  'restores genuine GPG private SQLite with the production tables and source revisions',
+  async () => {
+    await writePlan({ fleet: 'private', checkpointPerGeneration: true });
+    const result = await runDurableCollection(
+      durable({
+        fleet: 'private',
+        async capturePrivate({ path }) {
+          const db = new DatabaseSync(path);
+          try {
+            db.exec(`CREATE TABLE capture (observedAt TEXT, registryRevision TEXT, historyRevision TEXT);
+            CREATE TABLE observations (plate INTEGER, vin TEXT, engine TEXT, odometer INTEGER);
+            INSERT INTO observations VALUES (1201, 'SYNTHETIC', 'SYNTHETIC', 1200);`);
+            db.prepare('INSERT INTO capture VALUES (?, ?, ?)').run(
+              revision,
+              revision,
+              revision,
+            );
+          } finally {
+            db.close();
+          }
+          const sources = ['history_1', 'private_cars_1'].map((key) => ({
+            key,
+            resourceId: resources[key].id,
+            revision,
+            expectedRows: 1,
+          }));
+          await writePrivateCaptureReceipt(path, revision, {
+            complete: true,
+            sources,
+            requests: 2,
+            payloadBytes: 100,
+          });
+          return { status: 'captured' };
+        },
+      }),
+    );
+    expect(result.status).toBe('complete');
+  },
+);
+
+async function fileBytes(directory) {
+  const files = await Promise.all(
+    (await readdir(directory, { withFileTypes: true })).map(async (entry) => {
+      const path = join(directory, entry.name);
+      return entry.isDirectory() ? fileBytes(path) : (await stat(path)).size;
+    }),
+  );
+  return files.reduce((sum, next) => sum + next, 0);
+}
+
+test.skipIf(process.env.MYOTO_SYNTHETIC_STORAGE_BENCH !== '1')(
+  'measures synthetic heavy capture and restore phase size with a 30k-row mock provider',
+  async () => {
+    const replyRows = Array.from({ length: 30000 }, (_, i) => ({
+      ...fixture[i % fixture.length],
+      _id: i + 1,
+      mispar_rechev: 46000000 + i,
+      mispar_shilda: 'ZZZFXTRABCDE' + (10000 + i),
+      mispar_manoa: 'FIXTURE' + (100000 + i),
+    }));
+    await writePlan({
+      checkpointPerGeneration: true,
+      requestLimit: 30,
+      payloadLimit: 30_000_000,
+    });
+    let restoreMilliseconds,
+      primaryDuringRestoreBytes,
+      backupDuringRestoreBytes;
+    const start = performance.now();
+    const result = await runDurableCollection(
+      durable({
+        captureHeavy: (options) =>
+          capture(provider({ replyRows }).fetcher, {
+            ...options,
+            pageSize: 2000,
+          }),
+        async crypt(args, key) {
+          const t = performance.now();
+          await fixtureCrypt(args, key);
+          if (args.includes('--decrypt')) {
+            restoreMilliseconds = Math.round(performance.now() - t);
+            primaryDuringRestoreBytes = await fileBytes(primary);
+            backupDuringRestoreBytes = await fileBytes(backup);
+          }
+        },
+      }),
+    );
+    const manifest = await readLatestComplete(primary);
+    expect(result.status).toBe('complete');
+    expect(manifest.sources[0].expectedRows).toBe(replyRows.length);
+    console.log(
+      JSON.stringify({
+        syntheticRows: replyRows.length,
+        plaintextBytes: manifest.plaintextBytes,
+        encryptedBytes: manifest.encrypted.bytes,
+        primaryDuringRestoreBytes,
+        backupDuringRestoreBytes,
+        restoreMilliseconds,
+        endToEndMilliseconds: Math.round(performance.now() - start),
+        processMaxRssKiB: process.resourceUsage().maxRSS,
+      }),
+    );
+  },
+  30_000,
 );

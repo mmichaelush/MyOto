@@ -60,3 +60,30 @@ Hosted scheduled and dry-run jobs only perform preflight. Durable capture requir
 The workflow does not upload snapshots or automatically propose aggregates. Historical 80-day artifacts are not a durable baseline or an authorization to restore old data. A new independently verified snapshot can establish a baseline; any earlier artifact migration or publication is a separate reviewed operation. The existing offline comparators remain available against approved restored inputs.
 
 Routine CI uses synthetic pages, restart/limit/schema checks and an authenticated encrypted restore fixture. `MYOTO_TEST_GPG=1` additionally runs a real GPG fixture test on a host that permits the GPG agent socket. Production activation still requires an independent physical-storage decision, representative peak measurements (including loaded heavy JSON memory, SQLite compaction, retained generations and restore), and a successful GPG restore of a representative production-format capture on the approved host. No live capture or storage activation is implied by tests.
+
+## Local warehouse handoff
+
+Keep acquisition and warehouse writes independently controlled. The collection runner never opens the warehouse. Once an operator verifies a promoted generation and approves an encrypted staging destination, stage a hash-bound copy from the independent backup:
+
+```powershell
+node scripts/prepare-collection-warehouse.mjs <heavy-or-private> <absolute-backup-root> <manifest-id> <absolute-staging-root> "<reviewed-license-reference>"
+node scripts/warehouse/cli.mjs ingest <private-warehouse> <staged-source> <staged-descriptor>
+```
+
+Supply the recovery passphrase through the local process secret mechanism. The first command re-verifies the ciphertext and uses the same GPG, format, plaintext hash and size checks as promotion. It preserves exact source revisions and the capture instant in its descriptor. The heavy adapter reshapes the verified envelope without inventing an odometer or measurement date. The second command is a separate opt-in warehouse write and must not run in Actions. Retrying the same descriptor preserves idempotence. Never stage on Git, an unencrypted volume or overlapping the backup archive. Do not use the handoff until there is independent space for warehouse staging, the warehouse database, SQLite temporary work and the restore. A manifest ID alone does not grant permission to use the source.
+
+## Capacity decision and measured evidence
+
+The current local volume falls below the required free-space floor before new work, and an approved independent recovery volume has not been verified. The private corpus inventory and any source-specific storage projections stay with the operator. No comparable public measurement supports an observed annual growth rate.
+
+Use two dedicated independent physical volumes, each at least 250 GB usable as a provisional allocation: an encrypted working volume for the warehouse, capture journals and staging, and an encrypted independent recovery volume. Prefer reusing qualifying media if available. Keep another verified encrypted warehouse backup offline separately where the overall approved backup policy requires it; the independent recovery volume is not a substitute for all backups. Do not allocate new space on the currently constrained Windows volume or infer approval from the suggested size. Recompute after the representative tests and require 30% free **after** peak on both volumes. For the working volume include retained files, checkpoint growth, normalized output, ciphertext staging plus promoted copy, SQLite compaction and warehouse staging. For recovery include retained generations, a new ciphertext copy, the plaintext restore and any warehouse rebuild space. Record temporary allocated blocks, not just logical bytes, plus memory high-water and wall time at 1%, 10% and full representative scale. No growth extrapolation is a go-live approval.
+
+Optional reproducible synthetic heavy benchmark:
+
+```sh
+MYOTO_SYNTHETIC_STORAGE_BENCH=1 npx vitest run tests/unit/heavy-capture-resume.test.mjs --disableConsoleIntercept
+```
+
+Observed for 30,000 mock provider rows: 7,440,136 bytes format payload, 7,440,164 bytes synthetic authenticated ciphertext, 28,174,018 primary logical file bytes and 14,880,300 backup logical file bytes simultaneously during restore, 18 ms synthetic decryption, 586 ms end-to-end and 225,288 KiB Vitest worker high-water RSS. These numbers are a measured fixture phase, not an OS allocated-block peak or GPG throughput, and do not validate host capacity. The run exposed and the branch fixes a restore staging cleanup race. The separate optional true-GPG cases cover both heavy JSON and private SQLite; the current test host refused the GPG agent socket, so neither GPG recovery nor production-scale peak is marked complete.
+
+The runner now holds fixed exclusive lease files for both storage roots through preflight, capture, restore and promotion. Root pairs are ordered before acquisition, so a second invocation sharing either root fails before contacting the provider. A crash may leave a lease; only an operator who has verified there is no live process should remove a stale lease. No approval variable, runner, collection, or warehouse import is enabled by these changes.

@@ -41,7 +41,6 @@ jobs:
     env:
       FLEET: ${{ matrix.fleet }}
       PRIVATE_PLAN_ROOT: ${{ vars.ENGINE_PRIVATE_PLAN_ROOT }}
-      SNAPSHOT_PASSPHRASE: ${{ secrets.ENGINE_SNAPSHOT_PASSPHRASE }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,6 +49,8 @@ jobs:
         with:
           node-version-file: .node-version
       - name: Capture, preserve and test an encrypted backup
+        env:
+          SNAPSHOT_PASSPHRASE: ${{ secrets.ENGINE_SNAPSHOT_PASSPHRASE }}
         shell: bash
         run: |
           if [[ "$PRIVATE_PLAN_ROOT" != /* || -z "$SNAPSHOT_PASSPHRASE" ]]; then
