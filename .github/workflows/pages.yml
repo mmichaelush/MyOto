@@ -59,6 +59,7 @@ jobs:
           fi
           MYOTO_SMOKE_BASE=http://127.0.0.1:4321/MyOto/ node scripts/smoke-pages.mjs --static-only
         env:
+          ASTRO_PREVIEW_BACKGROUND: '0'
           MYOTO_EXPECTED_REVISION: ${{ github.sha }}
       - uses: actions/upload-pages-artifact@v3
         with:
