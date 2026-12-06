@@ -727,6 +727,8 @@ form.addEventListener('submit', (event) => {
 });
 input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
 addEventListener('popstate', fromUrl);
+form.hidden = false;
+document.querySelector<HTMLElement>('#lookup-form-fallback')!.hidden = true;
 renderSaved();
 try {
   // Remove samples from versions that attached a separate registry test date.
