@@ -9,6 +9,7 @@ import {
 } from '../data/sources';
 import type { Reply, Row, Scalar } from '../data/types';
 import { dateOrder } from './format';
+import { ownershipHistory } from './ownership-history';
 import type { SearchDomain } from './plate';
 
 export type SourceReplies = Partial<Record<SourceId, Reply>>;
@@ -302,7 +303,9 @@ export function buildReport(
         : partial
           ? 'partial'
           : 'empty',
-    ownership: [...(sources.history_2?.rows ?? [])].sort(newest('baalut_dt')),
+    ownership: ownershipHistory(sources.history_2?.rows ?? []).map(
+      ({ row }) => row,
+    ),
     recalls: uniqueRows(sources.recall?.rows ?? []).sort(
       newest('TAARICH_PTICHA'),
     ),

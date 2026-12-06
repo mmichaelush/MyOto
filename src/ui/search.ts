@@ -1,3 +1,4 @@
+import { exportOwnershipPeriods } from '../domain/ownership-history';
 import { VehicleEngine } from '../data/engine';
 import { normalizeEngineCode } from '../domain/engine-code';
 import { parseTireSize } from '../domain/tires';
@@ -318,6 +319,8 @@ function renderActions(report: Report) {
       for (const table of view.tables) {
         rows.push([], [table.title, ...table.labels]);
         for (const row of table.rows) rows.push(['', ...row]);
+        if (table.id === 'ownership-history' && table.note)
+          rows.push([table.note]);
       }
       download(`car-${report.plate}.csv`, csvBlob(rows));
     }),
@@ -331,6 +334,7 @@ function renderActions(report: Report) {
       );
       exportJson(`car-${report.plate}.json`, {
         ...data,
+        ownershipPeriods: exportOwnershipPeriods(report.ownership),
         sourceStatus,
         schema: 2,
       });
