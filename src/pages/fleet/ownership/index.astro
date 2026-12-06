@@ -1,0 +1,96 @@
+---
+import Site from '../../../layouts/Site.astro';
+import {
+  evOwnershipGroups as groups,
+  evOwnershipSource as source,
+  evOwnershipTypes as types,
+} from '../../../data/cbs-ev-ownership';
+import '../../../styles/catalog.css';
+const integer = new Intl.NumberFormat('he-IL');
+const percent = new Intl.NumberFormat('he-IL', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+---
+
+<Site title="בעלות על כלי רכב פרטיים חדשים ב־2025">
+  <section class="panel catalog-heading">
+    <a href={import.meta.env.BASE_URL + 'fleet/'}>לסטטיסטיקות כלי הרכב</a>
+    <h1>בעלות על כלי רכב פרטיים חדשים ב־2025</h1>
+    <p>
+      ההשוואה כוללת כלי רכב פרטיים שעלו לכביש ב־2025. העמודה החשמלית היא
+      תת־קבוצה של כלל כלי הרכב הפרטיים החדשים, לא קבוצה נפרדת ולא נתון לכלל הצי.
+      לפי סיווג הלמ״ס, העמודה החשמלית אינה כוללת רכב היברידי או היברידי נטען.
+    </p>
+    <p>
+      כל אחוז מציין את חלקו של סוג הבעלות בקבוצה הרשומה בראש העמודה. האחוזים
+      מעוגלים כפי שפורסמו ולכן לא תמיד מסתכמים בדיוק ל־100%. לא חושבו מהם ספירות
+      לפי סוג בעלות: הספירות נלקחו מלוח 20 של הלמ״ס. התפלגות הבעלות אינה ספירה
+      של רכישות או של העברות בעלות.
+    </p>
+    <p>
+      {source.publisher}: <a href={source.url}>{source.reference}</a>. גודל
+      הקבוצות: <a href={source.denominatorUrl}>כלל כלי הרכב, לוח ג׳</a> ו
+      <a href={source.evDenominatorUrl}>חשמליים, לוח ד׳</a>.{' '}
+      <a href={source.countsUrl}>ספירות לפי בעלות, לוח 20</a>.{' '}
+      <a href={source.license}>רישיון השימוש</a>.
+    </p>
+  </section>
+  <section class="panel catalog-data">
+    <h2>התפלגות סוגי הבעלות</h2>
+    <p>בכל תא מוצגים השיעור בקבוצה ואחריו מספר כלי הרכב.</p>
+    <button type="button" class="secondary" id="ev-ownership-download" hidden>
+      הורדת פילוח בעלות כ־CSV
+    </button>
+    <div
+      class="table-scroll"
+      role="region"
+      aria-label="סוגי בעלות בכלי רכב פרטיים חדשים"
+      tabindex="0"
+    >
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">סוג בעלות</th>
+            {groups.map((group) => (
+              <th scope="col">
+                {group.name} (<bdi>{integer.format(group.total)}</bdi>)
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {types.map((type, i) => (
+            <tr>
+              <th scope="row">{type}</th>
+              {groups.map((group) => (
+                <td>
+                  <bdi>{percent.format(group.shares[i]!)}%</bdi> ·{' '}
+                  <bdi>{integer.format(group.counts[i]!)}</bdi>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</Site>
+<script>
+  import { evOwnershipCsvRows } from '../../../data/cbs-ev-ownership';
+  import { csvBlob } from '../../../ui/csv';
+  const button = document.querySelector<HTMLButtonElement>(
+    '#ev-ownership-download',
+  )!;
+  button.hidden = false;
+  button.addEventListener('click', () => {
+    const url = URL.createObjectURL(csvBlob(evOwnershipCsvRows()));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'myoto-cbs-new-private-car-ownership-2025.csv';
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  });
+</script>
