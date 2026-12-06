@@ -125,6 +125,12 @@ const fields = [
   </section>
   <section class="panel catalog-data" id="vehicle-cost-result" hidden>
     <h2>עלויות לפי הנתונים שהוזנו</h2>
+    <p>
+      הייצוא כולל את תוצאת החישוב לפי ההזנה שלכם בלבד, ולא מחירון או נתון רשמי.
+    </p>
+    <button id="vehicle-cost-export" type="button">
+      הורדת השוואת עלויות כ־CSV
+    </button>
     <div
       class="table-scroll"
       role="region"
@@ -149,6 +155,7 @@ const fields = [
 <script>
   import { ownershipCost, vehicleCost } from '../domain/vehicle-cost';
   import { element } from '../ui/dom';
+  import { csvBlob } from '../ui/csv';
   const form = document.querySelector<HTMLFormElement>('#vehicle-cost-form')!;
   const results = document.querySelector<HTMLElement>('#vehicle-cost-result')!;
   const rows =
@@ -189,12 +196,28 @@ const fields = [
   if (firstFee && licensing && /^\d{1,5}$/.test(licensing))
     firstFee.value = licensing;
   form.hidden = false;
+  let exportRows: (string | number)[][] | undefined;
+  document
+    .querySelector('#vehicle-cost-export')!
+    .addEventListener('click', () => {
+      if (!exportRows || results.hidden) return;
+      const url = URL.createObjectURL(csvBlob(exportRows));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'myoto-vehicle-cost.csv';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    });
   form.addEventListener('input', () => {
+    exportRows = undefined;
     results.hidden = true;
     status.textContent = '';
   });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
+    exportRows = undefined;
     const fields = new FormData(form);
     const distance = Number(fields.get('distance'));
     const calculate = (side: string) =>
@@ -262,6 +285,19 @@ const fields = [
         row.insertCell().textContent =
           value === undefined ? '—' : money.format(value);
     }
+    const exportedValue = (value: number | undefined) =>
+      value === undefined ? '' : Number(value.toFixed(2));
+    exportRows = [
+      ['מדד', 'יחידה', 'רכב א׳', 'רכב ב׳', 'מקור'],
+      ['נסועה שנתית לחישוב', 'ק״מ לשנה', distance, distance, 'לפי ההזנה'],
+      ...lines.map(([label, first, second]) => [
+        label,
+        label === 'עלות לק״מ' ? 'ש״ח לק״מ' : 'ש״ח',
+        exportedValue(first),
+        exportedValue(second),
+        'חישוב לפי ההזנה, לא נתון רשמי',
+      ]),
+    ];
     results.hidden = false;
     const difference = Math.abs(a.yearly - b.yearly);
     status.textContent =
