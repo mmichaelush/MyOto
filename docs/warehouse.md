@@ -60,6 +60,24 @@ Raw variants and source lineage remain available even when the comparison treats
 
 Coverage and delta reports are local aggregates. They do not by themselves satisfy publication thresholds, authorization or validated nationwide coverage. Out-of-order observations retain their observed dates. The first migration and adapters require qualified-data profiling before selecting checkpoint granularity, evaluating source drift, or making collection changes.
 
+### History denominators
+
+```text
+node scripts/warehouse/cli.mjs history-coverage <private-directory> <earlier-snapshot-id> <later-snapshot-id> [reviewed-replacements.json]
+```
+
+This local report compares sealed, ordered snapshots of one source. The window shows capture times and their original precision. Capture times describe when a change was observed. They cannot establish when a repair or ownership transfer occurred. The population consists of qualified matched identities, excluding conflicting observations. Each metric then counts its own pairs with usable values on both sides.
+
+- Engine serial records a registry change after canonical formatting is removed. It does not classify a repair.
+- Registration plate excludes multiple identities claiming the same canonical plate at either endpoint. A changed plate is reported as an observed registry transition only.
+- Ownership compares source ownership categories, never distinct owners or number of transfers.
+
+The rate denominator is the metric's comparable pairs. The local report withholds numeric transition counts and rates for denominators below 20 or interior cells smaller than five. Coverage diagnostics and marginal totals remain private and must be independently reviewed before any public release. The source snapshot revision and linked/ambiguous population sizes make the limited cohort explicit.
+
+A positive replacement finding additionally requires a separately reviewed repair document. Omit the optional file when documentation was not assessed. Keep any supplied file and documentation in approved local storage. The optional JSON array uses objects with `kind: "documented-replacement"`, `review: "verified"`, `documentRef`, `eventDate`, `partKey` and `sourceRow`. The last two locate the linked row in the later snapshot. The operator must corroborate the document against that identity and store its reference locally before recording the review. The command neither reads the referenced document nor substitutes serial differences as proof.
+
+A date is counted only when its evidenced precision places it wholly inside the comparison window. The report counts distinct linked vehicles, so multiple documents for one vehicle do not multiply the result. It supplies no replacement rate because the reviewed documents have no verified coverage denominator. Unlinked, ambiguous and out-of-window records are excluded. Document references, row locators and vehicle identifiers are omitted from the output.
+
 ## Backup and restore
 
 Provide a strong independent passphrase through the local process environment as `MYOTO_WAREHOUSE_PASSPHRASE`. Do not place it in Git, a descriptor, an issue, or command arguments. Backup uses SQLite's consistent copy API, gzip, and AES-256-GCM with a per-backup salt and nonce. Clear temp copies stay on the protected local volume during backup or restore. Rotate the key through a new backup and keep the recovery secret separately. Copy the encrypted file to approved independent local destinations.
