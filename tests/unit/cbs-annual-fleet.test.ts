@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  annualFleetAgeAndTransferViews,
   annualFleetFlowViews,
   annualStockViews,
   annualTrendViews,
@@ -112,5 +113,37 @@ describe('CBS active national fleet movements', () => {
         { ...row, opening: 100, added: 9, removed: 10, net: -1, closing: 99 },
       ])[0].growth,
     ).toBe(-0.01);
+  });
+});
+
+describe('CBS stock age and vehicles changing ownership', () => {
+  test('retains published age and matching year-end populations', () => {
+    const [all, ...types] = annualFleetAgeAndTransferViews();
+    expect(all).toMatchObject({
+      age2024: 7.7,
+      age2025: 7.8,
+      stock2024: 4220410,
+      stock2025: 4348275,
+    });
+    for (const key of ['stock2024', 'stock2025'] as const) {
+      expect(types.reduce((sum, row) => sum + row[key], 0)).toBe(all[key]);
+    }
+    expect(types.find(({ id }) => id === 'light-truck')).toMatchObject({
+      age2024: 11.6,
+      age2025: 11.6,
+    });
+  });
+
+  test('uses distinct vehicles and each matching 2025 stock denominator', () => {
+    const [all, ...types] = annualFleetAgeAndTransferViews();
+    expect(all.transferred).toBe(702156);
+    expect(all.transferShare * 100).toBeCloseTo(16.147920727184918, 10);
+    expect(types.reduce((sum, { transferred }) => sum + transferred, 0)).toBe(
+      all.transferred,
+    );
+    expect(types.find(({ id }) => id === 'private')).toMatchObject({
+      transferred: 604033,
+      stock2025: 3789429,
+    });
   });
 });

@@ -48,6 +48,15 @@ test('opens static year-end figures from fleet, with usable 320-pixel RTL disclo
     await expect(
       page.getByRole('button', { name: 'הורדת תוספות וגריעות כ־CSV' }),
     ).toHaveCount(0);
+    await expect(
+      page.getByRole('region', { name: 'גיל ממוצע לפי סוג רכב' }),
+    ).toContainText('11.6');
+    await expect(
+      page.getByRole('region', { name: 'כלי רכב ששינו בעלות לפי סוג' }),
+    ).toContainText('702,156');
+    await expect(
+      page.getByRole('button', { name: 'הורדת גיל ממוצע כ־CSV' }),
+    ).toHaveCount(0);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(320);
@@ -134,6 +143,32 @@ test('national annual movements export matches table and cites each distinct ann
       'https://www.cbs.gov.il/en/Pages/Enduser-license.aspx',
     );
   }
+});
+
+test('average age and distinct ownership changes render and export separately', async ({
+  page,
+}) => {
+  await page.goto(route);
+  const age = page.getByRole('region', { name: 'גיל ממוצע לפי סוג רכב' });
+  const ownership = page.getByRole('region', {
+    name: 'כלי רכב ששינו בעלות לפי סוג',
+  });
+  await expect(age.getByRole('row', { name: /כל סוגי הרכב/ })).toHaveText(
+    /7\.7.*7\.8/s,
+  );
+  await expect(ownership.getByRole('row', { name: /כל סוגי הרכב/ })).toHaveText(
+    /702,156.*4,348,275.*16\.1%/s,
+  );
+  const ages = await download(page, 'הורדת גיל ממוצע כ־CSV');
+  expect(ages.split(/\r?\n/)).toHaveLength(19);
+  expect(ages).toContain('2024,"כל סוגי הרכב",4220410,"7.7",');
+  expect(ages).toContain('2025,"כל סוגי הרכב",4348275,"7.8",');
+  expect(ages).toContain('/1998/t03.xlsx');
+  const transfers = await download(page, 'הורדת כלי רכב ששינו בעלות כ־CSV');
+  expect(transfers.split(/\r?\n/)).toHaveLength(10);
+  expect(transfers).toContain('2025,"כל סוגי הרכב",4348275,702156,"16.1",');
+  expect(transfers).toContain('/1998/t14.xlsx');
+  expect(transfers).toContain('pdf#page=16');
 });
 
 async function download(page: Page, name: string) {

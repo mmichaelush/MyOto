@@ -1,3 +1,4 @@
+import { annualFleetAgeAndTransferSource as detailSource } from '../data/cbs-annual-fleet';
 import { csvBlob } from './csv';
 
 const source = document.querySelector<HTMLElement>('#annual-fleet')!.dataset;
@@ -148,3 +149,89 @@ flowButton.addEventListener('click', () => {
     ]),
   ]);
 });
+
+function connectDetailExport(
+  sectionId: string,
+  filename: string,
+  header: string[],
+  mapRow: (row: DOMStringMap, name: string) => (string | number)[][],
+  table: string,
+  sourceUrl: string,
+  supportingUrl: string,
+) {
+  const button = document.querySelector<HTMLButtonElement>(
+    `#${sectionId}-export`,
+  )!;
+  button.hidden = false;
+  button.addEventListener('click', () => {
+    const provenance = [
+      source.publisher ?? '',
+      detailSource.reference,
+      table,
+      source.accessed ?? '',
+      sourceUrl,
+      supportingUrl,
+      source.license ?? '',
+    ];
+    const rows = [
+      ...document.querySelectorAll<HTMLElement>(
+        `#${sectionId} [data-detail-type]`,
+      ),
+    ].flatMap((row) =>
+      mapRow(
+        row.dataset,
+        row.querySelector('th')?.textContent?.trim() ?? '',
+      ).map((cells) => [...cells, ...provenance]),
+    );
+    downloadCsv(filename, [
+      [
+        ...header,
+        'publisher',
+        'publication',
+        'source_table',
+        'accessed_on',
+        'source_url',
+        'supporting_url',
+        'license_url',
+      ],
+      ...rows,
+    ]);
+  });
+}
+
+connectDetailExport(
+  'annual-age',
+  'myoto-cbs-average-age-2024-2025.csv',
+  ['reference_year', 'vehicle_type', 'year_end_stock', 'average_age_years'],
+  (row, name) => [
+    [2024, name, Number(row.stock2024), Number(row.age2024).toFixed(1)],
+    [2025, name, Number(row.stock2025), Number(row.age2025).toFixed(1)],
+  ],
+  '3',
+  detailSource.ageUrl,
+  flow.dataset.stockTableUrl ?? '',
+);
+
+connectDetailExport(
+  'annual-transfers',
+  'myoto-cbs-vehicles-changing-ownership-2025.csv',
+  [
+    'reference_year',
+    'vehicle_type',
+    'year_end_stock',
+    'vehicles_with_at_least_one_ownership_change',
+    'percent_of_year_end_stock',
+  ],
+  (row, name) => [
+    [
+      2025,
+      name,
+      Number(row.stock2025),
+      Number(row.transferred),
+      row.share ?? '',
+    ],
+  ],
+  '14',
+  detailSource.transferUrl,
+  detailSource.transferConfirmationUrl,
+);

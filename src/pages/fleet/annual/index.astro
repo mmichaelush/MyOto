@@ -1,16 +1,23 @@
 ---
 import Site from '../../../layouts/Site.astro';
 import {
+  annualFleetAgeAndTransferSource as detailSource,
   annualFleetFlowSource as flowSource,
   annualFleetSource as source,
 } from '../../../data/cbs-annual-fleet';
 import {
+  annualFleetAgeAndTransferViews,
   annualFleetFlowViews,
   annualStockViews,
   annualTrendViews,
 } from '../../../domain/cbs-annual-fleet';
 import '../../../styles/catalog.css';
 
+const detail = annualFleetAgeAndTransferViews();
+const decimal = new Intl.NumberFormat('he-IL', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
 const stock = annualStockViews();
 const trend = annualTrendViews();
 const flow = annualFleetFlowViews();
@@ -70,6 +77,10 @@ const percent = new Intl.NumberFormat('he-IL', {
     </p>
     <p>
       <a href="#annual-flow">לתוספות וגריעות מהמצבה, 2023–2025</a>
+    </p>
+    <p>
+      <a href="#annual-age">לגיל המצבה לפי סוג רכב</a> ·{' '}
+      <a href="#annual-transfers">לכלי רכב ששינו בעלות</a>
     </p>
   </section>
 
@@ -334,6 +345,114 @@ const percent = new Intl.NumberFormat('he-IL', {
               </tr>
             ),
           )}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section class="panel catalog-data" id="annual-age">
+    <h2>גיל ממוצע של כלי רכב לפי סוג</h2>
+    <p>
+      גיל בשנים במצבת סוף השנה. הממוצע הכולל הוא ממוצע לכלי רכב, לא ממוצע של
+      ממוצעי הסוגים.
+    </p>
+    <p>
+      הלמ״ס, {detailSource.reference}:{' '}
+      <a href={detailSource.ageUrl}>לוח 3: גיל ממוצע</a>,{' '}
+      <a href={flowSource.stockTableUrl}>לוח 1: גודל המצבה</a>.
+    </p>
+    <button type="button" class="secondary" id="annual-age-export" hidden>
+      הורדת גיל ממוצע כ־CSV
+    </button>
+    <div
+      class="table-scroll"
+      role="region"
+      aria-label="גיל ממוצע לפי סוג רכב"
+      tabindex="0"
+    >
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">סוג רכב</th>
+            <th scope="col">גיל ממוצע, 2024</th>
+            <th scope="col">גיל ממוצע, 2025</th>
+          </tr>
+        </thead>
+        <tbody>
+          {detail.map(
+            ({ id, name, stock2024, stock2025, age2024, age2025 }) => (
+              <tr
+                data-detail-type={id}
+                data-stock2024={stock2024}
+                data-stock2025={stock2025}
+                data-age2024={age2024}
+                data-age2025={age2025}
+              >
+                <th scope="row">{name}</th>
+                <td>
+                  <bdi>{decimal.format(age2024)}</bdi>
+                </td>
+                <td>
+                  <bdi>{decimal.format(age2025)}</bdi>
+                </td>
+              </tr>
+            ),
+          )}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel catalog-data" id="annual-transfers">
+    <h2>כלי רכב ששינו בעלות ב־2025</h2>
+    <p>
+      כלי רכב במצבת סוף 2025 ששינו בעלות לפחות פעם אחת באותה שנה; רכב נספר פעם
+      אחת, גם אם שינה בעלות יותר מפעם אחת. זה אינו מספר העסקאות. השיעור מתוך
+      מצבת סוף 2025 של אותו סוג רכב.
+    </p>
+    <p>
+      הלמ״ס, {detailSource.reference}:{' '}
+      <a href={detailSource.transferUrl}>לוח 14: כלי רכב ששינו בעלות</a>,{' '}
+      <a href={detailSource.transferConfirmationUrl}>הודעת הלמ״ס על 2025</a>.
+      כותרת קובץ הלוח מציינת 2024 בטעות; שורות הנתונים וההודעה מתייחסות ל־2025.
+    </p>
+    <button type="button" class="secondary" id="annual-transfers-export" hidden>
+      הורדת כלי רכב ששינו בעלות כ־CSV
+    </button>
+    <div
+      class="table-scroll"
+      role="region"
+      aria-label="כלי רכב ששינו בעלות לפי סוג"
+      tabindex="0"
+    >
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">סוג רכב</th>
+            <th scope="col">כלי רכב ששינו בעלות</th>
+            <th scope="col">מצבת סוף 2025</th>
+            <th scope="col">שיעור מהמצבה</th>
+          </tr>
+        </thead>
+        <tbody>
+          {detail.map(({ id, name, stock2025, transferred, transferShare }) => (
+            <tr
+              data-detail-type={id}
+              data-transferred={transferred}
+              data-stock2025={stock2025}
+              data-share={(100 * transferShare).toFixed(1)}
+            >
+              <th scope="row">{name}</th>
+              <td>
+                <bdi>{integer.format(transferred)}</bdi>
+              </td>
+              <td>
+                <bdi>{integer.format(stock2025)}</bdi>
+              </td>
+              <td>
+                <bdi>{decimal.format(100 * transferShare)}%</bdi>
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>

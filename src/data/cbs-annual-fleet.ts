@@ -79,3 +79,29 @@ export const annualFleetFlows = [
     url: 'https://www.cbs.gov.il/he/mediarelease/DocLib/2026/126/27_26_126b.pdf#page=4',
   },
 ] as const;
+
+// CBS 2025 detailed publication 1998, Tables 1/3/14. Table 14's headline
+// says 2024, but bilingual result rows, stock, and release 126/2026 match 2025.
+// Use the 2024/25 age rows only: earlier subtype means were not reconciled.
+export const annualFleetAgeAndTransferSource = {
+  reference: 'כלי רכב מנועיים 2025, פרסום 1998',
+  ageUrl: 'https://www.cbs.gov.il/he/publications/DocLib/2026/1998/t03.xlsx',
+  transferUrl:
+    'https://www.cbs.gov.il/he/publications/DocLib/2026/1998/t14.xlsx',
+  transferConfirmationUrl:
+    'https://www.cbs.gov.il/he/mediarelease/DocLib/2026/126/27_26_126b.pdf#page=16',
+} as const;
+
+// Type, 2024 population, 2024 mean, 2025 mean, 2025 distinct vehicles
+// with at least one ownership change. Means shown to source display precision.
+export const annualFleetAgeAndTransfer = [
+  ['all', 4220410, 7.7, 7.8, 702156],
+  ['private', 3671022, 7.6, 7.8, 604033],
+  ['light-truck', 177107, 11.6, 11.6, 28013],
+  ['heavy-truck', 127973, 6.8, 6.9, 17891],
+  ['minibus', 15241, 6.8, 6.7, 2010],
+  ['bus', 25781, 5.0, 5.2, 1422],
+  ['taxi', 22453, 2.8, 2.9, 5590],
+  ['special', 7618, 8.5, 8.3, 603],
+  ['motorcycle', 173215, 5.9, 5.9, 42594],
+] as const;

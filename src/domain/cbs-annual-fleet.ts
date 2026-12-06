@@ -1,6 +1,7 @@
 import {
   annualElectricHybridTrend,
   annualFleetFlows,
+  annualFleetAgeAndTransfer,
   annualStockByType,
 } from '../data/cbs-annual-fleet';
 
@@ -125,4 +126,24 @@ export function annualFleetFlowViews(
       throw new Error('Annual CBS fleet movements do not reconcile.');
     return { ...row, growth: net / opening };
   });
+}
+
+export function annualFleetAgeAndTransferViews() {
+  return annualFleetAgeAndTransfer.map(
+    ([id, stock2024, age2024, age2025, transferred]) => {
+      const [, name, stock2025] = annualStockByType.find(
+        ([type]) => type === id,
+      )!;
+      return {
+        id,
+        name,
+        stock2024,
+        stock2025,
+        age2024,
+        age2025,
+        transferred,
+        transferShare: transferred / stock2025,
+      };
+    },
+  );
 }
