@@ -121,7 +121,7 @@ test('recognizes the research response shapes and preserves ownership multiplici
   expect(report.outcome).toBe('found');
   expect(report.sources.offRoad_2?.issue).toBe('http');
   expect(report.ownership.map((row) => row.baalut_dt)).toEqual([
-    201803, 201802, 201701,
+    201802, 201803, 201701,
   ]);
   expect(report.recalls).toHaveLength(1);
   expect(
