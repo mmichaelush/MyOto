@@ -3,10 +3,9 @@ import Site from '../../layouts/Site.astro';
 import { count } from '../../data/catalog';
 import {
   electricDistricts,
-  electricFleet,
+  electricFleetProvenance,
   electricFleetTotal,
 } from '../../data/electric-fleet';
-import { resources } from '../../data/sources';
 import '../../styles/catalog.css';
 
 const percent = new Intl.NumberFormat('he-IL', {
@@ -22,16 +21,55 @@ const percent = new Intl.NumberFormat('he-IL', {
   <section class="panel catalog-heading">
     <h1>כלי רכב חשמליים פעילים</h1>
     <p>
-      <bdi>{count.format(electricFleetTotal)}</bdi> כלי רכב בספירות המקור.
-      הפירוט כולל מחוז, נפה וסוג בעלות.
+      <bdi id="electric-fleet-total">{count.format(electricFleetTotal)}</bdi>{' '}
+      כלי רכב בספירות המקור. הפירוט כולל מחוז, נפה וסוג בעלות.
     </p>
-    <p class="muted">
-      המקור עודכן ב־<bdi>{electricFleet.updatedAt.slice(0, 10)}</bdi>.{' '}
-      <a href={resources.electric.url}>מאגר משרד התחבורה</a>
+    <h2>מקור, תקופה וכיסוי</h2>
+    <dl>
+      <dt>מקור</dt>
+      <dd>
+        <a href={electricFleetProvenance.url}>מאגר משרד התחבורה</a>
+      </dd>
+      <dt>מועד עדכון המקור</dt>
+      <dd>
+        <time
+          id="electric-source-revision"
+          datetime={electricFleetProvenance.sourceRevision}
+        >
+          <bdi>{electricFleetProvenance.sourceRevision.slice(0, 10)}</bdi>
+        </time>
+      </dd>
+      <dt>מועד משיכת צילום הנתונים</dt>
+      <dd>
+        <time
+          id="electric-capture-date"
+          datetime={electricFleetProvenance.capturedAt}
+        >
+          <bdi>{electricFleetProvenance.capturedAt.slice(0, 10)}</bdi>
+        </time>
+      </dd>
+      <dt>אוכלוסייה וכיסוי</dt>
+      <dd>
+        {electricFleetProvenance.population}. {electricFleetProvenance.scope}.
+        <bdi id="electric-incomplete-breakdown">
+          {count.format(electricFleetProvenance.unknownBreakdown)}
+        </bdi>
+        כלי רכב נספרו בשורות שבהן לפחות שדה פילוח אחד חסר.
+      </dd>
+    </dl>
+    <p>{electricFleetProvenance.penetrationCoverage}</p>
+    <p>
+      <a
+        href={import.meta.env.BASE_URL + 'electric/counts-with-metadata.csv'}
+        download
+      >
+        הורדת CSV עם מקור וכיסוי
+      </a>{' '}
+      ·
+      <a href={import.meta.env.BASE_URL + 'electric/counts.csv'} download>
+        הורדת הנתונים כ־CSV
+      </a>
     </p>
-    <a href={import.meta.env.BASE_URL + 'electric/counts.csv'} download>
-      הורדת הנתונים כ־CSV
-    </a>
     <p>
       <a
         href={
@@ -66,13 +104,18 @@ const percent = new Intl.NumberFormat('he-IL', {
   </section>
   <section class="panel catalog-data">
     <h2>חלוקה לפי מחוז</h2>
-    <p>פתחו מחוז כדי לראות את ספירת הנפות וסוגי הבעלות שנכללו בו.</p>
+    <p>
+      האחוז בכל מחוז הוא חלקו מכלל כלי הרכב החשמליים שנספרו במאגר, ולא חלקם של
+      כלי הרכב החשמליים מכלל הרכבים במחוז. פתחו מחוז לפירוט לפי נפה ובעלות.
+    </p>
     {electricDistricts.map(({ district, rows, total }) => (
       <details>
         <summary>
           <strong>{district || 'מחוז לא זמין'}</strong>
           <bdi>
-            {count.format(total)} · {percent.format(total / electricFleetTotal)}
+            {count.format(total)}
+            {electricFleetTotal > 0 &&
+              ` · ${percent.format(total / electricFleetTotal)}`}
           </bdi>
         </summary>
         <div
