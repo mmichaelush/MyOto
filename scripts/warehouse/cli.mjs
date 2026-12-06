@@ -2,8 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 import { backupWarehouse, restoreWarehouse } from './backup.mjs';
 import { historyCoverage } from './history.mjs';
+import { chronologyQuality } from './quality.mjs';
+import { warehouseId, warehouseVersion } from './schema.mjs';
 import {
   coverage,
   delta,
@@ -52,6 +55,7 @@ try {
       'ingest',
       'ingest-parts',
       'coverage',
+      'quality',
       'delta',
       'history-coverage',
       'backup',
@@ -59,7 +63,7 @@ try {
     ].includes(command)
   )
     throw new Error(
-      'Usage: node scripts/warehouse/cli.mjs <init|ingest|ingest-parts|coverage|delta|history-coverage|backup|restore> <private-directory> [arguments]',
+      'Usage: node scripts/warehouse/cli.mjs <init|ingest|ingest-parts|coverage|quality|delta|history-coverage|backup|restore> <private-directory> [arguments]',
     );
   const directory = await privateDirectory(directoryName);
   const path = join(directory, 'warehouse.sqlite');
@@ -93,6 +97,17 @@ try {
         status: command === 'backup' ? 'backed up' : 'restored',
       }),
     );
+  } else if (command === 'quality') {
+    if (first || second) throw new Error('Unexpected quality report argument');
+    await stat(path);
+    db = new DatabaseSync(path, { readOnly: true });
+    if (
+      db.prepare('PRAGMA application_id').get().application_id !==
+        warehouseId ||
+      db.prepare('PRAGMA user_version').get().user_version !== warehouseVersion
+    )
+      throw new Error('Unsupported warehouse schema version');
+    console.log(JSON.stringify(chronologyQuality(db)));
   } else {
     if (command !== 'init') await stat(path);
     db = openWarehouse(path);

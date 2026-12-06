@@ -1,3 +1,4 @@
+import { chronologyQuality } from '../../scripts/warehouse/quality.mjs';
 import { standardVin } from '../../scripts/vehicle-identity.mjs';
 import { verifiedEngineRows } from '../../scripts/diff-vehicle-observations.mjs';
 import { execFileSync } from 'node:child_process';
@@ -608,6 +609,70 @@ describe('local warehouse', () => {
     ).rejects.toThrow(/Invalid calendar date/);
     expect(coverage(db)).toHaveLength(1);
   });
+  it('flags suspicious date order without repairing, discarding or promoting the source evidence', async () => {
+    const uncertain = {
+      ...row,
+      registrationDate: '2017-08',
+      roadStartDate: '2016-12',
+      testDate: '2017',
+      measurementDate: '2017-08',
+    };
+    const contradictory = {
+      ...row,
+      registrationDate: '2017-08',
+      roadStartDate: '2016-12',
+      testDate: '2016-11',
+      measurementDate: '2016-11-15',
+    };
+    const future = {
+      ...row,
+      vin: null,
+      testDate: '2026-10-01T03+02:00',
+    };
+    const quiet = {
+      ...row,
+      vin: null,
+      testDate: '2026-10-01T02:30+02:00',
+    };
+    const input = await fixture(
+      'chronology.json',
+      JSON.stringify([uncertain, contradictory, future, quiet]),
+    );
+    await ingest(db, dir, input, {
+      ...descriptor,
+      observedAt: '2026-10-01T00Z',
+    });
+    const [result] = chronologyQuality(db);
+    expect(result).toMatchObject({
+      evaluatedRows: 4,
+      datedRows: 4,
+      suspiciousRows: 2,
+      counts: {
+        futureProviderTestDate: 1,
+        futureMeasurementDate: 0,
+        providerTestBeforeRegistration: 1,
+        providerTestBeforeRoadStart: 1,
+        measurementBeforeRegistration: 1,
+        measurementBeforeRoadStart: 1,
+      },
+    });
+    expect(coverage(db)[0].conflictingVehicles).toBe(1);
+    expect(
+      db.prepare('SELECT test_date FROM vehicle_state ORDER BY id').all(),
+    ).toEqual([{ test_date: '2017' }, { test_date: '2016-11' }]);
+    const cli = JSON.parse(
+      execFileSync(
+        process.execPath,
+        ['scripts/warehouse/cli.mjs', 'quality', dir],
+        {
+          encoding: 'utf8',
+        },
+      ),
+    );
+    expect(cli).toEqual([result]);
+    expect(JSON.stringify(cli)).not.toMatch(/SYNTHETIC|ZZZAB|2016-11/);
+  });
+
   it('checks future measurements against the complete evidenced observation hour', async () => {
     const input = await fixture(
       'within-hour.json',
