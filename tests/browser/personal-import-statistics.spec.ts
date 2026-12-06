@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const location = '/MyOto/vehicle-catalogs/personalImport/';
 
@@ -60,6 +60,8 @@ test('exports only rendered aggregate rows with the matching source denominator 
           row.querySelector('th')?.textContent?.trim(),
           data.count,
           data.share,
+          data.known,
+          data.unknown,
         ];
       }),
     );
@@ -67,13 +69,54 @@ test('exports only rendered aggregate rows with the matching source denominator 
   const source = await section.getAttribute('data-source-url');
   const revision = await section.getAttribute('data-source-revision');
   expect(expected.length).toBeGreaterThan(0);
-  expect(
-    expected
-      .filter(([, kind]) => kind === 'named')
-      .every((row) => Number(row[3]) >= 10),
-  ).toBe(true);
+  expect(expected.every((row) => Number(row[3]) >= 10)).toBe(true);
+  const dimensions = [...new Set(expected.map(([dimension]) => dimension))];
+  for (const dimension of dimensions) {
+    const inDimension = expected.filter(([id]) => id === dimension);
+    expect(inDimension.reduce((sum, row) => sum + Number(row[3]), 0)).toBe(
+      Number(total),
+    );
+    expect(inDimension.map((row) => row[5] === undefined)).toEqual(
+      inDimension.map((row) => row[6] === undefined),
+    );
+    expect(
+      inDimension.every(
+        (row) =>
+          row[6] === undefined || Number(row[6]) === 0 || Number(row[6]) >= 10,
+      ),
+    ).toBe(true);
+  }
+  const csv = await downloadStatistics(page);
+  await page
+    .locator('#specialty-filter [name=year]')
+    .selectOption({ index: 1 });
+  await expect(page.locator('#specialty-heading')).toHaveText('תוצאות הסינון');
+  expect(await downloadStatistics(page)).toBe(csv);
+  const [header, ...exported] = csv.replace(/^\ufeff/, '').split(/\r?\n/);
+  expect(header).not.toMatch(/license|plate|vin|engine.serial/i);
+  expect(header).toContain(
+    '"source_record_total","known_records_in_dimension","unknown_records_in_dimension","source_url","source_revision","population"',
+  );
+  expect(exported).toHaveLength(expected.length);
+  for (const [
+    index,
+    [dimension, kind, label, count, share, known, unknown],
+  ] of expected.entries()) {
+    expect(exported[index]).toContain(
+      `"${dimension}","${kind}","${label?.replaceAll('"', '""')}",${count},${share},${total},`,
+    );
+    expect(exported[index]).toContain(
+      known === undefined
+        ? `,"","","${source}","${revision}",`
+        : `,${known},${unknown},"${source}","${revision}",`,
+    );
+  }
+});
+
+async function downloadStatistics(page: Page) {
   const downloadEvent = page.waitForEvent('download');
-  await section
+  await page
+    .locator('#personal-import-statistics')
     .getByRole('button', { name: 'הורדת פילוח יבוא אישי כ־CSV' })
     .click();
   const download = await downloadEvent;
@@ -85,20 +128,5 @@ test('exports only rendered aggregate rows with the matching source denominator 
   let csv = '';
   for await (const chunk of stream)
     csv += decoder.decode(chunk, { stream: true });
-  csv += decoder.decode();
-  const [header, ...exported] = csv.replace(/^\ufeff/, '').split(/\r?\n/);
-  expect(header).not.toMatch(/license|plate|vin|engine.serial/i);
-  expect(header).toContain(
-    '"source_record_total","known_records_in_dimension","unknown_records_in_dimension","source_url","source_revision","population"',
-  );
-  expect(exported).toHaveLength(expected.length);
-  for (const [
-    index,
-    [dimension, kind, label, count, share],
-  ] of expected.entries()) {
-    expect(exported[index]).toContain(
-      `"${dimension}","${kind}","${label?.replaceAll('"', '""')}",${count},${share},${total},`,
-    );
-    expect(exported[index]).toContain(`,"${source}","${revision}",`);
-  }
-});
+  return csv + decoder.decode();
+}

@@ -106,17 +106,21 @@ const percent = new Intl.NumberFormat('he-IL', {
     <section
       class="panel catalog-data"
       id="personal-import-statistics"
-      data-source-total={snapshot.total}
+      data-source-total={importStats?.observed ?? undefined}
       data-source-url={resources.personalImport.url}
       data-source-revision={snapshot.updatedAt}
       data-population={personalImportPopulation}
     >
       <h2>פילוח כלי רכב ביבוא אישי</h2>
-      {importStats ? (
+      {importStats?.observed === null ? (
+        <p>
+          הפילוח אינו מוצג כי בצילום יש פחות מ־{personalImportMinimum} רשומות.
+        </p>
+      ) : importStats ? (
         <>
           <p>
             {personalImportPopulation}:{' '}
-            <bdi>{count.format(snapshot.total)}</bdi>. גרסת מקור:{' '}
+            <bdi>{count.format(importStats.observed)}</bdi>. גרסת מקור:{' '}
             <time datetime={snapshot.updatedAt}>
               <bdi>{snapshot.updatedAt.slice(0, 10)}</bdi>
             </time>
@@ -128,19 +132,31 @@ const percent = new Intl.NumberFormat('he-IL', {
             מקור ותאריך צילום אינם זהים; מועד המשיכה לא נשמר בצילום זה.
           </p>
           <p>
-            קבוצות שבהן פחות מ־{personalImportMinimum} רשומות אינן מזוהות בשמן
-            בפילוח הזה.
+            בפילוח ובייצוא הזה קבוצות קטנות מקובצות עם קבוצות נוספות כדי שלא
+            יופיעו בנפרד. לעיתים גם הכיסוי המדויק לא יוצג. הפילוח קבוע ואינו
+            משתנה לפי המסננים של קטלוג הדגמים למטה. קטלוג הדגמים והמקור הציבורי
+            מציגים נתונים בנפרד; הקיבוץ אינו מבטיח הסתרה בהם.
           </p>
-          <button type="button" class="secondary" data-import-export hidden>
-            הורדת פילוח יבוא אישי כ־CSV
-          </button>
-          {importStats.map((dimension) => (
+          {importStats.dimensions.some(({ rows }) => rows.length > 0) && (
+            <button type="button" class="secondary" data-import-export hidden>
+              הורדת פילוח יבוא אישי כ־CSV
+            </button>
+          )}
+          {importStats.dimensions.map((dimension) => (
             <details class="import-breakdown">
               <summary>{dimension.label}</summary>
-              <p>
-                שדה ידוע ב־<bdi>{count.format(dimension.known)}</bdi> רשומות ·
-                לא צוין ב־<bdi>{count.format(dimension.unknown)}</bdi> רשומות.
-              </p>
+              {dimension.coverage ? (
+                <p>
+                  ערך ידוע ב־<bdi>{count.format(dimension.coverage.known)}</bdi>{' '}
+                  רשומות · חסר או לא תקין ב־
+                  <bdi>{count.format(dimension.coverage.unknown)}</bdi> רשומות.
+                </p>
+              ) : (
+                <p>
+                  הכיסוי המדויק לא מוצג משום שערכים חסרים או לא תקינים נכללו
+                  בקבוצה משולבת.
+                </p>
+              )}
               {dimension.rows.length ? (
                 <div
                   class="table-scroll"
@@ -164,19 +180,15 @@ const percent = new Intl.NumberFormat('he-IL', {
                           data-group-kind={row.kind}
                           data-count={row.count}
                           data-share={row.shareOfSource}
-                          data-known={dimension.known}
-                          data-unknown={dimension.unknown}
+                          data-known={dimension.coverage?.known}
+                          data-unknown={dimension.coverage?.unknown}
                         >
                           <th scope="row">{row.value}</th>
                           <td>
                             <bdi>{count.format(row.count)}</bdi>
                           </td>
                           <td>
-                            <bdi>
-                              {row.shareOfSource === null
-                                ? '—'
-                                : percent.format(row.shareOfSource)}
-                            </bdi>
+                            <bdi>{percent.format(row.shareOfSource)}</bdi>
                           </td>
                         </tr>
                       ))}

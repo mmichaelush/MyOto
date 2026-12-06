@@ -98,8 +98,131 @@ test('shows history by plate separately when a non-private registration cannot v
   ).toBe(false);
   const history = view.tables.find((table) => table.id === 'odometer-history');
   expect(history?.note).toContain('לפי מספר רישוי');
-  expect(history?.rows).toEqual([['—', '87,500', '—']]);
+  expect(history?.rows).toEqual([['87,500', 'לפי לוחית בלבד, לא אומת']]);
+  expect(view.highlights).toContainEqual(
+    expect.objectContaining({
+      id: 'odometer-by-plate',
+      text: '87,500 ק״מ',
+      warning: 'זהות הרכב לקריאה זו לא אומתה',
+    }),
+  );
 });
+
+const makeMileageReport = (
+  rows: Row[],
+  engine: string | null = 'ENGINE12345',
+) =>
+  buildReport(
+    '11234567',
+    'registration',
+    {
+      private_cars_1: reply({
+        mispar_manoa: engine,
+        mivchan_acharon_dt: '2026-06-04',
+      }),
+      history_1: reply(...rows),
+    },
+    true,
+  );
+
+test.each([0, '0', null, true, '', '10.5', '1e4', '0x10', -1])(
+  'does not render nonpositive or invalid odometer input %s',
+  (value) => {
+    const report = makeMileageReport([
+      { mispar_manoa: 'ENGINE12345', kilometer_test_aharon: value },
+    ]);
+    expect(report.odometer).toEqual([]);
+    expect(report.fields.kilometer_test_aharon).toBeUndefined();
+    expect(
+      vehicleViewModel(report).tables.some(
+        ({ id }) => id === 'odometer-history',
+      ),
+    ).toBe(false);
+  },
+);
+
+test('selects equal numeric/string duplicates backed by engine evidence without borrowing a date', () => {
+  const report = makeMileageReport([
+    { _id: 1, mispar_manoa: 'ENGINE12345', kilometer_test_aharon: ' 85500 ' },
+    { _id: 2, mispar_manoa: 'ENGINE12345', kilometer_test_aharon: 85500 },
+    { _id: 3, mispar_manoa: null, kilometer_test_aharon: 85500 },
+  ]);
+  expect(report.odometer).toEqual([{ kilometers: 85500, engineMatched: true }]);
+  expect(report.fields.kilometer_test_aharon.chosen.value).toBe(85500);
+  const view = vehicleViewModel(report);
+  expect(
+    view.highlights.find(({ id }) => id === 'kilometer_test_aharon')?.text,
+  ).toBe('85,500 ק״מ');
+  const group = view.tables.find(({ id }) => id === 'odometer-history');
+  expect(group?.rows).toEqual([['85,500', 'התאמת מספר מנוע']]);
+  expect(group?.note).toContain('אינו מוסר את תאריך הקריאה');
+  expect(JSON.stringify(group)).not.toContain('04/06/2026');
+});
+
+test.each([
+  [null, 'ENGINE12345'],
+  ['ENGINE12345', null],
+  ['ENGINE12345', 'ENGINE54321'],
+  ['00000000', '00000000'],
+])(
+  'does not conflate plate-only and engine matches (%s / %s)',
+  (registry, history) => {
+    const report = makeMileageReport(
+      [{ mispar_manoa: history, kilometer_test_aharon: '85500' }],
+      registry,
+    );
+    expect(report.fields.kilometer_test_aharon).toBeUndefined();
+    expect(
+      vehicleViewModel(report).highlights.find(
+        ({ id }) => id === 'odometer-by-plate',
+      ),
+    ).toMatchObject({
+      text: '85,500 ק״מ',
+      warning: 'זהות הרכב לקריאה זו לא אומתה',
+    });
+  },
+);
+
+test('keeps conflicting readings visible without picking one or assigning a date', () => {
+  const report = makeMileageReport([
+    { mispar_manoa: 'ENGINE12345', kilometer_test_aharon: 87654 },
+    { mispar_manoa: 'ENGINE12345', kilometer_test_aharon: 85500 },
+    { mispar_manoa: null, kilometer_test_aharon: 88999 },
+  ]);
+  expect(report.fields.kilometer_test_aharon).toBeUndefined();
+  const view = vehicleViewModel(report);
+  expect(view.highlights.map(({ id }) => id)).not.toContain(
+    'odometer-by-plate',
+  );
+  const group = view.tables.find(({ id }) => id === 'odometer-history');
+  expect(group?.rows).toEqual([
+    ['85,500', 'התאמת מספר מנוע'],
+    ['87,654', 'התאמת מספר מנוע'],
+    ['88,999', 'לפי לוחית בלבד, לא אומת'],
+  ]);
+  expect(group?.note).toContain('לא ניתן לקבוע מהי הקריאה האחרונה');
+});
+
+test.each(['http', 'incomplete', 'budget'] as const)(
+  'does not present a potentially partial source as a single reading after %s',
+  (issue) => {
+    const complete = makeMileageReport([
+      { mispar_manoa: 'ENGINE12345', kilometer_test_aharon: 85500 },
+    ]);
+    const report = buildReport(
+      complete.plate,
+      complete.domain,
+      {
+        ...complete.sources,
+        history_1: { ...complete.sources.history_1!, issue },
+      },
+      true,
+    );
+    expect(report.odometer).toEqual([]);
+    expect(report.fields.kilometer_test_aharon).toBeUndefined();
+    expect(vehicleViewModel(report).alerts.join(' ')).toContain('הדוח חלקי');
+  },
+);
 
 test.each([
   ['2027-02-13', 'רישוי בתוקף'],
