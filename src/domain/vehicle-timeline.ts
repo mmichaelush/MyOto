@@ -16,6 +16,52 @@ function calendarValue(value: Scalar) {
   return String(value ?? '').replace(/^(\d{4})-(\d)$/, '$1-0$2');
 }
 
+export function reportedInspectionEvidence(
+  report: Pick<Report, 'fields' | 'identity'>,
+  today: Date,
+) {
+  const inspection = report.fields.mivchan_acharon_dt;
+  const evidence = registryInspectionEvidence(
+    inspection?.chosen.value ?? null,
+    today,
+  );
+  if (
+    evidence.kind !== 'occurred' ||
+    !report.identity ||
+    inspection?.conflicting ||
+    inspection?.chosen.source !== report.identity ||
+    inspection.chosen.confidence !== 'registry'
+  )
+    return evidence;
+
+  // Registration and first-road dates describe different facts, especially for
+  // imports. Flag only a test before both reliable bounds in the identity
+  // registry. Compare month precision to its earliest possible day without
+  // displaying or exporting the inferred day.
+  const beforeBoth = (
+    ['rishum_rishon_dt', 'moed_aliya_lakvish'] as const
+  ).every((field) => {
+    const anchor = report.fields[field];
+    if (
+      !anchor ||
+      anchor.conflicting ||
+      anchor.chosen.source !== report.identity ||
+      anchor.chosen.confidence !== 'registry'
+    )
+      return false;
+    const text = calendarValue(String(anchor.chosen.value).trim());
+    const month = /^(\d{4})-?(\d{2})$/.exec(text);
+    const bound = registryInspectionEvidence(
+      month ? `${month[1]}-${month[2]}-01` : text,
+      today,
+    );
+    return bound.kind === 'occurred' && evidence.order < bound.order;
+  });
+  return beforeBoth
+    ? { ...evidence, kind: 'chronology-conflict' as const }
+    : evidence;
+}
+
 export function vehicleTimeline(report: Report, today = new Date()) {
   const events = new Map<string, { order: number; columns: string[] }>();
   if (!report.identity || report.domain !== 'registration') return [];
@@ -25,7 +71,7 @@ export function vehicleTimeline(report: Report, today = new Date()) {
     const { source, value } = observation.chosen;
     const inspection =
       field === 'mivchan_acharon_dt'
-        ? registryInspectionEvidence(value, today)
+        ? reportedInspectionEvidence(report, today)
         : undefined;
     if (inspection && inspection.kind !== 'occurred') continue;
     const date = inspection?.date ?? calendarValue(value);

@@ -149,3 +149,95 @@ test('does not transfer the registry inspection date to a separate odometer read
     '85,500',
   );
 });
+
+test.each([
+  ['definitely before both', '2018-01-01', '2019-05-01', '2019-7', null, true],
+  [
+    'inside first-road month',
+    '2019-07-13',
+    '2019-08-01',
+    '201907',
+    null,
+    false,
+  ],
+  [
+    'before registration only',
+    '2019-07-13',
+    '2019-08-01',
+    '2019-06',
+    null,
+    false,
+  ],
+  ['on lower bound', '2019-07-01', '2019-08-01', '2019-07', null, false],
+  ['missing registration', '2018-01-01', null, '2019-07', null, false],
+  ['malformed road entry', '2018-01-01', '2019-05-01', '2019-13', null, false],
+  [
+    'contradictory registration',
+    '2018-01-01',
+    '2019-05-01',
+    '2019-07',
+    'conflict',
+    false,
+  ],
+  [
+    'road date from another source',
+    '2018-01-01',
+    '2019-05-01',
+    '2019-07',
+    'other-source',
+    false,
+  ],
+] as const)(
+  'warns only when inspection is %s relative to reliable source dates',
+  (_, testDate, registration, road, complication, warn) => {
+    const report = buildReport(
+      '0123456',
+      'registration',
+      {
+        private_cars_1: {
+          fetchedAt: today.toISOString(),
+          durationMs: 0,
+          rows: [
+            {
+              mivchan_acharon_dt: testDate,
+              rishum_rishon_dt: registration,
+              moed_aliya_lakvish: road,
+            },
+          ],
+        },
+        history_1: {
+          fetchedAt: today.toISOString(),
+          durationMs: 0,
+          rows: [{ kilometer_test_aharon: 85500 }],
+        },
+      },
+      true,
+    );
+    if (complication === 'conflict')
+      report.fields.rishum_rishon_dt.conflicting = true;
+    if (complication === 'other-source')
+      report.fields.moed_aliya_lakvish.chosen.source = 'history_1';
+
+    const view = vehicleViewModel(report, today);
+    const row = view.sections
+      .flatMap(({ groups }) => groups.flat())
+      .find(({ id }) => id === 'mivchan_acharon_dt');
+    expect(row?.label).toBe(
+      warn ? 'מועד מבחן שדווח במקור' : 'מבחן רישוי אחרון',
+    );
+    if (warn) expect(row?.warning).toContain('מועד המבחן אינו מאומת');
+    else expect(row?.warning).toBeUndefined();
+    expect(report.fields.mivchan_acharon_dt.chosen.raw).toBe(testDate);
+    expect(
+      vehicleTimeline(report, today).some(
+        (event) => event[1] === 'טסט אחרון לפי המרשם',
+      ),
+    ).toBe(!warn);
+    expect(report.odometer).toEqual([
+      { kilometers: 85500, engineMatched: false },
+    ]);
+    expect(
+      view.highlights.find(({ id }) => id === 'odometer-by-plate')?.help,
+    ).toContain('תאריך המדידה לא נמסר');
+  },
+);

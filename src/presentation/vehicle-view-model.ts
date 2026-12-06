@@ -9,7 +9,7 @@ import {
 } from '../domain/format';
 import { annualBaseFee, effectiveFeeSchedule } from '../domain/licensing-fees';
 import { inspectionRates } from '../domain/inspection-fees';
-import { registryInspectionEvidence } from '../domain/inspection-date';
+import { reportedInspectionEvidence } from '../domain/vehicle-timeline';
 import { formatPlate } from '../domain/plate';
 import { issueText } from '../domain/diagnostics';
 import { fieldPriority, type Observation, type Report } from '../domain/report';
@@ -324,10 +324,9 @@ function fieldRow(
       : 0;
   const testEvidence =
     rule.id === 'mivchan_acharon_dt'
-      ? registryInspectionEvidence(first.value, today)
+      ? reportedInspectionEvidence(report, today)
       : undefined;
-  const suspectTest =
-    testEvidence?.kind === 'future' || testEvidence?.kind === 'invalid';
+  const suspectTest = testEvidence != null && testEvidence.kind !== 'occurred';
   return {
     id: rule.id,
     label: suspectTest ? 'מועד מבחן שדווח במקור' : rule.label,
@@ -339,7 +338,9 @@ function fieldRow(
         ? 'תאריך עתידי במקור. לא ניתן לאמת שבוצע מבחן במועד זה.'
         : testEvidence?.kind === 'invalid'
           ? 'תאריך מבחן לא תקין במקור.'
-          : undefined,
+          : testEvidence?.kind === 'chronology-conflict'
+            ? 'התאריך במקור קודם לרישום הראשון ולעלייה לכביש. מועד המבחן אינו מאומת.'
+            : undefined,
     help: rule.help,
     differences: differences.length
       ? [
