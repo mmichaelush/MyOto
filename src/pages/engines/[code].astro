@@ -3,7 +3,11 @@ import Site from '../../layouts/Site.astro';
 import EngineSource from '../../components/EngineSource.astro';
 import { resources } from '../../data/sources';
 import { count } from '../../data/catalog';
-import { engineModels, engines } from '../../data/engine-catalog';
+import {
+  engineModels,
+  engines,
+  engineSnapshot,
+} from '../../data/engine-catalog';
 import '../../styles/catalog.css';
 
 export function getStaticPaths() {
@@ -16,6 +20,10 @@ export function getStaticPaths() {
 }
 const { engine } = Astro.props;
 const { rows, unlinked } = engineModels(engine);
+const makes = [...new Set(rows.map((row) => row.make))].sort((a, b) =>
+  a.localeCompare(b, 'he'),
+);
+const years = [...new Set(rows.map((row) => row.year))];
 const base = import.meta.env.BASE_URL;
 const share = new Intl.NumberFormat('he-IL', {
   style: 'percent',
@@ -62,46 +70,95 @@ const share = new Intl.NumberFormat('he-IL', {
     )}
   </section>
   {engine.observed > 0 && (
-    <section class="panel catalog-data">
+    <section
+      class="panel catalog-data"
+      data-engine-models
+      data-code={engine.code}
+      data-observed={engine.observed}
+      data-matched={engine.observed - unlinked}
+      data-snapshot={engineSnapshot.updatedAt.slice(0, 10)}
+      data-population={engineSnapshot.population}
+      data-sampled={engineSnapshot.sampled}
+      data-source={resources.private_cars_1.url}
+    >
       <h2>דגמים ושנתונים שנצפו</h2>
       <p class="muted">
         חלקו של כל שנתון מחושב מכלל התצפיות לקוד במרשם הפעיל, כולל תצפיות ללא
-        שיוך. שנתון מציין את שנת הייצור.
+        שיוך. הסינון מצמצם את השורות המוצגות והמיוצאות. שנתון מציין את שנת
+        הייצור.
       </p>
       {rows.length ? (
-        <div
-          class="table-scroll"
-          role="region"
-          aria-label="דגמים המקושרים לקוד"
-          tabindex="0"
-        >
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">יצרן ודגם רכב</th>
-                <th scope="col">שנת ייצור</th>
-                <th scope="col">תצפיות</th>
-                <th scope="col">חלק מכלל התצפיות לקוד</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
+        <>
+          <form
+            class="search engine-filters"
+            hidden
+            aria-label="סינון דגמים ושנתונים"
+          >
+            <label class="control">
+              יצרן רכב
+              <select name="make">
+                <option value="">כל היצרנים</option>
+                {makes.map((make) => (
+                  <option value={make}>{make}</option>
+                ))}
+              </select>
+            </label>
+            <label class="control">
+              שנת ייצור
+              <select name="year">
+                <option value="">כל השנים</option>
+                {years.map((year) => (
+                  <option value={year}>{year}</option>
+                ))}
+              </select>
+            </label>
+            <button type="reset" class="secondary">
+              איפוס סינון
+            </button>
+            <button type="button" data-export>
+              הורדת תוצאות CSV
+            </button>
+          </form>
+          <p class="muted engine-filter-status" role="status"></p>
+          <div
+            class="table-scroll"
+            role="region"
+            aria-label="דגמים המקושרים לקוד"
+            tabindex="0"
+          >
+            <table>
+              <thead>
                 <tr>
-                  <th scope="row">
-                    <a href={base + 'models/' + row.path}>
-                      {row.make} <bdi>{row.model}</bdi>
-                    </a>
-                  </th>
-                  <td>{row.year}</td>
-                  <td>{count.format(row.observed)}</td>
-                  <td>
-                    <bdi>{share.format(row.observed / engine.observed)}</bdi>
-                  </td>
+                  <th scope="col">יצרן ודגם רכב</th>
+                  <th scope="col">שנת ייצור</th>
+                  <th scope="col">תצפיות</th>
+                  <th scope="col">חלק מכלל התצפיות לקוד</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr
+                    data-make={row.make}
+                    data-model={row.model}
+                    data-year={row.year}
+                    data-observed={row.observed}
+                  >
+                    <th scope="row">
+                      <a href={base + 'models/' + row.path}>
+                        {row.make} <bdi>{row.model}</bdi>
+                      </a>
+                    </th>
+                    <td>{row.year}</td>
+                    <td>{count.format(row.observed)}</td>
+                    <td>
+                      <bdi>{share.format(row.observed / engine.observed)}</bdi>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       ) : (
         <p>כרגע אין דגמים מקושרים בתמונת הקטלוג.</p>
       )}
@@ -148,3 +205,20 @@ const share = new Intl.NumberFormat('he-IL', {
     </section>
   )}
 </Site>
+
+<script>
+  import '../../ui/engine-detail';
+</script>
+
+<style>
+  .engine-filters {
+    justify-content: start;
+    margin-block: 0.8rem 0.4rem;
+  }
+  .engine-filter-status {
+    margin-block: 0.4rem;
+  }
+  .engine-filter-status:empty {
+    display: none;
+  }
+</style>
