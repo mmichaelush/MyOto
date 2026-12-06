@@ -1,14 +1,16 @@
 import { strict as assert } from 'node:assert';
 import { chromium, expect } from '@playwright/test';
 import registry from '../src/data/resources.json' with { type: 'json' };
+import { selectLiveMileageFixture } from './pages-mileage-fixture.mjs';
 
 const base = new URL(
   process.env.MYOTO_SMOKE_BASE ?? 'https://mmichaelush.github.io/MyOto/',
 );
 const staticOnly = process.argv.includes('--static-only');
+const isPreview = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
 if (!base.pathname.endsWith('/') || base.search || base.hash)
   throw new Error('Use a site base URL ending in a slash.');
-if (staticOnly && !['localhost', '127.0.0.1', '[::1]'].includes(base.hostname))
+if (staticOnly && !isPreview)
   throw new Error('Static-only verification is restricted to a local preview.');
 const browser = await chromium.launch({
   executablePath: process.env.MYOTO_CHROMIUM_EXECUTABLE,
@@ -98,48 +100,56 @@ try {
       (await page.request.get(new URL(link, base).href, options)).ok()
     );
   });
-  if (!staticOnly)
+  if (!staticOnly) {
+    let fixture;
     await check(
-      'government API and actual vehicle report',
+      'government CKAN and independent odometer fixture',
       async () => {
-        const url = new URL(
-          'https://data.gov.il/api/3/action/datastore_search',
-        );
-        url.search = new URLSearchParams({
-          resource_id: registry.private_cars_1.id,
-          limit: '1',
-          include_total: 'false',
-          fields: 'mispar_rechev',
-        });
-        const api = await fetch(url, {
-          headers: { Origin: base.origin },
-          signal: AbortSignal.timeout(12000),
-        });
-        if (
-          !api.ok ||
-          !['*', base.origin].includes(
-            api.headers.get('access-control-allow-origin'),
-          )
-        )
-          return false;
-        const body = await api.json();
-        const plate = String(body.result?.records?.[0]?.mispar_rechev ?? '');
-        if (!/^\d{7,8}$/.test(plate)) return false;
-        await page.goto(base.href, { timeout: 20000 });
-        await page
-          .locator('form input:not([type=hidden])')
-          .first()
-          .fill(plate, { timeout: 5000 });
-        await page
-          .locator('form button[type=submit]')
-          .first()
-          .click({ timeout: 5000 });
-        await page
-          .locator('.vehicle-report .vehicle-heading')
-          .waitFor({ timeout: 35000 });
+        fixture = await selectLiveMileageFixture(base.origin);
       },
       { privateInput: true },
     );
+    if (fixture)
+      await check(
+        'actual vehicle report, odometer value and identity label',
+        async () => {
+          await go(page, '');
+          await page
+            .getByLabel('מספר רישוי או צמ״ה')
+            .fill(fixture.plate, { timeout: 5000 });
+          await page
+            .getByRole('button', { name: 'חיפוש רכב' })
+            .click({ timeout: 5000 });
+          const report = page.locator('.vehicle-report');
+          const displayedPlate = report.locator('.report-plate > bdi');
+          await expect(displayedPlate).toBeVisible({ timeout: 35000 });
+          assert.equal(
+            (await displayedPlate.innerText()).replace(/\D/g, ''),
+            fixture.plate,
+          );
+          const metrics = report.locator('.report-metrics');
+          const verified = metrics.locator(
+            '[data-field="kilometer_test_aharon"]',
+          );
+          const byPlate = metrics.locator('[data-field="odometer-by-plate"]');
+          const unverified = fixture.identity === 'plate-only';
+          const metric = unverified ? byPlate : verified;
+          const value = new Intl.NumberFormat('he-IL').format(fixture.reading);
+          await expect(metric.locator('dd > bdi')).toHaveText(`${value} ק״מ`, {
+            timeout: 35000,
+          });
+          await expect(metric.locator('dt')).toHaveText(
+            unverified ? 'קריאת נסועה לפי לוחית' : 'קריאת נסועה אחרונה',
+          );
+          if (unverified)
+            await expect(metric.locator('.field-warning')).toContainText(
+              /לא אומת/,
+            );
+          await expect(unverified ? verified : byPlate).toHaveCount(0);
+        },
+        { privateInput: true },
+      );
+  }
   await check('model catalog search and model year', async () => {
     await go(page, 'models/');
     await page
@@ -260,13 +270,13 @@ try {
     },
   );
   await check(
-    `320px ${staticOnly ? 'preview' : 'cross-origin'} sandboxed embed and report`,
+    `320px ${isPreview ? 'preview' : 'cross-origin'} sandboxed embed and report`,
     async () => {
       // A synthetic host and lookup avoid sending a real plate through this test.
       const host = new URL('__myoto_embed_host__', base);
       // A public host cannot frame a loopback preview in current Chromium.
       // Verify the actual cross-origin deployment only on the public URL.
-      if (!staticOnly) host.hostname = 'example.invalid';
+      if (!isPreview) host.hostname = 'example.invalid';
       await page.route(host.href, (route) =>
         route.fulfill({
           contentType: 'text/html',
