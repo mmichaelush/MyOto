@@ -15,7 +15,7 @@ export function registryInspectionEvidence(value: Scalar, now = new Date()) {
     /^(\d{4})-(\d{2})-(\d{2})(?:[T ](?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(
       text,
     ) ?? /^(\d{4})(\d{2})(\d{2})$/.exec(text);
-  if (!match) return 'invalid';
+  if (!match) return { kind: 'invalid', date: undefined } as const;
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
@@ -25,7 +25,11 @@ export function registryInspectionEvidence(value: Scalar, now = new Date()) {
     parsed.getUTCMonth() + 1 !== month ||
     parsed.getUTCDate() !== day
   )
-    return 'invalid';
+    return { kind: 'invalid', date: undefined } as const;
   const dayText = match.slice(1).join('-');
-  return dayText > localCalendar.format(now) ? 'future' : 'occurred';
+  return {
+    kind: dayText > localCalendar.format(now) ? 'future' : 'occurred',
+    date: dayText,
+    order: parsed.valueOf(),
+  } as const;
 }

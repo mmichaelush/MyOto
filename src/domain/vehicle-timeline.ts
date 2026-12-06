@@ -16,21 +16,21 @@ function calendarValue(value: Scalar) {
   return String(value ?? '').replace(/^(\d{4})-(\d)$/, '$1-0$2');
 }
 
-export function vehicleTimeline(report: Report) {
+export function vehicleTimeline(report: Report, today = new Date()) {
   const events = new Map<string, { order: number; columns: string[] }>();
   if (!report.identity || report.domain !== 'registration') return [];
   for (const [field, label] of datedFields) {
     const observation = report.fields[field];
     if (!observation || observation.conflicting) continue;
     const { source, value } = observation.chosen;
-    if (
-      field === 'mivchan_acharon_dt' &&
-      registryInspectionEvidence(value) !== 'occurred'
-    )
-      continue;
-    const date = calendarValue(value);
-    const order = dateOrder(date);
-    if (!order) continue;
+    const inspection =
+      field === 'mivchan_acharon_dt'
+        ? registryInspectionEvidence(value, today)
+        : undefined;
+    if (inspection && inspection.kind !== 'occurred') continue;
+    const date = inspection?.date ?? calendarValue(value);
+    const order = inspection?.order ?? dateOrder(date);
+    if (!inspection && !order) continue;
     const event = {
       order,
       columns: [dateLabel(date), label, resources[source].label],

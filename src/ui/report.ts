@@ -1,4 +1,4 @@
-import { resources, vin, type SourceId } from '../data/sources';
+import { type SourceId, resources, vin } from '../data/sources';
 import type { Report, SourceReplies } from '../domain/report';
 import {
   sourceDate,
@@ -178,7 +178,8 @@ export function renderReport(report: Report, checked?: SourceReplies) {
     return article;
   }
 
-  const view = vehicleViewModel(report);
+  const today = new Date();
+  const view = vehicleViewModel(report, today);
   const summary = element('section', undefined, 'report-summary');
   const heading = element('div', undefined, 'vehicle-heading');
   const title = element('div', undefined, 'vehicle-title');
@@ -269,7 +270,7 @@ export function renderReport(report: Report, checked?: SourceReplies) {
   if (recall) article.append(recall);
   if (details.children.length) article.append(details);
   if (details.children.length > 1) nav.append(arrangeReport(details));
-  const chronology = vehicleTimeline(report);
+  const chronology = vehicleTimeline(report, today);
   if (chronology.length > 1) {
     const timeline = element('details', undefined, 'advanced');
     timeline.id = 'vehicle-timeline';

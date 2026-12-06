@@ -326,17 +326,18 @@ function fieldRow(
     rule.id === 'mivchan_acharon_dt'
       ? registryInspectionEvidence(first.value, today)
       : undefined;
-  const suspectTest = testEvidence === 'future' || testEvidence === 'invalid';
+  const suspectTest =
+    testEvidence?.kind === 'future' || testEvidence?.kind === 'invalid';
   return {
     id: rule.id,
     label: suspectTest ? 'מועד מבחן שדווח במקור' : rule.label,
-    text: textFor(rule.id, first.value, rule.unit),
+    text: textFor(rule.id, testEvidence?.date ?? first.value, rule.unit),
     icon: rule.icon ?? fieldIcon(rule.id, categories[rule.category].icon),
     warning: overdue
       ? `תוקף הרישיון פג לפני ${overdue === 1 ? 'יום אחד' : new Intl.NumberFormat('he-IL').format(overdue) + ' ימים'}`
-      : testEvidence === 'future'
+      : testEvidence?.kind === 'future'
         ? 'תאריך עתידי במקור. לא ניתן לאמת שבוצע מבחן במועד זה.'
-        : testEvidence === 'invalid'
+        : testEvidence?.kind === 'invalid'
           ? 'תאריך מבחן לא תקין במקור.'
           : undefined,
     help: rule.help,
