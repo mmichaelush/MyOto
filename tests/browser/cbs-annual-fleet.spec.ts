@@ -34,6 +34,20 @@ test('opens static year-end figures from fleet, with usable 320-pixel RTL disclo
     await expect(
       page.getByRole('region', { name: 'סוגי הנעה: אוטובוס', exact: true }),
     ).toContainText('2,842');
+    await page
+      .getByRole('link', { name: 'לתוספות וגריעות מהמצבה, 2023–2025' })
+      .click();
+    const flow = page.getByRole('region', { name: 'תנועות שנתיות במצבת הרכב' });
+    await expect(flow.locator('tbody tr')).toHaveCount(3);
+    await expect(flow.getByRole('row', { name: /^2025/ })).toContainText(
+      '419,447',
+    );
+    await expect(
+      page.getByRole('list', { name: 'השוואת תוספות וגריעות לפי שנה' }),
+    ).toContainText('291,582');
+    await expect(
+      page.getByRole('button', { name: 'הורדת תוספות וגריעות כ־CSV' }),
+    ).toHaveCount(0);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(320);
@@ -74,6 +88,52 @@ test('selected fleet count export matches visible columns and omits unpublished 
   expect(trend).toContain(
     'https://www.cbs.gov.il/en/Pages/Enduser-license.aspx',
   );
+});
+
+test('national annual movements export matches table and cites each distinct annual release', async ({
+  page,
+}) => {
+  await page.goto(route);
+  const section = page.locator('#annual-flow');
+  const rows = await section
+    .locator('[data-cbs-flow-row]')
+    .evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const d = (node as HTMLElement).dataset;
+        return [
+          d.year,
+          d.opening,
+          d.added,
+          d.removed,
+          d.net,
+          d.closing,
+          d.growth,
+          d.edition,
+          d.sourceUrl,
+        ];
+      }),
+    );
+  const csv = await download(page, 'הורדת תוספות וגריעות כ־CSV');
+  const [header, ...records] = csv.split(/\r?\n/);
+  expect(header).toContain(
+    '"opening_stock","additions","removals","net_change","closing_stock","growth_percent_of_opening_stock"',
+  );
+  expect(records).toHaveLength(3);
+  for (const [i, row] of rows.entries()) {
+    const [year, opening, added, removed, net, closing, growth, edition, url] =
+      row;
+    expect(records[i]).toContain(
+      `${year},${opening},${added},${removed},${net},${closing},${Number((100 * Number(growth)).toFixed(1))},`,
+    );
+    expect(records[i]).toContain(`"${edition}"`);
+    expect(records[i]).toContain(`"${url}"`);
+    expect(records[i]).toContain(
+      'https://www.cbs.gov.il/he/publications/DocLib/2026/1998/t01.xlsx',
+    );
+    expect(records[i]).toContain(
+      'https://www.cbs.gov.il/en/Pages/Enduser-license.aspx',
+    );
+  }
 });
 
 async function download(page: Page, name: string) {

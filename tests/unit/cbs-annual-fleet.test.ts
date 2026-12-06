@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  annualFleetFlowViews,
   annualStockViews,
   annualTrendViews,
 } from '../../src/domain/cbs-annual-fleet';
@@ -60,5 +61,56 @@ describe('CBS year-end fleet stock', () => {
     );
     expect(latest.shown + latest.remainder).toBe(latest.denominator);
     expect(latest.rows[2].share).toBe(99857 / 4348275);
+  });
+});
+
+describe('CBS active national fleet movements', () => {
+  test('reconciles annual balances with independently published stock totals', () => {
+    const flow = annualFleetFlowViews();
+    const stocks = new Map(
+      annualTrendViews().map(({ year, denominator }) => [
+        Number(year),
+        denominator,
+      ]),
+    );
+    expect(
+      flow.map(({ year, added, removed, net }) => [year, added, removed, net]),
+    ).toEqual([
+      [2023, 383655, 255589, 128066],
+      [2024, 396531, 277498, 119033],
+      [2025, 419447, 291582, 127865],
+    ]);
+    for (const { year, opening, net, closing, growth } of flow) {
+      expect(opening).toBe(stocks.get(year - 1));
+      expect(closing).toBe(stocks.get(year));
+      expect(growth).toBe(net / opening);
+    }
+  });
+
+  test('rejects inconsistent yearly balances, source discontinuities and invalid counts', () => {
+    const [row, next] = annualFleetFlowViews();
+    expect(() => annualFleetFlowViews([{ ...row, removed: -1 }])).toThrow(
+      /reconcile/,
+    );
+    expect(() => annualFleetFlowViews([{ ...row, net: row.net + 1 }])).toThrow(
+      /reconcile/,
+    );
+    expect(() =>
+      annualFleetFlowViews([{ ...row, closing: row.closing + 1 }]),
+    ).toThrow(/reconcile/);
+    expect(() =>
+      annualFleetFlowViews([row, { ...next, year: next.year + 1 }]),
+    ).toThrow(/reconcile/);
+    expect(() =>
+      annualFleetFlowViews([
+        row,
+        { ...next, opening: next.opening + 1, closing: next.closing + 1 },
+      ]),
+    ).toThrow(/reconcile/);
+    expect(
+      annualFleetFlowViews([
+        { ...row, opening: 100, added: 9, removed: 10, net: -1, closing: 99 },
+      ])[0].growth,
+    ).toBe(-0.01);
   });
 });

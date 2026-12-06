@@ -15,6 +15,17 @@ function selectStock() {
   }
 }
 
+function downloadCsv(filename: string, rows: (string | number)[][]) {
+  const url = URL.createObjectURL(csvBlob(rows));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 function connectExport(
   id: string,
   filename: string,
@@ -75,14 +86,7 @@ function connectExport(
         ];
       }),
     ];
-    const url = URL.createObjectURL(csvBlob(csv));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = filename;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    downloadCsv(filename, csv);
   });
 }
 
@@ -97,3 +101,50 @@ connectExport(
   'myoto-cbs-electric-hybrid-2021-2025.csv',
   () => document.querySelector<HTMLElement>('#annual-trend') ?? undefined,
 );
+
+const flow = document.querySelector<HTMLElement>('#annual-flow')!;
+const flowButton = document.querySelector<HTMLButtonElement>(
+  '#annual-flow-export',
+)!;
+flowButton.hidden = false;
+flowButton.addEventListener('click', () => {
+  const rows = [...flow.querySelectorAll<HTMLElement>('[data-cbs-flow-row]')];
+  downloadCsv('myoto-cbs-fleet-flows-2023-2025.csv', [
+    [
+      'reference_year',
+      'opening_stock',
+      'additions',
+      'removals',
+      'net_change',
+      'closing_stock',
+      'growth_percent_of_opening_stock',
+      'population',
+      'publisher',
+      'source_reference',
+      'source_published_on',
+      'accessed_on',
+      'source_url',
+      'stock_table_reference',
+      'stock_table_url',
+      'license_url',
+    ],
+    ...rows.map(({ dataset: row }) => [
+      Number(row.year),
+      Number(row.opening),
+      Number(row.added),
+      Number(row.removed),
+      Number(row.net),
+      Number(row.closing),
+      Number((100 * Number(row.growth)).toFixed(1)),
+      flow.dataset.population ?? '',
+      source.publisher ?? '',
+      row.edition ?? '',
+      row.published ?? '',
+      source.accessed ?? '',
+      row.sourceUrl ?? '',
+      flow.dataset.stockTableReference ?? '',
+      flow.dataset.stockTableUrl ?? '',
+      source.license ?? '',
+    ]),
+  ]);
+});

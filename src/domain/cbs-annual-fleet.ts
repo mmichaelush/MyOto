@@ -1,5 +1,6 @@
 import {
   annualElectricHybridTrend,
+  annualFleetFlows,
   annualStockByType,
 } from '../data/cbs-annual-fleet';
 
@@ -89,4 +90,39 @@ export function annualTrendViews() {
     year,
     ...buildView(total, trendLabels, counts),
   }));
+}
+
+type FleetFlow = {
+  year: number;
+  opening: number;
+  added: number;
+  removed: number;
+  net: number;
+  closing: number;
+  edition: string;
+  publishedAt: string;
+  url: string;
+};
+
+export function annualFleetFlowViews(
+  source: readonly FleetFlow[] = annualFleetFlows,
+) {
+  return source.map((row, index) => {
+    const { year, opening, added, removed, net, closing } = row;
+    const prior = source[index - 1];
+    if (
+      ![year, opening, added, removed, net, closing].every(
+        Number.isSafeInteger,
+      ) ||
+      opening <= 0 ||
+      closing <= 0 ||
+      added < 0 ||
+      removed < 0 ||
+      added - removed !== net ||
+      opening + net !== closing ||
+      (prior && (year !== prior.year + 1 || opening !== prior.closing))
+    )
+      throw new Error('Annual CBS fleet movements do not reconcile.');
+    return { ...row, growth: net / opening };
+  });
 }

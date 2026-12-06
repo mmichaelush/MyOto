@@ -33,3 +33,49 @@ export const annualElectricHybridTrend = [
   [2024, 4220410, 162708, 411113, 67206],
   [2025, 4348275, 216265, 487457, 99857],
 ] as const;
+
+// National active motor-vehicle fleet only. Each annual release supplies
+// additions, removals and net movement; Table 1 of publication 1998
+// independently lists the December 31 stock levels. Do not copy the
+// conflicting first-use or vehicle-type movement cells from Tables 7/43/45.
+export const annualFleetFlowSource = {
+  stockTableUrl:
+    'https://www.cbs.gov.il/he/publications/DocLib/2026/1998/t01.xlsx',
+  stockTableReference: 'כלי רכב מנועיים 2025, פרסום 1998, לוח 1',
+  population: 'כלי רכב מנועיים במצבה הפעילה בישראל, לפי הלמ״ס',
+} as const;
+export const annualFleetFlows = [
+  {
+    year: 2023,
+    opening: 3973311,
+    added: 383655,
+    removed: 255589,
+    net: 128066,
+    closing: 4101377,
+    edition: '115/2024',
+    publishedAt: '2024-04-15',
+    url: 'https://www.cbs.gov.il/he/mediarelease/DocLib/2024/115/27_24_115b.pdf#page=3',
+  },
+  {
+    year: 2024,
+    opening: 4101377,
+    added: 396531,
+    removed: 277498,
+    net: 119033,
+    closing: 4220410,
+    edition: '130/2025',
+    publishedAt: '2025-04-28',
+    url: 'https://www.cbs.gov.il/he/mediarelease/DocLib/2025/130/27_25_130b.pdf#page=1',
+  },
+  {
+    year: 2025,
+    opening: 4220410,
+    added: 419447,
+    removed: 291582,
+    net: 127865,
+    closing: 4348275,
+    edition: '126/2026',
+    publishedAt: '2026-04-29',
+    url: 'https://www.cbs.gov.il/he/mediarelease/DocLib/2026/126/27_26_126b.pdf#page=4',
+  },
+] as const;
