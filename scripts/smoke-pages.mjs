@@ -100,6 +100,89 @@ try {
       (await page.request.get(new URL(link, base).href, options)).ok()
     );
   });
+  // The local candidate must expose this feature; verify-only on an older
+  // live release checks it only when the expected feature is requested.
+  if (staticOnly || process.argv.includes('--expect-source-coverage')) {
+    await check(
+      'source navigation and personal-import source totals',
+      async () => {
+        const context = await browser.newContext({
+          javaScriptEnabled: false,
+          viewport: { width: 320, height: 800 },
+        });
+        try {
+          const publicPage = await context.newPage();
+          await go(publicPage, 'local-data/');
+          await publicPage
+            .getByRole('link', { name: 'מקורות מידע ועדכניות', exact: true })
+            .click();
+          await expect(publicPage).toHaveURL(
+            new URL('source-coverage/', base).href,
+          );
+          await expect(publicPage.locator('html')).toHaveAttribute(
+            'dir',
+            'rtl',
+          );
+          const snapshots = publicPage.getByRole('region', {
+            name: 'נתונים שמורים',
+          });
+          await snapshots
+            .getByRole('heading', {
+              level: 3,
+              name: registry.personalImport.label,
+              exact: true,
+            })
+            .getByRole('link', {
+              name: registry.personalImport.label,
+              exact: true,
+            })
+            .click();
+          await expect(publicPage).toHaveURL(
+            new URL('vehicle-catalogs/personalImport/', base).href,
+          );
+          const breakdown = publicPage.locator('#personal-import-statistics');
+          const metadata = await breakdown.evaluate(({ dataset }) => ({
+            ...dataset,
+          }));
+          assert.equal(metadata.sourceUrl, registry.personalImport.url);
+          assert.match(metadata.sourceRevision, /^\d{4}-\d{2}-\d{2}(?:T|$)/);
+          const total = Number(metadata.sourceTotal);
+          assert(
+            Number.isSafeInteger(total) && total >= 10,
+            'Missing safe source total.',
+          );
+          const sums = new Map([
+            ['make', 0],
+            ['year', 0],
+            ['vehicle-class', 0],
+          ]);
+          const rows = await breakdown
+            .locator('[data-import-row]')
+            .evaluateAll((elements) =>
+              elements.map(({ dataset }) => ({ ...dataset })),
+            );
+          for (const { dimension, count, share } of rows) {
+            const n = Number(count);
+            assert(
+              sums.has(dimension) && Number.isSafeInteger(n) && n >= 10,
+              'Invalid or unsuppressed import cell.',
+            );
+            assert.equal(Number(share), n / total);
+            sums.set(dimension, sums.get(dimension) + n);
+          }
+          for (const [dimension, sum] of sums)
+            assert.equal(
+              sum,
+              total,
+              `Incomplete personal-import ${dimension} totals.`,
+            );
+        } finally {
+          await context.close();
+        }
+      },
+    );
+  }
+
   if (!staticOnly) {
     let fixture;
     await check(
