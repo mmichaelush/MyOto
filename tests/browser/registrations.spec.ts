@@ -19,7 +19,11 @@ test('browses registration years and downloads the published monthly totals', as
   const past = page.getByRole('link', { name: '2025', exact: true });
   await past.click();
   await expect(page).toHaveURL('/MyOto/registrations/2025/');
-  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(12);
+  await expect(
+    page
+      .getByRole('region', { name: 'כלי רכב חדשים לפי חודש' })
+      .locator('tbody tr'),
+  ).toHaveCount(12);
   const csv = await request.get('/MyOto/registrations/2025.csv');
   expect(csv.ok()).toBeTruthy();
   const lines = (await csv.text()).split('\r\n');
@@ -98,4 +102,51 @@ test('opens electric fleet district details and serves the published CSV', async
   } finally {
     await context.close();
   }
+});
+
+test('ranks exact catalog-linked manufacturers without treating the matched subset as the coded market', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/MyOto/registrations/');
+  const ranking = page.getByRole('region', { name: 'רישומים חדשים לפי יצרן' });
+  await expect(ranking).toContainText('אלה רישומים, לא מכירות');
+  const first = ranking.locator('tbody tr').first();
+  const row = await first.evaluate((node) => (node as HTMLElement).dataset);
+  const coverage = await ranking.evaluate(
+    (node) => (node as HTMLElement).dataset,
+  );
+  expect(Number(coverage.coded)).toBeGreaterThan(Number(coverage.matched));
+  expect(Number(row.share)).toBe(Number(row.current) / Number(coverage.coded));
+  expect(coverage.months?.split(', ').map((month) => month.slice(5))).toEqual(
+    coverage.candidateMonths?.split(', ').map((month) => month.slice(5)),
+  );
+  await expect(first.getByRole('link')).toHaveAttribute(
+    'href',
+    '/MyOto/models/' + row.make + '/',
+  );
+  const waiting = page.waitForEvent('download');
+  await ranking
+    .getByRole('button', { name: 'הורדת דירוג היצרנים כ־CSV' })
+    .click();
+  const download = await waiting;
+  expect(download.suggestedFilename()).toBe(
+    'myoto-registration-manufacturers.csv',
+  );
+  const stream = await download.createReadStream();
+  const decode = new TextDecoder();
+  let csv = '';
+  for await (const chunk of stream!)
+    csv += decode.decode(chunk, { stream: true });
+  csv += decode.decode();
+  const [header, firstLine] = csv.split('\r\n');
+  expect(header).toContain('"share_of_current_coded"');
+  expect(firstLine).toContain('"' + row.make + '"');
+  expect(firstLine).toContain(',' + row.current + ',');
+  expect(firstLine).toContain(
+    ',' + coverage.coded + ',' + coverage.matched + ',',
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
 });

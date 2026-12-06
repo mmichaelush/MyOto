@@ -1,0 +1,151 @@
+---
+import Site from '../../../layouts/Site.astro';
+import {
+  compositionSource as source,
+  countryComposition,
+  ownershipComposition,
+} from '../../../domain/cbs-fleet-composition';
+import '../../../styles/catalog.css';
+
+const base = import.meta.env.BASE_URL;
+const number = new Intl.NumberFormat('he-IL');
+const percentage = new Intl.NumberFormat('he-IL', {
+  style: 'percent',
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const panels = [
+  {
+    id: 'country',
+    title: 'ארץ ייצור במצבת כלי הרכב',
+    description:
+      'ארץ הייצור אינה ארץ המותג או ארץ היבוא. ״אחר ולא ידוע״ היא קבוצה משותפת בפרסום הלמ״ס, ולא נתון נפרד עבור כלי רכב שארץ הייצור שלהם חסרה.',
+    views: countryComposition,
+    field: 'ארץ ייצור',
+    link: source.pdf + '#page=10',
+  },
+  {
+    id: 'ownership',
+    title: 'סוג בעלות על רכב פרטי',
+    description:
+      'מצבת סוף השנה ורכב חדש שעלה לכביש באותה שנה הן שתי אוכלוסיות שונות, לכל אחת מכנה משלה. סוג הבעלות הוא סיווג בפרסום, לא סוג היבוא ולא מספר ידיים.',
+    views: ownershipComposition,
+    field: 'סוג בעלות',
+    link: source.pdf + '#page=9',
+  },
+];
+---
+
+<Site title="הרכב הצי לפי ארץ ייצור ובעלות">
+  <section
+    class="panel catalog-heading"
+    id="fleet-composition"
+    data-owner={source.publisher}
+    data-title={source.title}
+    data-revision={source.edition}
+    data-published={source.publishedOn}
+    data-accessed={source.accessedOn}
+    data-license={source.license}
+  >
+    <p>
+      <a href={base + 'fleet/'}>חזרה לסטטיסטיקת כלי הרכב</a>
+    </p>
+    <h1>הרכב הצי לפי ארץ ייצור ובעלות</h1>
+    <p>
+      האחוזים מובאים בדיוק כפי שפורסמו, בעיגול לעשירית נקודת אחוז. לכן הסכום
+      עשוי לסטות מעט מ־100%. אין ספירות מדויקות לקבוצות בלוח זה ואין פילוח משולב
+      של ארץ ייצור ובעלות.
+    </p>
+    <p>
+      {source.publisher}, <a href={source.pdf}>{source.title}</a>, פרסום{' '}
+      <bdi>{source.edition}</bdi> מ־
+      <time datetime={source.publishedOn}>
+        <bdi>{source.publishedOn}</bdi>
+      </time>
+      ; נבדק ב־
+      <time datetime={source.accessedOn}>
+        <bdi>{source.accessedOn}</bdi>
+      </time>
+      . הנתונים מוצגים לפי <a href={source.license}>רישיון הלמ״ס</a>; העיבוד
+      והתצוגה אינם פרסום רשמי.
+    </p>
+  </section>
+  {panels.map(({ id, title, description, views, field, link }) => (
+    <section
+      class="panel catalog-data"
+      data-composition-panel={id}
+      aria-labelledby={id + '-title'}
+    >
+      <h2 id={id + '-title'}>{title}</h2>
+      <p>{description}</p>
+      <p>
+        <a href={link}>עמוד הנתונים במקור</a>
+      </p>
+      <button class="secondary" type="button" data-composition-download hidden>
+        {id === 'country'
+          ? 'הורדת ארצות הייצור לכל השנים כ־CSV'
+          : 'הורדת שני פילוחי הבעלות כ־CSV'}
+      </button>
+      {views.map(
+        (
+          { year, label, group, basis, denominator, sourceUrl, rows },
+          index,
+        ) => (
+          <details open={index === 0}>
+            <summary>
+              <bdi>{label}</bdi>
+            </summary>
+            <p>
+              {basis}: <bdi>{number.format(denominator)}</bdi>.
+            </p>
+            <div
+              class="table-scroll"
+              role="region"
+              aria-label={`${title}: ${label}`}
+              tabindex="0"
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{field}</th>
+                    <th scope="col">נתח שפורסם</th>
+                  </tr>
+                </thead>
+                <tbody
+                  data-composition-values
+                  data-year={year}
+                  data-group={group}
+                  data-population={basis}
+                  data-denominator={denominator}
+                  data-source={sourceUrl}
+                >
+                  {rows.map(({ category, tenths }) => (
+                    <tr data-share-tenths={tenths}>
+                      <th scope="row">{category}</th>
+                      <td>
+                        <bdi>{percentage.format(tenths / 1000)}</bdi>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        ),
+      )}
+    </section>
+  ))}
+</Site>
+<script>
+  import '../../../ui/cbs-fleet-composition';
+</script>
+<style>
+  details {
+    border-block-start: 1px solid var(--line);
+    margin-block-start: 0.7rem;
+    padding-block: 0.55rem;
+  }
+  summary {
+    cursor: pointer;
+  }
+</style>
