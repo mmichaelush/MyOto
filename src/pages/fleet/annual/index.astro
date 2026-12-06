@@ -1,0 +1,508 @@
+---
+import Site from '../../../layouts/Site.astro';
+import {
+  annualFleetAgeAndTransferSource as detailSource,
+  annualFleetFlowSource as flowSource,
+  annualFleetSource as source,
+} from '../../../data/cbs-annual-fleet';
+import {
+  annualFleetAgeAndTransferViews,
+  annualFleetFlowViews,
+  annualStockViews,
+  annualTrendViews,
+} from '../../../domain/cbs-annual-fleet';
+import '../../../styles/catalog.css';
+
+const detail = annualFleetAgeAndTransferViews();
+const decimal = new Intl.NumberFormat('he-IL', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const stock = annualStockViews();
+const trend = annualTrendViews();
+const flow = annualFleetFlowViews();
+const flowMax = Math.max(
+  1,
+  ...flow.flatMap(({ added, removed }) => [added, removed]),
+);
+const signed = new Intl.NumberFormat('he-IL', { signDisplay: 'exceptZero' });
+const growthFormat = new Intl.NumberFormat('he-IL', {
+  style: 'percent',
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+  signDisplay: 'exceptZero',
+});
+const base = import.meta.env.BASE_URL;
+const integer = new Intl.NumberFormat('he-IL');
+const percent = new Intl.NumberFormat('he-IL', {
+  style: 'percent',
+  maximumFractionDigits: 2,
+});
+---
+
+<Site title="מצבת כלי הרכב לפי סוג והנעה">
+  <section
+    class="panel catalog-heading"
+    id="annual-fleet"
+    data-publisher={source.publisher}
+    data-title={source.title}
+    data-edition={source.edition}
+    data-published={source.publishedAt}
+    data-accessed={source.accessedAt}
+    data-source-url={source.url}
+    data-license={source.license}
+    data-population={source.population}
+  >
+    <p>
+      <a href={base + 'fleet/'}>לסטטיסטיקת הקטלוג של משרד התחבורה</a>
+    </p>
+    <h1>מצבת כלי הרכב לפי סוג והנעה</h1>
+    <p>
+      מצבת סוף שנה לפי הלמ״ס, לא רישומים חדשים ולא ספירה חיה. האחוזים בפילוח
+      ההנעה חושבו מתוך מצבת סוף השנה של הקבוצה והשנה שמוצגות בו.
+    </p>
+    <p>
+      {source.publisher}, <a href={source.url}>{source.title}</a>, פרסום{' '}
+      <bdi>{source.edition}</bdi> מ־
+      <time datetime={source.publishedAt}>
+        <bdi>{source.publishedAt}</bdi>
+      </time>
+      ; נבדק ב־
+      <time datetime={source.accessedAt}>
+        <bdi>{source.accessedAt}</bdi>
+      </time>
+      . הספירות נלקחו כלשונן בהתאם ל
+      <a href={source.license}>רישיון השימוש של הלמ״ס</a>; התצוגה והאחוזים הם
+      עיבוד של MyOto ואינם פרסום רשמי של הלמ״ס.
+    </p>
+    <p>
+      <a href="#annual-flow">לתוספות וגריעות מהמצבה, 2023–2025</a>
+    </p>
+    <p>
+      <a href="#annual-age">לגיל המצבה לפי סוג רכב</a> ·{' '}
+      <a href="#annual-transfers">לכלי רכב ששינו בעלות</a>
+    </p>
+  </section>
+
+  <section class="panel catalog-data">
+    <h2>סוגי הנעה בסוף 2025</h2>
+    <p>
+      לוח א כולל נתוני הנעה לפי סוג רכב. היברידי כאן כולל רגיל ונטען יחד. מקף
+      הוא תא שהמקור לא פרסם כמספר. סכום המספרים שפורסמו בכל סוג רכב תואם לסך
+      הקבוצה.
+    </p>
+    <label class="control annual-selector" hidden id="annual-stock-selector">
+      סוג רכב
+      <select id="annual-stock-type">
+        {stock.map(({ id, name }) => (
+          <option value={id}>{name}</option>
+        ))}
+      </select>
+    </label>
+    <button type="button" class="secondary" id="annual-stock-export" hidden>
+      הורדת הפילוח הנבחר כ־CSV
+    </button>
+    {stock.map(({ id, name, denominator, shown, remainder, rows }) => (
+      <details class="annual-panel" data-annual-type={id} open={id === 'all'}>
+        <summary>
+          {name} · <bdi>{integer.format(denominator)}</bdi>
+        </summary>
+        <p>
+          סך כלי הרכב בקבוצה: <bdi>{integer.format(denominator)}</bdi> · נכללו
+          בספירות ההנעה המספריות: <bdi>{integer.format(shown)}</bdi> · לא
+          מוסברים בספירות: <bdi>{integer.format(remainder)}</bdi>.
+        </p>
+        <div
+          class="table-scroll"
+          role="region"
+          aria-label={`סוגי הנעה: ${name}`}
+          tabindex="0"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">סוג הנעה</th>
+                <th scope="col">כלי רכב</th>
+                <th scope="col">נתח מהקבוצה</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ label, count, share }) => (
+                <tr
+                  data-cbs-row
+                  data-year="2025"
+                  data-group={name}
+                  data-metric={label}
+                  data-count={count ?? undefined}
+                  data-denominator={denominator}
+                  data-shown={shown}
+                  data-remainder={remainder}
+                  data-source-part="table-a"
+                >
+                  <th scope="row">{label}</th>
+                  <td>
+                    <bdi>{count === null ? '—' : integer.format(count)}</bdi>
+                  </td>
+                  <td>
+                    {share !== null && (
+                      <meter min="0" max="1" value={share} aria-hidden="true" />
+                    )}{' '}
+                    <bdi>{share === null ? '—' : percent.format(share)}</bdi>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    ))}
+  </section>
+
+  <section class="panel catalog-data" id="annual-trend">
+    <h2>חשמל והיברידי לאורך השנים</h2>
+    <p>
+      תרשים 3 מפריד בין חשמלי, היברידי רגיל והיברידי נטען ברמת כלל כלי הרכב.
+      המכנה הוא מצבת סוף השנה המתאימה מלוח ב. יתר המצבה כוללת סוגי הנעה שלא
+      מוצגים בטבלה זו, ולא נתונים חסרים. אין פילוח של היברידי רגיל ונטען לפי סוג
+      רכב.
+    </p>
+    <button type="button" class="secondary" id="annual-trend-export" hidden>
+      הורדת נתוני המגמה כ־CSV
+    </button>
+    {trend.map(({ year, denominator, shown, remainder, rows }) => (
+      <details class="annual-panel" open={year === 2025}>
+        <summary>
+          <bdi>{year}</bdi> · מצבה כוללת{' '}
+          <bdi>{integer.format(denominator)}</bdi>
+        </summary>
+        <p>
+          נכללו בשלושת סוגי ההנעה המוצגים: <bdi>{integer.format(shown)}</bdi> ·
+          יתר המצבה: <bdi>{integer.format(remainder)}</bdi>.
+        </p>
+        <div
+          class="table-scroll"
+          role="region"
+          aria-label={`חשמלי והיברידי בשנת ${year}`}
+          tabindex="0"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">סוג הנעה</th>
+                <th scope="col">כלי רכב</th>
+                <th scope="col">נתח מכלל המצבה</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ label, count, share }) => (
+                <tr
+                  data-cbs-row
+                  data-year={year}
+                  data-group="כל סוגי הרכב"
+                  data-metric={label}
+                  data-count={count ?? undefined}
+                  data-denominator={denominator}
+                  data-shown={shown}
+                  data-remainder={remainder}
+                  data-source-part="figure-3-and-table-b"
+                >
+                  <th scope="row">{label}</th>
+                  <td>
+                    <bdi>{count === null ? '—' : integer.format(count)}</bdi>
+                  </td>
+                  <td>
+                    <bdi>{share === null ? '—' : percent.format(share)}</bdi>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    ))}
+  </section>
+
+  <section
+    class="panel catalog-data"
+    id="annual-flow"
+    aria-labelledby="annual-flow-title"
+    data-population={flowSource.population}
+    data-stock-table-url={flowSource.stockTableUrl}
+    data-stock-table-reference={flowSource.stockTableReference}
+  >
+    <h2 id="annual-flow-title">תוספות וגריעות ממצבת הרכב הפעילה, 2023–2025</h2>
+    <p>
+      {flowSource.population}. הפתיחה היא מצבת 31 בדצמבר בשנה הקודמת והסגירה היא
+      מצבת 31 בדצמבר בשנת הייחוס. התוספות והגריעות נספרות במהלך השנה. שיעור
+      השינוי מחושב ביחס למצבת הפתיחה.
+    </p>
+    <p>
+      תוספות אינן מכירות או רישומים חדשים בלבד. גריעות יכולות לכלול גם הפקדה אצל
+      סוחר, ואינן מעידות בהכרח על ירידה קבועה מהכביש. מוצג הסך הארצי לכל סוגי
+      הרכב, ללא פילוח לפי סוג רכב או אופן הכניסה למצבה.
+    </p>
+    <p>
+      התנועות הן מהודעות הלמ״ס המצוינות לצד כל שנה. ספירות הפתיחה והסגירה אומתו
+      מול{' '}
+      <a href={flowSource.stockTableUrl}>{flowSource.stockTableReference}</a>.
+    </p>
+    <button type="button" class="secondary" id="annual-flow-export" hidden>
+      הורדת תוספות וגריעות כ־CSV
+    </button>
+    <ul class="flow-chart" aria-label="השוואת תוספות וגריעות לפי שנה">
+      {flow.map(({ year, added, removed }) => (
+        <li>
+          <strong>
+            <bdi>{year}</bdi>
+          </strong>
+          <div>
+            <span>
+              נוספו: <bdi>{integer.format(added)}</bdi>
+            </span>
+            <meter min="0" max={flowMax} value={added} aria-hidden="true" />
+          </div>
+          <div>
+            <span>
+              נגרעו: <bdi>{integer.format(removed)}</bdi>
+            </span>
+            <meter min="0" max={flowMax} value={removed} aria-hidden="true" />
+          </div>
+        </li>
+      ))}
+    </ul>
+    <div
+      class="table-scroll"
+      role="region"
+      aria-label="תנועות שנתיות במצבת הרכב"
+      tabindex="0"
+    >
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">שנה</th>
+            <th scope="col">מצבת פתיחה</th>
+            <th scope="col">נוספו</th>
+            <th scope="col">נגרעו</th>
+            <th scope="col">שינוי נטו</th>
+            <th scope="col">מצבת סגירה</th>
+            <th scope="col">שיעור שינוי</th>
+            <th scope="col">מקור שנתי</th>
+          </tr>
+        </thead>
+        <tbody>
+          {flow.map(
+            ({
+              year,
+              opening,
+              added,
+              removed,
+              net,
+              closing,
+              growth,
+              edition,
+              publishedAt,
+              url,
+            }) => (
+              <tr
+                data-cbs-flow-row
+                data-year={year}
+                data-opening={opening}
+                data-added={added}
+                data-removed={removed}
+                data-net={net}
+                data-closing={closing}
+                data-growth={growth}
+                data-edition={edition}
+                data-published={publishedAt}
+                data-source-url={url}
+              >
+                <th scope="row">
+                  <bdi>{year}</bdi>
+                </th>
+                <td>
+                  <bdi>{integer.format(opening)}</bdi>
+                </td>
+                <td>
+                  <bdi>{integer.format(added)}</bdi>
+                </td>
+                <td>
+                  <bdi>{integer.format(removed)}</bdi>
+                </td>
+                <td>
+                  <bdi>{signed.format(net)}</bdi>
+                </td>
+                <td>
+                  <bdi>{integer.format(closing)}</bdi>
+                </td>
+                <td>
+                  <bdi>{growthFormat.format(growth)}</bdi>
+                </td>
+                <td>
+                  <a href={url}>
+                    הודעת הלמ״ס <bdi>{edition}</bdi>
+                  </a>
+                </td>
+              </tr>
+            ),
+          )}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section class="panel catalog-data" id="annual-age">
+    <h2>גיל ממוצע של כלי רכב לפי סוג</h2>
+    <p>
+      גיל בשנים במצבת סוף השנה. הממוצע הכולל הוא ממוצע לכלי רכב, לא ממוצע של
+      ממוצעי הסוגים.
+    </p>
+    <p>
+      הלמ״ס, {detailSource.reference}:{' '}
+      <a href={detailSource.ageUrl}>לוח 3: גיל ממוצע</a>,{' '}
+      <a href={flowSource.stockTableUrl}>לוח 1: גודל המצבה</a>.
+    </p>
+    <button type="button" class="secondary" id="annual-age-export" hidden>
+      הורדת גיל ממוצע כ־CSV
+    </button>
+    <div
+      class="table-scroll"
+      role="region"
+      aria-label="גיל ממוצע לפי סוג רכב"
+      tabindex="0"
+    >
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">סוג רכב</th>
+            <th scope="col">גיל ממוצע, 2024</th>
+            <th scope="col">גיל ממוצע, 2025</th>
+          </tr>
+        </thead>
+        <tbody>
+          {detail.map(
+            ({ id, name, stock2024, stock2025, age2024, age2025 }) => (
+              <tr
+                data-detail-type={id}
+                data-stock2024={stock2024}
+                data-stock2025={stock2025}
+                data-age2024={age2024}
+                data-age2025={age2025}
+              >
+                <th scope="row">{name}</th>
+                <td>
+                  <bdi>{decimal.format(age2024)}</bdi>
+                </td>
+                <td>
+                  <bdi>{decimal.format(age2025)}</bdi>
+                </td>
+              </tr>
+            ),
+          )}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel catalog-data" id="annual-transfers">
+    <h2>כלי רכב ששינו בעלות ב־2025</h2>
+    <p>
+      כלי רכב במצבת סוף 2025 ששינו בעלות לפחות פעם אחת באותה שנה; רכב נספר פעם
+      אחת, גם אם שינה בעלות יותר מפעם אחת. זה אינו מספר העסקאות. השיעור מתוך
+      מצבת סוף 2025 של אותו סוג רכב.
+    </p>
+    <p>
+      הלמ״ס, {detailSource.reference}:{' '}
+      <a href={detailSource.transferUrl}>לוח 14: כלי רכב ששינו בעלות</a>,{' '}
+      <a href={detailSource.transferConfirmationUrl}>הודעת הלמ״ס על 2025</a>.
+      כותרת קובץ הלוח מציינת 2024 בטעות; שורות הנתונים וההודעה מתייחסות ל־2025.
+    </p>
+    <button type="button" class="secondary" id="annual-transfers-export" hidden>
+      הורדת כלי רכב ששינו בעלות כ־CSV
+    </button>
+    <div
+      class="table-scroll"
+      role="region"
+      aria-label="כלי רכב ששינו בעלות לפי סוג"
+      tabindex="0"
+    >
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">סוג רכב</th>
+            <th scope="col">כלי רכב ששינו בעלות</th>
+            <th scope="col">מצבת סוף 2025</th>
+            <th scope="col">שיעור מהמצבה</th>
+          </tr>
+        </thead>
+        <tbody>
+          {detail.map(({ id, name, stock2025, transferred, transferShare }) => (
+            <tr
+              data-detail-type={id}
+              data-transferred={transferred}
+              data-stock2025={stock2025}
+              data-share={(100 * transferShare).toFixed(1)}
+            >
+              <th scope="row">{name}</th>
+              <td>
+                <bdi>{integer.format(transferred)}</bdi>
+              </td>
+              <td>
+                <bdi>{integer.format(stock2025)}</bdi>
+              </td>
+              <td>
+                <bdi>{decimal.format(100 * transferShare)}%</bdi>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</Site>
+
+<script>
+  import '../../../ui/cbs-annual-fleet';
+</script>
+
+<style>
+  .annual-panel {
+    border-block-start: 1px solid var(--line);
+    margin-block-start: 0.8rem;
+    padding-block: 0.6rem;
+  }
+  .annual-panel summary {
+    cursor: pointer;
+  }
+  .annual-selector {
+    max-inline-size: 20rem;
+    margin-block: 0.7rem;
+  }
+  meter {
+    width: 4rem;
+  }
+  .flow-chart {
+    list-style: none;
+    padding: 0;
+  }
+  .flow-chart li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.35rem 0.8rem;
+    border-block-start: 1px solid var(--line);
+    padding-block: 0.6rem;
+  }
+  .flow-chart strong {
+    grid-column: 1 / -1;
+  }
+  .flow-chart meter {
+    display: block;
+    inline-size: 100%;
+    margin-block-start: 0.2rem;
+  }
+  #annual-flow th,
+  #annual-flow td {
+    white-space: nowrap;
+  }
+  [hidden] {
+    display: none !important;
+  }
+</style>

@@ -7,6 +7,11 @@ import {
   type SpecialtySource,
 } from '../../domain/specialty-catalog';
 import { resources } from '../../data/sources';
+import {
+  personalImportMinimum,
+  personalImportPopulation,
+  personalImportStatistics,
+} from '../../domain/personal-import-statistics';
 import '../../styles/catalog.css';
 
 export function getStaticPaths() {
@@ -27,6 +32,12 @@ const categories = [
   ...new Set(snapshot.rows.map(([, , category]) => category).filter(Boolean)),
 ].sort((a, b) => a.localeCompare(b, 'he'));
 const common = [...snapshot.rows].sort((a, b) => b[4] - a[4]).slice(0, 60);
+const importStats =
+  source === 'personalImport' ? personalImportStatistics(snapshot) : null;
+const percent = new Intl.NumberFormat('he-IL', {
+  style: 'percent',
+  maximumFractionDigits: 1,
+});
 ---
 
 <Site title={`קטלוג ${title}`}>
@@ -91,6 +102,110 @@ const common = [...snapshot.rows].sort((a, b) => b[4] - a[4]).slice(0, 60);
     </form>
     <p id="specialty-status" role="status"></p>
   </section>
+  {source === 'personalImport' && (
+    <section
+      class="panel catalog-data"
+      id="personal-import-statistics"
+      data-source-total={importStats?.observed ?? undefined}
+      data-source-url={resources.personalImport.url}
+      data-source-revision={snapshot.updatedAt}
+      data-population={personalImportPopulation}
+    >
+      <h2>פילוח כלי רכב ביבוא אישי</h2>
+      {importStats?.observed === null ? (
+        <p>
+          הפילוח אינו מוצג כי בצילום יש פחות מ־{personalImportMinimum} רשומות.
+        </p>
+      ) : importStats ? (
+        <>
+          <p>
+            {personalImportPopulation}:{' '}
+            <bdi>{count.format(importStats.observed)}</bdi>. גרסת מקור:{' '}
+            <time datetime={snapshot.updatedAt}>
+              <bdi>{snapshot.updatedAt.slice(0, 10)}</bdi>
+            </time>
+            .
+          </p>
+          <p>
+            האחוזים הם מתוך כלל הרשומות בצילום זה, לא מתוך כלל כלי הרכב בישראל.
+            שנת הייצור אינה שנת היבוא. סיווג הרכב אינו סוג היבוא (חדש או משומש).
+            מקור ותאריך צילום אינם זהים; מועד המשיכה לא נשמר בצילום זה.
+          </p>
+          <p>
+            בפילוח ובייצוא הזה קבוצות קטנות מקובצות עם קבוצות נוספות כדי שלא
+            יופיעו בנפרד. לעיתים גם הכיסוי המדויק לא יוצג. הפילוח קבוע ואינו
+            משתנה לפי המסננים של קטלוג הדגמים למטה. קטלוג הדגמים והמקור הציבורי
+            מציגים נתונים בנפרד; הקיבוץ אינו מבטיח הסתרה בהם.
+          </p>
+          {importStats.dimensions.some(({ rows }) => rows.length > 0) && (
+            <button type="button" class="secondary" data-import-export hidden>
+              הורדת פילוח יבוא אישי כ־CSV
+            </button>
+          )}
+          {importStats.dimensions.map((dimension) => (
+            <details class="import-breakdown">
+              <summary>{dimension.label}</summary>
+              {dimension.coverage ? (
+                <p>
+                  ערך ידוע ב־<bdi>{count.format(dimension.coverage.known)}</bdi>{' '}
+                  רשומות · חסר או לא תקין ב־
+                  <bdi>{count.format(dimension.coverage.unknown)}</bdi> רשומות.
+                </p>
+              ) : (
+                <p>
+                  הכיסוי המדויק לא מוצג משום שערכים חסרים או לא תקינים נכללו
+                  בקבוצה משולבת.
+                </p>
+              )}
+              {dimension.rows.length ? (
+                <div
+                  class="table-scroll"
+                  role="region"
+                  aria-label={`פילוח לפי ${dimension.label}`}
+                  tabindex="0"
+                >
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">{dimension.label}</th>
+                        <th scope="col">רשומות</th>
+                        <th scope="col">חלק מהמקור</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {dimension.rows.map((row) => (
+                        <tr
+                          data-import-row
+                          data-dimension={dimension.id}
+                          data-group-kind={row.kind}
+                          data-count={row.count}
+                          data-share={row.shareOfSource}
+                          data-known={dimension.coverage?.known}
+                          data-unknown={dimension.coverage?.unknown}
+                        >
+                          <th scope="row">{row.value}</th>
+                          <td>
+                            <bdi>{count.format(row.count)}</bdi>
+                          </td>
+                          <td>
+                            <bdi>{percent.format(row.shareOfSource)}</bdi>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p>אין קבוצות זמינות להצגה בפילוח הזה.</p>
+              )}
+            </details>
+          ))}
+        </>
+      ) : (
+        <p>ספירת קבוצות הפילוח אינה תואמת לספירת המקור. הפילוח אינו זמין.</p>
+      )}
+    </section>
+  )}
   <section class="panel catalog-data">
     <h2 id="specialty-heading">תוצרים ודגמים בקבוצות הגדולות</h2>
     <div
@@ -126,6 +241,7 @@ const common = [...snapshot.rows].sort((a, b) => b[4] - a[4]).slice(0, 60);
 </Site>
 
 <script>
+  import '../../ui/personal-import-statistics';
   import { normalizeCatalogTerm } from '../../presentation/catalog-search';
   import type { SpecialtyRow } from '../../domain/specialty-catalog';
   import { element } from '../../ui/dom';
@@ -234,6 +350,13 @@ const common = [...snapshot.rows].sort((a, b) => b[4] - a[4]).slice(0, 60);
 </script>
 
 <style>
+  .import-breakdown {
+    border-block-start: 1px solid var(--line);
+    padding-block: 0.65rem;
+  }
+  .import-breakdown summary {
+    cursor: pointer;
+  }
   nav {
     display: flex;
     flex-wrap: wrap;

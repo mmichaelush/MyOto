@@ -100,7 +100,9 @@ test('opens a legacy link, renders safe text, saves and exports', async ({
     .getByRole('button', { name: /הסרת .* מרשימת חיפושים אחרונים/ })
     .click();
   const registration = page.getByRole('heading', { name: 'רישוי ובעלות' });
-  await expect(registration.locator('..')).toContainText('סוג בעלות ראשונה');
+  await expect(registration.locator('..')).toContainText(
+    'סוג הבעלות ברישום המוקדם ביותר במקור',
+  );
   await expect(registration.locator('..')).toContainText(
     'לא נמצאה קריאת ריקול פתוחה במאגר ההגבלות',
   );
