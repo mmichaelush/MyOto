@@ -328,25 +328,63 @@ const percent = new Intl.NumberFormat('he-IL', {
           'טעינת הקטלוג נכשלה. אפשר לשנות את החיפוש ולנסות שוב.';
     }
   }
-  const params = new URLSearchParams(location.search);
-  for (const key of ['query', 'year', 'category', 'family']) {
-    const control = form.elements.namedItem(key) as
-      HTMLInputElement | HTMLSelectElement;
-    if (!control) continue;
-    const value = (params.get(key) ?? '').slice(0, 100);
-    if (
-      control instanceof HTMLInputElement ||
-      [...control.options].some((item) => item.value === value)
-    )
-      control.value = value;
+  const controls = ['query', 'year', 'category', 'family'].map(
+    (key) => [key, form.elements.namedItem(key)] as const,
+  );
+
+  function restoreFilters() {
+    const params = new URLSearchParams(location.search);
+    for (const [key, control] of controls) {
+      if (control instanceof HTMLInputElement) {
+        control.value = (params.get(key) ?? '').slice(0, control.maxLength);
+      } else if (control instanceof HTMLSelectElement) {
+        const requested = params.get(key) ?? '';
+        control.value = [...control.options].some(
+          (option) => option.value === requested,
+        )
+          ? requested
+          : '';
+      }
+    }
   }
+
+  function applyFilters() {
+    const url = new URL(location.href);
+    for (const [key, control] of controls) {
+      const value =
+        control instanceof HTMLInputElement
+          ? normalizeCatalogTerm(control.value)
+            ? control.value.trim()
+            : ''
+          : control instanceof HTMLSelectElement
+            ? control.value
+            : '';
+      const previous = url.searchParams.getAll(key);
+      if (value && (previous.length !== 1 || previous[0] !== value)) {
+        url.searchParams.set(key, value);
+      } else if (!value && previous.length) {
+        url.searchParams.delete(key);
+      }
+    }
+    // Keep the existing entry and its fragment while filters are edited.
+    if (url.href !== location.href)
+      history.replaceState(history.state, '', url);
+    void filter();
+  }
+
+  function applyLocation() {
+    restoreFilters();
+    applyFilters();
+  }
+
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    void filter();
+    applyFilters();
   });
-  form.addEventListener('input', () => void filter());
+  form.addEventListener('input', applyFilters);
+  window.addEventListener('popstate', applyLocation);
   form.hidden = false;
-  void filter();
+  applyLocation();
 </script>
 
 <style>
