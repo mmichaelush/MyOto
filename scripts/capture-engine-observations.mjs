@@ -38,6 +38,7 @@ export async function captureEngineObservations({
   wait = setTimeout,
   pageSize = scanLimit,
   inspectPlan,
+  signal,
 }) {
   if (
     !output ||
@@ -54,10 +55,12 @@ export async function captureEngineObservations({
       const url = new URL(action, 'https://data.gov.il/api/3/action/');
       url.search = new URLSearchParams(query);
       for (let attempt = 0; ; attempt++) {
+        signal?.throwIfAborted();
         reserveRequest?.();
         try {
+          const timeout = AbortSignal.timeout(30000);
           const response = await fetcher(url, {
-            signal: AbortSignal.timeout(30000),
+            signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
             redirect: 'error',
           });
           if (!response.ok)
@@ -67,6 +70,7 @@ export async function captureEngineObservations({
             throw new Error('Unexpected CKAN response');
           return body.result;
         } catch (error) {
+          signal?.throwIfAborted();
           if (attempt >= 2) throw error;
           await wait(800 * 2 ** attempt);
         }
@@ -204,7 +208,9 @@ export async function captureEngineObservations({
       while (offset < total) {
         if (offset) await wait(500);
         const limit = Math.min(pageSize, total - offset);
-        processPage(await rows(undefined, offset, limit), limit, true);
+        const fetched = await rows(undefined, offset, limit);
+        signal?.throwIfAborted();
+        processPage(fetched, limit, true);
       }
       if (!session && (await revision()) !== before)
         throw new Error('Engine registry revision changed during capture');
@@ -233,6 +239,7 @@ export async function captureEngineObservations({
     } else {
       observations = mapRows(await rows());
     }
+    signal?.throwIfAborted();
     const verified = [...verifiedEngineRows(observations)].map(
       ([vin, row]) => ({
         vin,

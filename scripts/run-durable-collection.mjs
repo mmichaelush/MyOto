@@ -118,6 +118,7 @@ export async function runDurableCollection({
   fleet,
   planPath,
   passphrase,
+  signal,
   captureHeavy = captureEngineObservations,
   capturePrivate = capturePrivateHistory,
   promote = promoteCollection,
@@ -132,6 +133,7 @@ export async function runDurableCollection({
     /[\r\n\0]/.test(passphrase)
   )
     throw new Error('Invalid durable collection options.');
+  signal?.throwIfAborted();
   const resolvedPlan = await realpath(planPath);
   assertOutsideGit(dirname(resolvedPlan));
   const plan = JSON.parse(await readFile(resolvedPlan, 'utf8'));
@@ -171,6 +173,7 @@ export async function runDurableCollection({
       });
       locks.push({ path, handle });
     }
+    signal?.throwIfAborted();
     const baseline = await readLatestComplete(primary);
     const expectedKeys =
       fleet === 'heavy' ? 'heavy' : 'history_1,private_cars_1';
@@ -188,8 +191,14 @@ export async function runDurableCollection({
     const output = join(temporary, filename);
     const result =
       fleet === 'private'
-        ? await capturePrivate({ path: output, resume: resolvedPlan })
-        : await captureHeavy({ output, full: true, resume: resolvedPlan });
+        ? await capturePrivate({ path: output, resume: resolvedPlan, signal })
+        : await captureHeavy({
+            output,
+            full: true,
+            resume: resolvedPlan,
+            signal,
+          });
+    signal?.throwIfAborted();
     if (result.status === 'unchanged') return { status: 'unchanged' };
     const handoff = JSON.parse(
       await readFile(output + '.receipt.json', 'utf8'),
@@ -200,12 +209,15 @@ export async function runDurableCollection({
       passphrase,
       temporary,
     );
+    signal?.throwIfAborted();
     const latest = await promote({
       ...handoff,
       primary,
       backup,
       ciphertext: encrypted,
+      signal,
       async verifyRestore(backupAsset, manifest) {
+        signal?.throwIfAborted();
         const staging = await mkdtemp(join(backup, 'restore-staging-'));
         try {
           await chmod(staging, 0o700);
@@ -215,6 +227,7 @@ export async function runDurableCollection({
             passphrase,
             staging,
           );
+          signal?.throwIfAborted();
           return await collectionEvidence(fleet, path, manifest);
         } finally {
           await rm(staging, { recursive: true, force: true });
@@ -240,15 +253,27 @@ export async function runDurableCollection({
 }
 
 if (import.meta.main) {
+  const stop = new AbortController();
+  const cancel = () => stop.abort(new Error('Collection interrupted.'));
+  process.once('SIGINT', cancel);
+  process.once('SIGTERM', cancel);
   try {
     const [fleet, planPath] = process.argv.slice(2);
     const passphrase = process.env.SNAPSHOT_PASSPHRASE;
     delete process.env.SNAPSHOT_PASSPHRASE;
-    const result = await runDurableCollection({ fleet, planPath, passphrase });
+    const result = await runDurableCollection({
+      fleet,
+      planPath,
+      passphrase,
+      signal: stop.signal,
+    });
     // Do not publish private paths, identifiers, data or low-level provider errors.
     console.log(JSON.stringify({ status: result.status }));
   } catch {
     console.error('Durable collection stopped without promoting partial data.');
-    process.exitCode = 1;
+    process.exitCode = stop.signal.aborted ? 130 : 1;
+  } finally {
+    process.off('SIGINT', cancel);
+    process.off('SIGTERM', cancel);
   }
 }

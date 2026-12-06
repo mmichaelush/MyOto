@@ -156,6 +156,49 @@ test('heavy collector rejects projection or resource identity changes and unchan
   ).resolves.toEqual({ status: 'unchanged' });
   expect(unchanged.attempts).toEqual([]);
 });
+test('a revision change at the final metadata recheck leaves no export or receipt', async () => {
+  await writePlan();
+  const original = provider();
+  const newer = provider({ changed: true });
+  await expect(
+    capture((url, options) =>
+      (original.attempts.length === 2 && url.pathname.endsWith('resource_show')
+        ? newer
+        : original
+      ).fetcher(url, options),
+    ),
+  ).rejects.toThrow(/changed|revision/i);
+  expect(original.attempts).toEqual([0, 2]);
+  await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(readFile(output + '.receipt.json')).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+});
+
+test('cancellation keeps committed pages and charges the attempted page without retrying it', async () => {
+  await writePlan();
+  const stop = new AbortController();
+  const fixtureApi = provider();
+  await expect(
+    capture(
+      async (url, options) => {
+        const response = await fixtureApi.fetcher(url, options);
+        if (fixtureApi.attempts.at(-1) === 2)
+          stop.abort(new Error('Cancelled fixture'));
+        return response;
+      },
+      { signal: stop.signal },
+    ),
+  ).rejects.toThrow('Cancelled fixture');
+  expect(fixtureApi.attempts).toEqual([0, 2]);
+  await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
+  const followup = provider();
+  await capture(followup.fetcher);
+  expect(followup.attempts).toEqual([2]);
+  const receipt = JSON.parse(await readFile(output + '.receipt.json', 'utf8'));
+  expect(receipt.receipt.requests).toBe(5);
+});
+
 test('heavy request exhaustion survives process restarts', async () => {
   await writePlan({ requestLimit: 3 });
   await expect(capture(provider({ fail: true }).fetcher)).rejects.toThrow(
@@ -259,6 +302,58 @@ test.skipIf(process.env.MYOTO_TEST_GPG !== '1')(
   },
 );
 
+test('abort during backup restore leaves the previous baseline and releases both run leases', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  const options = durable({ crypt: fixtureCrypt });
+  const baseline = await runDurableCollection(options);
+  const stop = new AbortController();
+  await expect(
+    runDurableCollection({
+      ...options,
+      signal: stop.signal,
+      captureHeavy: (options) =>
+        capture(provider({ changed: true }).fetcher, options),
+      async crypt(args, passphrase) {
+        await fixtureCrypt(args, passphrase);
+        if (args.includes('--decrypt'))
+          stop.abort(new Error('Cancelled restore'));
+      },
+    }),
+  ).rejects.toThrow('Cancelled restore');
+  expect((await readLatestComplete(primary)).id).toBe(baseline.manifest);
+  expect(
+    (await readdir(primary)).filter((name) => /lock|staging/.test(name)),
+  ).toEqual([]);
+  expect(
+    (await readdir(backup)).filter((name) => /lock|staging/.test(name)),
+  ).toEqual([]);
+});
+
+test('out of space while encrypting a completed export never attempts promotion', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  const options = durable({ crypt: fixtureCrypt });
+  const baseline = await runDurableCollection(options);
+  let reachedPromotion = false;
+  await expect(
+    runDurableCollection({
+      ...options,
+      captureHeavy: (options) =>
+        capture(provider({ changed: true }).fetcher, options),
+      async crypt() {
+        throw Object.assign(new Error('No fixture space'), { code: 'ENOSPC' });
+      },
+      async promote() {
+        reachedPromotion = true;
+      },
+    }),
+  ).rejects.toMatchObject({ code: 'ENOSPC' });
+  expect(reachedPromotion).toBe(false);
+  expect((await readLatestComplete(primary)).id).toBe(baseline.manifest);
+  expect(
+    (await readdir(primary)).filter((name) => /lock|staging/.test(name)),
+  ).toEqual([]);
+});
+
 test('same-volume plan is rejected before provider access', async () => {
   await writePlan({ checkpointPerGeneration: true });
   let entered = false;
@@ -345,13 +440,18 @@ test('verifies backup and stages a hash-bound handoff accepted by the warehouse'
   }
 });
 
-test.skipIf(process.env.MYOTO_TEST_GPG !== '1')(
-  'restores genuine GPG private SQLite with the production tables and source revisions',
-  async () => {
+const privateRestoreCases = [
+  ['authenticated fixture', fixtureCrypt],
+  ...(process.env.MYOTO_TEST_GPG === '1' ? [['GPG', undefined]] : []),
+];
+test.each(privateRestoreCases)(
+  'restores private SQLite with the production tables and source revisions (%s)',
+  async (_name, crypt) => {
     await writePlan({ fleet: 'private', checkpointPerGeneration: true });
     const result = await runDurableCollection(
       durable({
         fleet: 'private',
+        ...(crypt && { crypt }),
         async capturePrivate({ path }) {
           const db = new DatabaseSync(path);
           try {

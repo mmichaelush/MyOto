@@ -684,6 +684,17 @@ export function vehicleViewModel(report: Report, today = new Date()) {
     const row = rule && fieldRow(rule, report, today);
     if (row) highlights.push(row);
   }
+  const singleMileage =
+    report.odometer.length === 1 ? report.odometer[0] : undefined;
+  if (singleMileage && !singleMileage.engineMatched)
+    highlights.push({
+      id: 'odometer-by-plate',
+      label: 'קריאת נסועה לפי לוחית',
+      text: `${new Intl.NumberFormat('he-IL').format(singleMileage.kilometers)} ק״מ`,
+      icon: 'gauge',
+      warning: 'זהות הרכב לקריאה זו לא אומתה',
+      help: 'הרשומה נמצאה לפי מספר רישוי בלבד. תאריך המדידה לא נמסר.',
+    });
   const params = licensingFeeParameters(report, today);
   const fee = estimatedLicensingFee(report, params, today);
   const schedule = effectiveFeeSchedule(today);
@@ -856,22 +867,20 @@ export function vehicleViewModel(report: Report, today = new Date()) {
         : [];
     })
     .filter((section) => section.groups.length);
-  const history = report.sources.history_1;
-  const mileage = [
-    ...new Set(
-      (history?.rows ?? [])
-        .map(({ kilometer_test_aharon }) => Number(kilometer_test_aharon))
-        .filter((value) => Number.isSafeInteger(value) && value > 0),
-    ),
-  ];
-  if (report.identity && mileage.length === 1)
+  if (report.odometer.length)
     tables.push({
       id: 'odometer-history',
-      title: 'היסטוריית קילומטרים',
+      title: 'קריאות נסועה ממאגר משרד התחבורה',
       icon: 'gauge',
-      labels: ['תאריך', 'קילומטרים', 'הפרש'],
-      rows: [['—', new Intl.NumberFormat('he-IL').format(mileage[0]), '—']],
-      note: 'קריאה אחרונה לפי מספר רישוי. המאגר אינו מוסר את תאריך הקריאה.',
+      labels: ['קריאת נסועה (ק״מ)', 'זיהוי המקור'],
+      rows: report.odometer.map(({ kilometers, engineMatched }) => [
+        new Intl.NumberFormat('he-IL').format(kilometers),
+        engineMatched ? 'התאמת מספר מנוע' : 'לפי לוחית בלבד, לא אומת',
+      ]),
+      note:
+        report.odometer.length > 1
+          ? 'נמצאו ערכים שונים לפי מספר רישוי. לא ניתן לקבוע מהי הקריאה האחרונה או מתי נמדדה כל קריאה.'
+          : 'קריאה לפי מספר רישוי. המאגר אינו מוסר את תאריך הקריאה.',
     });
   const primary = report.identity ? report.sources[report.identity] : undefined;
   const registration = report.fields.moed_aliya_lakvish;

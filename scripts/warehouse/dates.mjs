@@ -39,10 +39,14 @@ export function observedInstant(value) {
   return instant(value).toISOString();
 }
 
-export function measurementAfterObservation(measurement, observed) {
-  if (measurement === null) return false;
-  if (measurement.includes('T')) {
-    const [, , , minute, second, fraction] = time.exec(observed);
+// Date-only values carry civil-calendar precision but no independent zone.
+// Don't replace those dates with invented days, times or UTC offsets.
+export function definitelyLater(left, right) {
+  if (left === null || right === null) return false;
+  const leftTime = time.exec(left);
+  const rightTime = time.exec(right);
+  if (leftTime && rightTime) {
+    const [, , , minute, second, fraction] = rightTime;
     const precisionMs = fraction
       ? 10 ** (4 - fraction.length)
       : second
@@ -50,15 +54,16 @@ export function measurementAfterObservation(measurement, observed) {
         : minute
           ? 60_000
           : 3_600_000;
-    // A timestamp represents only the precision asserted by its source.
-    return (
-      instant(measurement).valueOf() >=
-      instant(observed).valueOf() + precisionMs
-    );
+    return instant(left).valueOf() >= instant(right).valueOf() + precisionMs;
   }
-  // A coarse date is future only when the whole indicated calendar period is later.
-  return measurement > observed.slice(0, measurement.length);
+  const precision = Math.min(
+    leftTime ? 10 : left.length,
+    rightTime ? 10 : right.length,
+  );
+  return left.slice(0, precision) > right.slice(0, precision);
 }
+
+export const measurementAfterObservation = definitelyLater;
 
 export function dateComparisonKey(value) {
   if (value === null) return null;

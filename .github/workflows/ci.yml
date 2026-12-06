@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,6 +36,18 @@ jobs:
           else
             echo 'upload=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Verify and install DuckDB CLI for the warehouse integration tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/myoto-duckdb.zip"
+          duckdb_dir="$RUNNER_TEMP/myoto-duckdb"
+          curl --fail --silent --show-error --location --proto '=https' --max-time 120 \
+            --output "$archive" https://github.com/duckdb/duckdb/releases/download/v1.5.6/duckdb_cli-linux-amd64.zip
+          echo "6e89deac1ebbc36eed0291caf8b567b030c7b86ac35998f71854e22b3c5d5e2f  $archive" | sha256sum --check -
+          unzip -q "$archive" duckdb -d "$duckdb_dir"
+          "$duckdb_dir/duckdb" -version
+          echo "MYOTO_DUCKDB=$duckdb_dir/duckdb" >> "$GITHUB_ENV"
       - run: npm run verify
       - run: node scripts/check-storage-budget.mjs
       - run: npx playwright install --with-deps chromium firefox webkit
@@ -55,3 +67,20 @@ jobs:
           name: myoto-preview
           path: dist
           retention-days: 7
+
+  python-research:
+    name: Python research validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install pinned DuckDB wheel
+        run: >-
+          python -m pip install --require-hashes --only-binary=:all:
+          -r scripts/archive-audit/requirements.txt
+      - run: python -m unittest discover -s scripts/archive-audit -v
+      - run: python -m unittest discover -s scripts/research -p 'test_local_mileage*.py' -v

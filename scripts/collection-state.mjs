@@ -245,9 +245,11 @@ export async function promoteCollection({
   plaintextBytes,
   schemaVersion,
   verifyRestore,
+  signal,
   device = defaultDevice,
   capacity = defaultCapacity,
 }) {
+  signal?.throwIfAborted();
   const sourcePlan = normalizedSourcePlan(receipt.sources);
   if (
     receipt.complete !== true ||
@@ -319,6 +321,7 @@ export async function promoteCollection({
       );
 
     for (const root of roots) {
+      signal?.throwIfAborted();
       const objects = await privateSubdirectory(root, 'objects');
       await stage(
         join(objects, encrypted.sha256 + '.encrypted'),
@@ -344,6 +347,7 @@ export async function promoteCollection({
     await verifyFile(backupAsset, encrypted);
 
     for (const root of roots) {
+      signal?.throwIfAborted();
       const manifests = await privateSubdirectory(root, 'manifests');
       const serialized = JSON.stringify(manifest) + '\n';
       await stage(
@@ -360,6 +364,8 @@ export async function promoteCollection({
     const temporary = join(roots[0], point + '.tmp-' + randomUUID());
     try {
       await writeDurable(temporary, JSON.stringify(manifest) + '\n');
+      // Atomic commit point: cancellation before this check keeps the prior baseline.
+      signal?.throwIfAborted();
       await rename(temporary, join(roots[0], point));
       await syncDirectory(roots[0]);
     } finally {
