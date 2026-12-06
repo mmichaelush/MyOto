@@ -1,0 +1,118 @@
+import { opendir, readFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+
+const root = process.argv[2] ?? 'dist';
+const staticExtensions = new Set([
+  '.css',
+  '.html',
+  '.ico',
+  '.jpg',
+  '.js',
+  '.png',
+  '.svg',
+  '.woff2',
+  '.xml',
+]);
+const textExtensions = new Set([
+  '.css',
+  '.csv',
+  '.html',
+  '.js',
+  '.json',
+  '.svg',
+  '.xml',
+]);
+const aggregatePath =
+  /^(?:(?:compare-models|engine-changes|engines|fleet|models|tires|vehicle-catalogs)\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.json|electric\/counts(?:-with-metadata)?\.csv|registrations\/20\d\d(?:-trend)?\.csv)$/;
+const metadataExport = 'electric/counts-with-metadata.csv';
+const metadataHeader = [
+  'מחוז',
+  'נפה',
+  'בעלות',
+  'כמות',
+  'מקור',
+  'מזהה משאב',
+  'עדכון מקור',
+  'מועד משיכה',
+  'אוכלוסייה',
+  'היקף הפילוח',
+  'סך החשמליים בצילום',
+  'ספירה עם פילוח חסר בצילום',
+  'מגבלת כיסוי',
+]
+  .map((name) => `"${name}"`)
+  .join(',');
+const credential =
+  /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{15,}|(?:AKIA|ASIA)[A-Z0-9]{16}|sk-(?:proj-)?[A-Za-z0-9_-]{24,})\b|\bhttps?:\/\/[^\s:@/]+:[^\s@/]+@[^\s/]+/;
+const identifier =
+  /^(?:mispar[ _-]?(?:rechev|manoa|shilda)|shilda|vin(?:_normalized)?|plate(?:_number)?|license[ _-]?plate|engine[ _-]?(?:serial|number)|מספר רישוי|מספר שלדה|מספר מנוע)$/i;
+const restrictedPath =
+  /(?:^|\/)(?:\.[^/]*|raw(?:-data)?|snapshots?|archives?|private-data|research-data)(?:\/|$)/i;
+const signature =
+  /^(?:504b0304|504b0506|504b0708|1f8b08|377abcaf271c|526172211a07|50415231|53514c69746520666f726d6174203300|4d594f544f2d57415245484f5553452d3100)/;
+
+function containsIdentifiers(value) {
+  if (!value || typeof value !== 'object') return false;
+  return Object.entries(value).some(
+    ([key, child]) => identifier.test(key) || containsIdentifiers(child),
+  );
+}
+
+let files = 0;
+let bytes = 0;
+async function walk(path = '') {
+  for await (const entry of await opendir(join(root, path))) {
+    const file = path + entry.name;
+    if (restrictedPath.test(file))
+      throw new Error('Restricted artifact path: ' + file);
+    if (entry.isDirectory()) {
+      await walk(file + '/');
+      continue;
+    }
+    const ext = extname(file);
+    if (
+      !entry.isFile() ||
+      !(
+        staticExtensions.has(ext) ||
+        aggregatePath.test(file) ||
+        file === 'release.json'
+      )
+    ) {
+      throw new Error('Unexpected artifact path or type: ' + file);
+    }
+    const contents = await readFile(join(root, file));
+    files++;
+    bytes += contents.length;
+    if (signature.test(contents.subarray(0, 18).toString('hex'))) {
+      throw new Error('Unexpected archive or database signature: ' + file);
+    }
+    if (!textExtensions.has(ext)) continue;
+    const text = contents.toString('utf8');
+    if (file === 'release.json') {
+      const marker = JSON.parse(text);
+      if (
+        Object.keys(marker).length !== 1 ||
+        !/^[a-f0-9]{40}$/.test(marker.revision)
+      )
+        throw new Error('Invalid public release marker.');
+    }
+    if (credential.test(text))
+      throw new Error('Possible credential in artifact: ' + file);
+    const csvHeader =
+      ext === '.csv' ? text.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] : '';
+    if (
+      (ext === '.json' && containsIdentifiers(JSON.parse(text))) ||
+      csvHeader
+        .split(/[;,\t]/)
+        .some((field) => identifier.test(field.trim().replace(/^"|"$/g, '')))
+    ) {
+      throw new Error('Vehicle identifier field in published data: ' + file);
+    }
+    if (file === metadataExport && csvHeader !== metadataHeader)
+      throw new Error('Unexpected electric aggregate metadata columns.');
+  }
+}
+
+await walk();
+if (!files) throw new Error('No release files to inspect.');
+console.log(JSON.stringify({ files, bytes, result: 'accepted' }));

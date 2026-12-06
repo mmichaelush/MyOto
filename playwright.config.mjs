@@ -16,5 +16,7 @@ export default defineConfig({
     : {
         command: `npm run ${mode} -- --host 127.0.0.1 --port 4321`,
         url: server + '/MyOto/',
+        // Playwright owns the server lifecycle even in agent-run checkouts.
+        env: { ASTRO_DEV_BACKGROUND: '0', ASTRO_PREVIEW_BACKGROUND: '0' },
       },
 });
