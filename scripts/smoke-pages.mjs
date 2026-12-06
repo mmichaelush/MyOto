@@ -194,7 +194,12 @@ try {
   });
   await check('registration trend and chart/CSV agreement', async () => {
     await go(page, 'registrations/2025/');
-    await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(12);
+    await expect(
+      page
+        .getByRole('region', { name: 'כלי רכב חדשים לפי חודש' })
+        .getByRole('table')
+        .locator('tbody tr'),
+    ).toHaveCount(12);
     const trend = page.getByRole('region', {
       name: 'רישומים חדשים בחודשים תואמים',
     });

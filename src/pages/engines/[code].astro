@@ -23,6 +23,15 @@ const { rows, unlinked } = engineModels(engine);
 const makes = [...new Set(rows.map((row) => row.make))].sort((a, b) =>
   a.localeCompare(b, 'he'),
 );
+const models = [
+  ...new Map(rows.map((row) => [row.modelKey, row])).values(),
+].sort(
+  (a, b) =>
+    a.make.localeCompare(b.make, 'he') || a.model.localeCompare(b.model, 'he'),
+);
+const volumes = [...new Set(rows.flatMap((row) => row.volumes))].sort(
+  (a, b) => a - b,
+);
 const years = [...new Set(rows.map((row) => row.year))];
 const base = import.meta.env.BASE_URL;
 const share = new Intl.NumberFormat('he-IL', {
@@ -87,6 +96,11 @@ const share = new Intl.NumberFormat('he-IL', {
         שיוך. הסינון מצמצם את השורות המוצגות והמיוצאות. שנתון מציין את שנת
         הייצור.
       </p>
+      <p class="muted">
+        נפח מוצג רק כשמפרט הדגם שויך באופן ייחודי לקוד; שיוך חלקי מסומן. סינון
+        לפי נפח מציג דגמים עם מפרט תואם, ולא סופר כלי רכב בנפח שנבחר.
+        <a href={resources.modelDetails.url}>מקור מפרטי דגמים</a>
+      </p>
       {rows.length ? (
         <>
           <form
@@ -112,6 +126,26 @@ const share = new Intl.NumberFormat('he-IL', {
                 ))}
               </select>
             </label>
+            <label class="control">
+              דגם רכב
+              <select name="model">
+                <option value="">כל הדגמים</option>
+                {models.map(({ modelKey, make, model }) => (
+                  <option value={modelKey}>
+                    {make} {model}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label class="control">
+              נפח במפרט (סמ״ק)
+              <select name="volume">
+                <option value="">כל הנפחים</option>
+                {volumes.map((volume) => (
+                  <option value={volume}>{count.format(volume)}</option>
+                ))}
+              </select>
+            </label>
             <button type="reset" class="secondary">
               איפוס סינון
             </button>
@@ -133,6 +167,7 @@ const share = new Intl.NumberFormat('he-IL', {
                   <th scope="col">שנת ייצור</th>
                   <th scope="col">תצפיות</th>
                   <th scope="col">חלק מכלל התצפיות לקוד</th>
+                  <th scope="col">נפח במפרט (סמ״ק)</th>
                 </tr>
               </thead>
               <tbody>
@@ -140,6 +175,9 @@ const share = new Intl.NumberFormat('he-IL', {
                   <tr
                     data-make={row.make}
                     data-model={row.model}
+                    data-model-key={row.modelKey}
+                    data-volumes={row.volumes.join('|')}
+                    data-volume-partial={String(row.volumePartial)}
                     data-year={row.year}
                     data-observed={row.observed}
                   >
@@ -152,6 +190,14 @@ const share = new Intl.NumberFormat('he-IL', {
                     <td>{count.format(row.observed)}</td>
                     <td>
                       <bdi>{share.format(row.observed / engine.observed)}</bdi>
+                    </td>
+                    <td>
+                      {row.volumes
+                        .map((volume) => count.format(volume))
+                        .join(' · ') || 'לא ידוע'}
+                      {row.volumes.length > 0 && row.volumePartial && (
+                        <small> (שיוך חלקי)</small>
+                      )}
                     </td>
                   </tr>
                 ))}

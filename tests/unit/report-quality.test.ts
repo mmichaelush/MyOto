@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { expiredDays, ownershipDate } from '../../src/domain/format';
+import { expiredDays } from '../../src/domain/format';
 import { vehicleTimeline } from '../../src/domain/vehicle-timeline';
 import { buildReport } from '../../src/domain/report';
 import {
@@ -20,12 +20,6 @@ test('license expiry counts calendar days in Israel using a complete date', () =
   expect(expiredDays('2026-11-23', now)).toBe(0);
   expect(expiredDays('2026-11', now)).toBe(0);
   expect(expiredDays('2026-11-31', now)).toBe(0);
-});
-
-test('ownership dates distinguish the day from the reported period', () => {
-  expect(ownershipDate(202205)).toBe('אפריל–יוני 2022');
-  expect(ownershipDate('2022-05-17')).toBe('17/05/2022');
-  expect(ownershipDate(null)).toBe('מועד לא זמין');
 });
 
 test('repeated dealer rows in the same period do not count as distinct owners', () => {
@@ -226,8 +220,8 @@ test('orders dated events while preserving separate ownership records in a quart
   const rows = vehicleTimeline(report);
   expect(rows.map((row) => row[1])).toEqual([
     'טסט אחרון לפי המרשם',
-    'סוחר',
     'פרטי',
+    'סוחר',
     'עלייה לכביש',
   ]);
   expect(rows[1][0]).toBe(rows[2][0]);

@@ -116,6 +116,10 @@ test('filters and exports active engine observations at mobile width', async ({
   );
   await year.focus();
   await page.keyboard.press('Tab');
+  await expect(filters.getByLabel('דגם רכב')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(filters.getByLabel('נפח במפרט (סמ״ק)')).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(reset).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(exportCsv).toBeFocused();
@@ -177,4 +181,37 @@ test('preserves the model-year table when JavaScript is disabled', async ({
   } finally {
     await context.close();
   }
+});
+
+test('filters a real engine by exact model identity and linked displacement', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/MyOto/engines/g4la/');
+  const filters = page.getByRole('form', { name: 'סינון דגמים ושנתונים' });
+  await filters.getByLabel('דגם רכב').selectOption('kia/picanto');
+  await filters.getByLabel('נפח במפרט (סמ״ק)').selectOption('1248');
+  const rows = page.locator('[data-engine-models] tbody tr:visible');
+  expect(await rows.count()).toBeGreaterThan(0);
+  for (const row of await rows.all()) {
+    await expect(row).toHaveAttribute('data-model-key', 'kia/picanto');
+    await expect(row).toHaveAttribute('data-volumes', /(^|\|)1248(\||$)/);
+  }
+  const pending = page.waitForEvent('download');
+  await filters.getByRole('button', { name: 'הורדת תוצאות CSV' }).click();
+  const stream = await (await pending).createReadStream();
+  const decoder = new TextDecoder();
+  let csv = '';
+  for await (const chunk of stream!)
+    csv += decoder.decode(chunk, { stream: true });
+  csv += decoder.decode();
+  const [header, ...data] = csv.trim().split('\r\n');
+  expect(header).toContain('"spec_displacement_cc"');
+  expect(data).toHaveLength(await rows.count());
+  expect(data.every((line) => line.includes(',"kia/picanto","1248",'))).toBe(
+    true,
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
 });
