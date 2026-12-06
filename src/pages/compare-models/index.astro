@@ -40,6 +40,14 @@ import { catalog } from '../../data/catalog';
       <button>השוואה</button>
     </form>
     <p id="model-compare-status" role="status"></p>
+    <div id="shared-engine-recovery" hidden>
+      <button id="retry-shared-engines" class="secondary" type="button">
+        טעינת הקודים בקישור מחדש
+      </button>
+      <button id="skip-shared-engines" class="secondary" type="button">
+        השוואה בלי הסינונים שלא שוחזרו
+      </button>
+    </div>
   </section>
   <section
     id="model-comparison"
@@ -102,6 +110,9 @@ import { catalog } from '../../data/catalog';
   const thirdToggle = document.querySelector<HTMLButtonElement>(
     '#toggle-third-model',
   )!;
+  const recovery = document.querySelector<HTMLElement>(
+    '#shared-engine-recovery',
+  )!;
   const keys = ['a', 'b', 'c'];
   const { countsUpdated, countsSource } = result.dataset;
   const activeShareLabel = 'שיעור פעילים בספירות המקור';
@@ -114,6 +125,8 @@ import { catalog } from '../../data/catalog';
     engine: set.querySelector<HTMLSelectElement>('[name=engine]')!,
     version: 0,
   }));
+  type Group = (typeof groups)[number];
+  const missingSharedEngines = new Map<Group, HTMLOptionElement>();
   const shards = new Map<string, Promise<Shard>>();
   const number = new Intl.NumberFormat('he-IL');
   let index: CatalogSearchItem[] = [];
@@ -170,10 +183,24 @@ import { catalog } from '../../data/catalog';
       year,
     );
   }
-  function invalidate() {
+  function showEngineRecovery() {
+    const needed = missingSharedEngines.size > 0;
+    recovery.hidden = !needed;
+    if (needed)
+      status.textContent =
+        'לא כל קודי המנוע מהקישור שוחזרו. כדי לשמור על היקף ההשוואה, בחרו קוד אחר, נסו לטעון את הקישור מחדש או השוו במפורש בלי הסינונים שלא שוחזרו.';
+    return needed;
+  }
+  function resolveMissingEngine(group: Group) {
+    missingSharedEngines.get(group)?.remove();
+    missingSharedEngines.delete(group);
+  }
+  function invalidate(group?: Group) {
     generation++;
     result.hidden = true;
+    if (group) resolveMissingEngine(group);
     status.textContent = '';
+    showEngineRecovery();
   }
   function shard(make: string) {
     let pending = shards.get(make);
@@ -211,7 +238,7 @@ import { catalog } from '../../data/catalog';
         preferred,
       );
     } catch {
-      if (current === group.version)
+      if (current === group.version && !showEngineRecovery())
         status.textContent = 'טעינת קודי המנוע לא הצליחה.';
     } finally {
       if (current === group.version) group.engine.disabled = false;
@@ -219,6 +246,7 @@ import { catalog } from '../../data/catalog';
   }
 
   async function compare() {
+    if (showEngineRecovery()) return;
     const current = ++generation;
     result.hidden = true;
     status.textContent = 'טוען מפרטי שנתונים…';
@@ -232,9 +260,11 @@ import { catalog } from '../../data/catalog';
           const model = index.find((entry) => entry.path === path)!;
           const data = (await shard(make))[path.split('/')[1]]?.[year];
           if (!data) throw new Error('Year unavailable');
+          const engine = data.engines.find((entry) => entry.code === code);
+          if (code && !engine) throw new Error('Engine unavailable');
           return {
             data,
-            engine: data.engines.find((engine) => engine.code === code),
+            engine,
             href: base + 'models/' + path + '/' + year + '/',
             title: [model.make, model.name, year, code]
               .filter(Boolean)
@@ -440,26 +470,26 @@ import { catalog } from '../../data/catalog';
             ),
           );
         group.make.addEventListener('change', () => {
-          invalidate();
+          invalidate(group);
           models(group);
           void loadEngines(group);
         });
         group.model.addEventListener('change', () => {
-          invalidate();
+          invalidate(group);
           fillYears(group);
           void loadEngines(group);
         });
         group.year.addEventListener('change', () => {
-          invalidate();
+          invalidate(group);
           void loadEngines(group);
         });
-        group.engine.addEventListener('change', invalidate);
+        group.engine.addEventListener('change', () => invalidate(group));
       }
       thirdToggle.addEventListener('click', () => {
         const group = groups[2];
         const show = group.set.disabled;
-        invalidate();
         setThird(show);
+        invalidate(show ? undefined : group);
         if (show) {
           group.make.focus();
           void loadEngines(group);
@@ -471,11 +501,36 @@ import { catalog } from '../../data/catalog';
         event.preventDefault();
         void compare();
       });
+      recovery
+        .querySelector('#retry-shared-engines')
+        ?.addEventListener('click', () => location.reload());
+      recovery
+        .querySelector('#skip-shared-engines')
+        ?.addEventListener('click', () => {
+          for (const group of missingSharedEngines.keys()) {
+            resolveMissingEngine(group);
+            group.engine.value = '';
+          }
+          invalidate();
+          form.requestSubmit();
+        });
       await Promise.all(engineLoads);
       form.hidden = false;
       status.textContent = '';
+      const selected = selectedGroups();
+      for (const [index, group] of selected.entries()) {
+        const requested = params.get('engine-' + keys[index]);
+        if (requested && group.engine.value !== requested) {
+          const option = new Option('הקוד מהקישור לא שוחזר', '', false, true);
+          option.disabled = true;
+          group.engine.prepend(option);
+          group.engine.selectedIndex = 0;
+          missingSharedEngines.set(group, option);
+        }
+      }
       if (
-        selectedGroups().every(
+        !showEngineRecovery() &&
+        selected.every(
           (group, index) =>
             params.get(keys[index]) ===
             group.model.value + '/' + group.year.value,
@@ -491,6 +546,11 @@ import { catalog } from '../../data/catalog';
 <style>
   fieldset[hidden] {
     display: none;
+  }
+  #shared-engine-recovery:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
   }
   fieldset {
     min-inline-size: 0;
