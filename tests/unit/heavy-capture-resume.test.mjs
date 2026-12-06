@@ -442,14 +442,18 @@ test('an abandoned lease is not stolen and only operator removal permits recover
       return { status: 'unchanged' };
     },
   });
-  await expect(runDurableCollection(options)).rejects.toThrow(/owns this storage/);
+  await expect(runDurableCollection(options)).rejects.toThrow(
+    /owns this storage/,
+  );
   expect(entered).toBe(false);
   expect(await readFile(abandoned, 'utf8')).toBe('');
   expect(await readdir(backup)).toEqual([]);
 
   // The test created the inert lock itself; an operator verifies liveness first.
   await unlink(abandoned);
-  await expect(runDurableCollection(options)).resolves.toEqual({ status: 'unchanged' });
+  await expect(runDurableCollection(options)).resolves.toEqual({
+    status: 'unchanged',
+  });
   expect(entered).toBe(true);
 });
 
