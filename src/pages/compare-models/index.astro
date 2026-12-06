@@ -2,6 +2,7 @@
 import Site from '../../layouts/Site.astro';
 import '../../styles/catalog.css';
 import { resources } from '../../data/sources';
+import { catalog } from '../../data/catalog';
 ---
 
 <Site title="השוואת דגמים ושנתונים">
@@ -10,8 +11,8 @@ import { resources } from '../../data/sources';
     <a href={import.meta.env.BASE_URL + 'compare/'}>השוואה לפי מספרי רישוי</a>
     <form id="compare-models" hidden>
       <div class="grid-data">
-        {['א׳', 'ב׳'].map((side) => (
-          <fieldset>
+        {['א׳', 'ב׳', 'ג׳'].map((side, index) => (
+          <fieldset hidden={index === 2} disabled={index === 2}>
             <legend>דגם {side}</legend>
             <label class="control">
               יצרן <select name="make" required></select>
@@ -28,11 +29,25 @@ import { resources } from '../../data/sources';
           </fieldset>
         ))}
       </div>
+      <button
+        type="button"
+        id="toggle-third-model"
+        class="secondary"
+        aria-expanded="false"
+      >
+        הוספת דגם שלישי
+      </button>
       <button>השוואה</button>
     </form>
     <p id="model-compare-status" role="status"></p>
   </section>
-  <section id="model-comparison" class="panel catalog-data" hidden></section>
+  <section
+    id="model-comparison"
+    class="panel catalog-data"
+    data-counts-updated={catalog.updatedAt.slice(0, 10)}
+    data-counts-source={resources.modelCounts.url}
+    hidden
+  ></section>
   <details class="panel">
     <summary>מקורות ההשוואה</summary>
     <ul>
@@ -84,7 +99,15 @@ import { resources } from '../../data/sources';
   const form = document.querySelector<HTMLFormElement>('#compare-models')!;
   const status = document.querySelector<HTMLElement>('#model-compare-status')!;
   const result = document.querySelector<HTMLElement>('#model-comparison')!;
+  const thirdToggle = document.querySelector<HTMLButtonElement>(
+    '#toggle-third-model',
+  )!;
+  const keys = ['a', 'b', 'c'];
+  const { countsUpdated, countsSource } = result.dataset;
+  const activeShareLabel = 'שיעור פעילים בספירות המקור';
+  const activeShareDenominator = 'פעילים מתוך (פעילים + לא פעילים)';
   const groups = Array.from(form.querySelectorAll('fieldset'), (set) => ({
+    set,
     make: set.querySelector<HTMLSelectElement>('[name=make]')!,
     model: set.querySelector<HTMLSelectElement>('[name=model]')!,
     year: set.querySelector<HTMLSelectElement>('[name=year]')!,
@@ -95,6 +118,18 @@ import { resources } from '../../data/sources';
   const number = new Intl.NumberFormat('he-IL');
   let index: CatalogSearchItem[] = [];
   let generation = 0;
+  const percent = new Intl.NumberFormat('he-IL', {
+    style: 'percent',
+    maximumFractionDigits: 1,
+  });
+  const selectedGroups = () => groups.filter(({ set }) => !set.disabled);
+  const setThird = (show: boolean) => {
+    const { set } = groups[2];
+    set.hidden = !show;
+    set.disabled = !show;
+    thirdToggle.textContent = show ? 'הסרת דגם שלישי' : 'הוספת דגם שלישי';
+    thirdToggle.setAttribute('aria-expanded', String(show));
+  };
 
   async function json<T>(path: string): Promise<T> {
     const response = await fetch(base + path);
@@ -189,7 +224,7 @@ import { resources } from '../../data/sources';
     status.textContent = 'טוען מפרטי שנתונים…';
     try {
       const sides = await Promise.all(
-        groups.map(async (group) => {
+        selectedGroups().map(async (group) => {
           const make = group.make.value;
           const path = group.model.value;
           const year = group.year.value;
@@ -260,6 +295,15 @@ import { resources } from '../../data/sources';
             engine ? '' : number.format(data.counts.inactive),
         ],
         [
+          activeShareLabel,
+          ({ data, engine }: (typeof sides)[number]) => {
+            const total = data.counts.active + data.counts.inactive;
+            return !engine && total
+              ? percent.format(data.counts.active / total)
+              : '';
+          },
+        ],
+        [
           'חציון נסועה במדגם השנתון',
           ({ data, engine }: (typeof sides)[number]) =>
             !engine && data.mileage
@@ -280,23 +324,44 @@ import { resources } from '../../data/sources';
       }
       const body = table.createTBody();
       const equalRows: HTMLTableRowElement[] = [];
+      const exportRows: { row: HTMLTableRowElement; cells: string[] }[] = [];
       for (const [label, get] of rows) {
         const row = body.insertRow();
         const key = element('th', label);
         key.scope = 'row';
         row.append(key);
         const values = sides.map(get);
-        if (values[0] === values[1]) equalRows.push(row);
-        if (values.every(Boolean) && values[0] !== values[1])
-          row.classList.add('different');
+        exportRows.push({ row, cells: [label, ...values] });
+        const same = values.every((value) => value === values[0]);
+        if (same) equalRows.push(row);
+        if (!same && values.every(Boolean)) row.classList.add('different');
         for (const value of values) row.insertCell().textContent = value || '—';
       }
       const exportControl = button('הורדת השוואה כ־CSV', () => {
+        const exported = exportRows
+          .filter(({ row }) => !row.hidden)
+          .map(({ cells }) => cells);
+        if (
+          exported.some(
+            ([label, ...values]) =>
+              label === activeShareLabel && values.some(Boolean),
+          )
+        ) {
+          exported.push([
+            'מקור ומכנה לשיעור הפעילים',
+            ...sides.map(({ data, engine }) =>
+              engine || !(data.counts.active + data.counts.inactive)
+                ? ''
+                : [
+                    activeShareDenominator,
+                    'עדכון מקור: ' + countsUpdated,
+                    countsSource,
+                  ].join(' · '),
+            ),
+          ]);
+        }
         const url = URL.createObjectURL(
-          csvBlob([
-            ['נתון', ...sides.map(({ title }) => title)],
-            ...rows.map(([label, read]) => [label, ...sides.map(read)]),
-          ]),
+          csvBlob([['נתון', ...sides.map(({ title }) => title)], ...exported]),
         );
         const download = link('', url);
         download.download = 'myoto-model-comparison.csv';
@@ -318,6 +383,11 @@ import { resources } from '../../data/sources';
       result.replaceChildren(
         element('h2', 'תוצאות השוואה'),
         control,
+        element(
+          'p',
+          `שיעור הפעילים הוא ${activeShareDenominator} שנספרו במקור עבור השנתון (עדכון מקור: ${countsUpdated}). זה אינו מדד שרידות או אמינות. חציון הנסועה מתאר את הקריאה המצטברת במדגם בלבד.`,
+          'muted',
+        ),
         scroll,
         exportControl,
       );
@@ -330,16 +400,14 @@ import { resources } from '../../data/sources';
           ),
         );
       const url = new URL(location.href);
-      groups.forEach((group, index) =>
-        url.searchParams.set(
-          index ? 'b' : 'a',
-          group.model.value + '/' + group.year.value,
-        ),
-      );
       groups.forEach((group, index) => {
-        const key = index ? 'engine-b' : 'engine-a';
-        if (group.engine.value) url.searchParams.set(key, group.engine.value);
-        else url.searchParams.delete(key);
+        const key = keys[index];
+        if (group.set.disabled) url.searchParams.delete(key);
+        else
+          url.searchParams.set(key, group.model.value + '/' + group.year.value);
+        if (!group.set.disabled && group.engine.value)
+          url.searchParams.set('engine-' + key, group.engine.value);
+        else url.searchParams.delete('engine-' + key);
       });
       history.replaceState(history.state, '', url);
       result.hidden = false;
@@ -358,17 +426,19 @@ import { resources } from '../../data/sources';
         ...new Map(index.map(({ path, make }) => [path.split('/')[0], make])),
       ].sort((a, b) => a[1].localeCompare(b[1], 'he'));
       const params = new URLSearchParams(location.search);
+      setThird(params.has('c'));
       const engineLoads: Promise<void>[] = [];
       for (const [index, group] of groups.entries()) {
-        const parts = (params.get(index ? 'b' : 'a') ?? '').split('/');
+        const parts = (params.get(keys[index]) ?? '').split('/');
         fill(group.make, makes, parts[0]);
         models(group, parts.slice(0, 2).join('/'), parts[2]);
-        engineLoads.push(
-          loadEngines(
-            group,
-            params.get(index ? 'engine-b' : 'engine-a') ?? undefined,
-          ),
-        );
+        if (!group.set.disabled)
+          engineLoads.push(
+            loadEngines(
+              group,
+              params.get('engine-' + keys[index]) ?? undefined,
+            ),
+          );
         group.make.addEventListener('change', () => {
           invalidate();
           models(group);
@@ -385,6 +455,18 @@ import { resources } from '../../data/sources';
         });
         group.engine.addEventListener('change', invalidate);
       }
+      thirdToggle.addEventListener('click', () => {
+        const group = groups[2];
+        const show = group.set.disabled;
+        invalidate();
+        setThird(show);
+        if (show) {
+          group.make.focus();
+          void loadEngines(group);
+        } else {
+          group.version++;
+        }
+      });
       form.addEventListener('submit', (event) => {
         event.preventDefault();
         void compare();
@@ -393,9 +475,9 @@ import { resources } from '../../data/sources';
       form.hidden = false;
       status.textContent = '';
       if (
-        groups.every(
+        selectedGroups().every(
           (group, index) =>
-            params.get(index ? 'b' : 'a') ===
+            params.get(keys[index]) ===
             group.model.value + '/' + group.year.value,
         )
       )
@@ -407,6 +489,9 @@ import { resources } from '../../data/sources';
 </script>
 
 <style>
+  fieldset[hidden] {
+    display: none;
+  }
   fieldset {
     min-inline-size: 0;
   }
