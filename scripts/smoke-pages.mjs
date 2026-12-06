@@ -7,6 +7,8 @@ const base = new URL(
   process.env.MYOTO_SMOKE_BASE ?? 'https://mmichaelush.github.io/MyOto/',
 );
 const staticOnly = process.argv.includes('--static-only');
+const expected = process.env.MYOTO_EXPECTED_REVISION;
+const candidate = staticOnly || Boolean(expected);
 const isPreview = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
 if (!base.pathname.endsWith('/') || base.search || base.hash)
   throw new Error('Use a site base URL ending in a slash.');
@@ -29,6 +31,10 @@ async function check(name, probe, { privateInput = false } = {}) {
   }
 }
 
+async function checkCandidate(name, probe) {
+  if (candidate) await check(name, probe);
+}
+
 async function go(page, path) {
   const response = await page.goto(new URL(path, base).href, {
     timeout: 20000,
@@ -38,7 +44,14 @@ async function go(page, path) {
 
 try {
   const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
-  const expected = process.env.MYOTO_EXPECTED_REVISION;
+  // Only strict, non-local release checks may query a real vehicle source.
+  // Later synthetic routes below take precedence over this catch-all.
+  if (!candidate || isPreview)
+    await page.route('**/*', (route) =>
+      new URL(route.request().url()).origin === base.origin
+        ? route.continue()
+        : route.abort(),
+    );
   if (expected) {
     assert.match(expected, /^[a-f0-9]{40}$/);
     await check('deployed release revision', async () => {
@@ -100,7 +113,90 @@ try {
       (await page.request.get(new URL(link, base).href, options)).ok()
     );
   });
-  if (!staticOnly) {
+  // The candidate must expose this feature. Routine verification does not
+  // presume the live site is already running an unreleased revision.
+  if (candidate) {
+    await check(
+      'source navigation and personal-import source totals',
+      async () => {
+        const context = await browser.newContext({
+          javaScriptEnabled: false,
+          viewport: { width: 320, height: 800 },
+        });
+        try {
+          const publicPage = await context.newPage();
+          await go(publicPage, 'local-data/');
+          await publicPage
+            .getByRole('link', { name: 'מקורות מידע ועדכניות', exact: true })
+            .click();
+          await expect(publicPage).toHaveURL(
+            new URL('source-coverage/', base).href,
+          );
+          await expect(publicPage.locator('html')).toHaveAttribute(
+            'dir',
+            'rtl',
+          );
+          const snapshots = publicPage.getByRole('region', {
+            name: 'נתונים שמורים',
+          });
+          await snapshots
+            .getByRole('heading', {
+              level: 3,
+              name: registry.personalImport.label,
+              exact: true,
+            })
+            .getByRole('link', {
+              name: registry.personalImport.label,
+              exact: true,
+            })
+            .click();
+          await expect(publicPage).toHaveURL(
+            new URL('vehicle-catalogs/personalImport/', base).href,
+          );
+          const breakdown = publicPage.locator('#personal-import-statistics');
+          const metadata = await breakdown.evaluate(({ dataset }) => ({
+            ...dataset,
+          }));
+          assert.equal(metadata.sourceUrl, registry.personalImport.url);
+          assert.match(metadata.sourceRevision, /^\d{4}-\d{2}-\d{2}(?:T|$)/);
+          const total = Number(metadata.sourceTotal);
+          assert(
+            Number.isSafeInteger(total) && total >= 10,
+            'Missing safe source total.',
+          );
+          const sums = new Map([
+            ['make', 0],
+            ['year', 0],
+            ['vehicle-class', 0],
+          ]);
+          const rows = await breakdown
+            .locator('[data-import-row]')
+            .evaluateAll((elements) =>
+              elements.map(({ dataset }) => ({ ...dataset })),
+            );
+          for (const { dimension, count, share } of rows) {
+            const n = Number(count);
+            assert(
+              sums.has(dimension) && Number.isSafeInteger(n) && n >= 10,
+              'Invalid or unsuppressed import cell.',
+            );
+            assert.equal(Number(share), n / total);
+            sums.set(dimension, sums.get(dimension) + n);
+          }
+          for (const [dimension, sum] of sums)
+            assert.equal(
+              sum,
+              total,
+              `Incomplete personal-import ${dimension} totals.`,
+            );
+        } finally {
+          await context.close();
+        }
+      },
+    );
+  }
+
+  if (candidate && !staticOnly && !isPreview) {
     let fixture;
     await check(
       'government CKAN and independent odometer fixture',
@@ -163,69 +259,77 @@ try {
       page.getByRole('heading', { name: 'גרסאות וקודי דגם' }),
     ).toBeVisible();
   });
-  await check('fleet filters, age, manufacturer share and CSV', async () => {
-    await go(page, 'fleet/?make=toyota&year=2021&group=make');
-    await page.getByLabel('סוג דגם').selectOption('P');
-    await page.getByRole('button', { name: 'הצגת נתונים' }).click();
-    await expect(page).toHaveURL(/type=P/);
-    const row = page.getByRole('table').locator('tbody tr');
-    await expect(row).toHaveCount(1);
-    await expect(row).toContainText('טויוטה');
-    const digits = (value) => Number(value.replace(/\D/g, ''));
-    const [active, inactive, , denominator] = await row
-      .getByRole('cell')
-      .allTextContents();
-    assert(digits(active) > 0);
-    assert.equal(digits(denominator), digits(active) + digits(inactive));
-    const year = Number(
-      await page.locator('#fleet-filters').getAttribute('data-snapshot-year'),
-    );
-    await expect(page.locator('#fleet-age-mean')).toHaveText(
-      String(year - 2021),
-    );
-    await expect(
-      page.locator('#fleet-make-shares li data').nth(1),
-    ).toHaveAttribute('value', '1');
-    const link = page.getByRole('link', { name: 'הורדת מדדי הצי הפעיל כ־CSV' });
-    const csv = await link.evaluate(async (element) =>
-      (await fetch(element.href)).text(),
-    );
-    assert(csv.includes(`"נתח יצרן","טויוטה",${digits(active)},100,`));
-  });
-  await check('registration trend and chart/CSV agreement', async () => {
-    await go(page, 'registrations/2025/');
-    await expect(
-      page
-        .getByRole('region', { name: 'כלי רכב חדשים לפי חודש' })
-        .getByRole('table')
-        .locator('tbody tr'),
-    ).toHaveCount(12);
-    const trend = page.getByRole('region', {
-      name: 'רישומים חדשים בחודשים תואמים',
-    });
-    const values = await trend
-      .locator('li')
-      .first()
-      .locator('data')
-      .evaluateAll((elements) =>
-        elements.map((element) => Number(element.getAttribute('value'))),
+  await checkCandidate(
+    'fleet filters, age, manufacturer share and CSV',
+    async () => {
+      await go(page, 'fleet/?make=toyota&year=2021&group=make');
+      await page.getByLabel('סוג דגם').selectOption('P');
+      await page.getByRole('button', { name: 'הצגת נתונים' }).click();
+      await expect(page).toHaveURL(/type=P/);
+      const row = page.getByRole('table').locator('tbody tr');
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText('טויוטה');
+      const digits = (value) => Number(value.replace(/\D/g, ''));
+      const [active, inactive, , denominator] = await row
+        .getByRole('cell')
+        .allTextContents();
+      assert(digits(active) > 0);
+      assert.equal(digits(denominator), digits(active) + digits(inactive));
+      const year = Number(
+        await page.locator('#fleet-filters').getAttribute('data-snapshot-year'),
       );
-    assert.equal(values.length, 2);
-    const link = trend.getByRole('link', {
-      name: 'הורדת השוואת החודשים כ־CSV',
-    });
-    const href = await link.getAttribute('href');
-    const csv = await page.request.get(new URL(href, base).href, {
-      timeout: 12000,
-    });
-    assert(csv.ok());
-    assert(
-      (await csv.text())
-        .split(/\r?\n/)[1]
-        ?.startsWith(`202501,202401,${values[0]},${values[1]},`),
-    );
-  });
-  await check('engine detail filter and CSV download', async () => {
+      await expect(page.locator('#fleet-age-mean')).toHaveText(
+        String(year - 2021),
+      );
+      await expect(
+        page.locator('#fleet-make-shares li data').nth(1),
+      ).toHaveAttribute('value', '1');
+      const link = page.getByRole('link', {
+        name: 'הורדת מדדי הצי הפעיל כ־CSV',
+      });
+      const csv = await link.evaluate(async (element) =>
+        (await fetch(element.href)).text(),
+      );
+      assert(csv.includes(`"נתח יצרן","טויוטה",${digits(active)},100,`));
+    },
+  );
+  await checkCandidate(
+    'registration trend and chart/CSV agreement',
+    async () => {
+      await go(page, 'registrations/2025/');
+      await expect(
+        page
+          .getByRole('region', { name: 'כלי רכב חדשים לפי חודש' })
+          .getByRole('table')
+          .locator('tbody tr'),
+      ).toHaveCount(12);
+      const trend = page.getByRole('region', {
+        name: 'רישומים חדשים בחודשים תואמים',
+      });
+      const values = await trend
+        .locator('li')
+        .first()
+        .locator('data')
+        .evaluateAll((elements) =>
+          elements.map((element) => Number(element.getAttribute('value'))),
+        );
+      assert.equal(values.length, 2);
+      const link = trend.getByRole('link', {
+        name: 'הורדת השוואת החודשים כ־CSV',
+      });
+      const href = await link.getAttribute('href');
+      const csv = await page.request.get(new URL(href, base).href, {
+        timeout: 12000,
+      });
+      assert(csv.ok());
+      assert(
+        (await csv.text())
+          .split(/\r?\n/)[1]
+          ?.startsWith(`202501,202401,${values[0]},${values[1]},`),
+      );
+    },
+  );
+  await checkCandidate('engine detail filter and CSV download', async () => {
     await go(page, 'engines/?code=G4LA');
     await page.getByRole('link', { name: /^G4LA / }).click();
     await expect(page).toHaveURL(/engines\/g4la\/$/);
@@ -258,7 +362,7 @@ try {
     assert(content.split(/\r?\n/)[0].includes('"share_of_code_observations"'));
     assert.equal(content.trimEnd().split(/\r?\n/).length, matches + 1);
   });
-  await check(
+  await checkCandidate(
     'history fixture is conspicuously synthetic and not indexed',
     async () => {
       await go(page, 'lab/history/');
