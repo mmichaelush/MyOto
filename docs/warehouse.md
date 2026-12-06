@@ -9,6 +9,7 @@ node scripts/warehouse/cli.mjs init <private-directory>
 node scripts/warehouse/cli.mjs ingest <private-directory> <local-source-file> <descriptor.json>
 node scripts/warehouse/cli.mjs ingest-parts <private-directory> <manifest.json>
 node scripts/warehouse/cli.mjs coverage <private-directory>
+node scripts/warehouse/cli.mjs quality <private-directory>
 node scripts/warehouse/cli.mjs delta <private-directory> <earlier-snapshot-id> <later-snapshot-id>
 node scripts/warehouse/cli.mjs backup <private-directory> baseline.myotobak
 node scripts/warehouse/cli.mjs restore <empty-private-directory> baseline.myotobak
@@ -60,6 +61,10 @@ Raw variants and source lineage remain available even when the comparison treats
 
 Coverage and delta reports are local aggregates. They do not by themselves satisfy publication thresholds, authorization or validated nationwide coverage. Out-of-order observations retain their observed dates. The first migration and adapters require qualified-data profiling before selecting checkpoint granularity, evaluating source drift, or making collection changes.
 
+### Chronology quality
+
+The private, read-only `quality` report returns counts of evaluated rows and chronology flags per snapshot, including normalized unresolved rows. Legacy unresolved counts without normalized evidence cannot be evaluated. Clearly future provider test dates and dates clearly earlier than the reported registration or road entry are review flags; the report never repairs or presents those dates as verified events. The same rule flags future registration or road-entry dates. A later first registration than road entry alone may be legitimate, such as for used imports. Overlapping partial dates are not flagged. Dates without a zone are compared at their shared civil-calendar precision; times with written offsets are compared as instants. Date sources may legitimately differ, so flags call for source review, not an automatic correction. A confirmed measurement that is wholly after observation is still rejected on intake. Input bytes, separate dates, conflicting variants and provenance remain unchanged. The report does not export identifiers, dates or event histories.
+
 ### History denominators
 
 ```text
@@ -96,4 +101,4 @@ A single end-to-end run on Windows with Node 24.20.0 used 100, 1,000, and 10,000
 
 These synthetic sizes describe a small one-capture fixture. Measure real compression, runtime, deltas, disk headroom and restore at 1%, 10% and full scale after source and storage approval.
 
-The Parquet integration test creates its fixture at runtime. To run it locally, set `MYOTO_DUCKDB` to the trusted executable path and run `npx vitest run tests/unit/warehouse.test.mjs`. The normal test suite does not require DuckDB.
+The Parquet integration test creates its fixture at runtime. To run it locally, set `MYOTO_DUCKDB` to the trusted executable path and run `npx vitest run tests/unit/warehouse.test.mjs`. The normal local test suite does not require DuckDB. GitHub Actions verifies the SHA-256 of the pinned DuckDB 1.5.6 CLI and sets `MYOTO_DUCKDB`, so the Parquet integration test runs on every validation commit.
