@@ -115,3 +115,9 @@ The metric table covers all 25 master-plan rows; this table separately tracks ev
 | 10  | Keep external ratings and recalls tied to matching equipment, variant and region.                                                |
 
 Priority remains provenance first, denominator-aligned comparisons second, then navigation and approved longitudinal research. Enable visual or export changes only when mobile, RTL, static fallback and privacy checks applicable to the view pass.
+
+## Parallel implementation review gates — 6 December 2026
+
+The proposed personal-import projection [#58](https://github.com/mmichaelush/MyOto/pull/58) needs shape/reconciliation and complementary small-cell tests, including export parity. This projection does not make the independently available original catalog anonymous. An annual CBS type × propulsion table is a separate cross-tab with a fixed year and national fleet population, not a join of the site’s other fleet totals.
+
+For model-year comparison [#60](https://github.com/mmichaelush/MyOto/issues/60), the share is among source-published active and inactive counts for that key, not cohort survival or mechanical reliability. The engine-catalog [#30](https://github.com/mmichaelush/MyOto/issues/30) compatible-displacement facet is derived from matching catalog specifications; it does not estimate the number of observed vehicles with that displacement. Neither is marked published until a release and live check establish it.
