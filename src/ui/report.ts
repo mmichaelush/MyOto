@@ -1,4 +1,4 @@
-import { resources, vin, type SourceId } from '../data/sources';
+import { type SourceId, resources, vin } from '../data/sources';
 import type { Report, SourceReplies } from '../domain/report';
 import {
   sourceDate,
@@ -82,15 +82,7 @@ export function dataTable(data: DataTable) {
   const body = table.createTBody();
   for (const values of data.rows) {
     const row = body.insertRow();
-    values.forEach((value, index) => {
-      const cell = row.insertCell();
-      cell.append(
-        element(
-          data.id === 'ownership-history' && index === 3 ? 'strong' : 'bdi',
-          value,
-        ),
-      );
-    });
+    for (const value of values) row.insertCell().append(element('bdi', value));
   }
   scroll.append(table);
   section.append(scroll);
@@ -178,7 +170,8 @@ export function renderReport(report: Report, checked?: SourceReplies) {
     return article;
   }
 
-  const view = vehicleViewModel(report);
+  const today = new Date();
+  const view = vehicleViewModel(report, today);
   const summary = element('section', undefined, 'report-summary');
   const heading = element('div', undefined, 'vehicle-heading');
   const title = element('div', undefined, 'vehicle-title');
@@ -269,7 +262,7 @@ export function renderReport(report: Report, checked?: SourceReplies) {
   if (recall) article.append(recall);
   if (details.children.length) article.append(details);
   if (details.children.length > 1) nav.append(arrangeReport(details));
-  const chronology = vehicleTimeline(report);
+  const chronology = vehicleTimeline(report, today);
   if (chronology.length > 1) {
     const timeline = element('details', undefined, 'advanced');
     timeline.id = 'vehicle-timeline';
@@ -281,7 +274,7 @@ export function renderReport(report: Report, checked?: SourceReplies) {
         icon: 'calendar-days',
         labels: ['מועד', 'אירוע או סוג בעלות', 'מקור'],
         rows: chronology,
-        note: 'כאשר המקור מוסר רבעון, מוצג טווח החודשים. סדר הרשומות החולקות תקופה אינו קובע את סדר האירועים בפועל.',
+        note: 'כאשר המקור מוסר רבעון, מוצג טווח החודשים. כאשר טווחי הזמן חופפים, הסדר המוצג אינו קובע את סדר האירועים בפועל.',
       }),
     );
     article.append(timeline);

@@ -361,7 +361,9 @@ test('explains a failed recall check when both vehicle registries are empty', as
     page.getByRole('heading', { name: 'לא נמצאה התאמה' }),
   ).toBeVisible();
   await expect(
-    page.getByText('לא נמצאה התאמה ברישוי ובצמ״ה. בדיקת המקורות חלקית.'),
+    page
+      .locator('#report')
+      .getByText('לא נמצאה התאמה ברישוי ובצמ״ה. בדיקת המקורות חלקית.'),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'נסה שוב' })).toBeVisible();
   await expect(page.locator('#vehicle-recall')).toHaveCount(0);

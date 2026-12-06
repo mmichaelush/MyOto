@@ -109,3 +109,32 @@ test('retries an upstream timeout before returning the result', async () => {
   expect(result).toMatchObject({ rows: [filter] });
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
+
+test('enforces a deadline even when the transport does not reject on abort', async () => {
+  const fetcher = vi.fn<typeof fetch>(() => new Promise(() => {}));
+  const result = await new CkanClient(fetcher, 1, 25, () => 0).lookup(
+    resource,
+    filter,
+    new AbortController().signal,
+  );
+  expect(result).toMatchObject({ issue: 'timeout' });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(
+    fetcher.mock.calls.every(([, options]) => options?.signal?.aborted),
+  ).toBe(true);
+}, 2000);
+
+test('applies the same request deadline to a stalled response body', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockImplementationOnce(async () => new Response(new ReadableStream()))
+    .mockResolvedValueOnce(ok());
+  const result = await new CkanClient(fetcher, 1, 25, () => 0).lookup(
+    resource,
+    filter,
+    new AbortController().signal,
+  );
+  expect(result).toMatchObject({ rows: [filter] });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+}, 2000);
