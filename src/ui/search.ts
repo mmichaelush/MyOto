@@ -17,6 +17,7 @@ import { diagnosticPanel, logFailure, logLookup } from './diagnostics';
 const form = document.querySelector<HTMLFormElement>('#vehicle-form')!;
 const input = document.querySelector<HTMLInputElement>('#plate')!;
 const message = document.querySelector<HTMLElement>('#search-status')!;
+const outcome = document.querySelector<HTMLElement>('#lookup-outcome')!;
 const output = document.querySelector<HTMLElement>('#report')!;
 const actions = document.querySelector<HTMLElement>('#actions')!;
 const saved = document.querySelector<HTMLElement>('#saved')!;
@@ -542,6 +543,7 @@ async function search(plate: string, domain: SearchMode, navigate: boolean) {
   displayedQuery = location.search;
   lookup.classList.add('lookup-active');
   message.classList.remove('visually-hidden');
+  outcome.textContent = '';
   message.textContent = 'בודק במאגרי משרד התחבורה…';
   resetReportActions();
   input.removeAttribute('aria-invalid');
@@ -616,15 +618,15 @@ async function search(plate: string, domain: SearchMode, navigate: boolean) {
       const unavailable =
         discovery.checks.registration === 'partial' &&
         discovery.checks.equipment === 'partial';
+      const heading = unavailable
+        ? 'לא ניתן לבדוק את המספר כרגע'
+        : incomplete
+          ? 'הבדיקה חלקית'
+          : 'לא נמצאה התאמה';
+      const recallWarning =
+        'לא נמצאה התאמה ברישוי ובצמ״ה. בדיקת המקורות חלקית.';
       summary.append(
-        element(
-          'h2',
-          unavailable
-            ? 'לא ניתן לבדוק את המספר כרגע'
-            : incomplete
-              ? 'הבדיקה חלקית'
-              : 'לא נמצאה התאמה',
-        ),
+        element('h2', heading),
         element(
           'p',
           unavailable
@@ -634,7 +636,7 @@ async function search(plate: string, domain: SearchMode, navigate: boolean) {
                 ? 'בצמ״ה לא נמצאה התאמה. חלק ממאגרי הרישוי לא החזירו תשובה מלאה.'
                 : 'ברישוי רגיל לא נמצאה התאמה. מאגר הצמ״ה לא החזיר תשובה מלאה.'
               : recallUnavailable
-                ? 'לא נמצאה התאמה ברישוי ובצמ״ה. בדיקת המקורות חלקית.'
+                ? recallWarning
                 : 'המספר לא נמצא במאגרי הרישוי והצמ״ה שנבדקו. כדאי לבדוק את הספרות ולהזין שוב.',
         ),
       );
@@ -646,7 +648,12 @@ async function search(plate: string, domain: SearchMode, navigate: boolean) {
         );
       output.replaceChildren(summary);
       if (registration) output.append(sourceDetails(registration, checked));
+      // The visual status slot stays empty when the result notice provides the detail.
       message.textContent = '';
+      outcome.textContent =
+        !incomplete && recallUnavailable
+          ? 'הבדיקה חלקית: לא נמצאה התאמה במאגרי הרישוי והצמ״ה.'
+          : heading;
     } else {
       output.replaceChildren(renderReport(reports[0]));
       message.textContent = '';
@@ -699,6 +706,7 @@ const fromUrl = () => {
     output.replaceChildren();
     resetReportActions();
     message.textContent = '';
+    outcome.textContent = '';
     input.value = '';
     form.classList.remove('is-searching');
     lookup.classList.remove('lookup-active');
@@ -710,6 +718,7 @@ form.addEventListener('submit', (event) => {
   const plate = parsePlate(input.value);
   if (plate) void search(plate, 'auto', true);
   else {
+    outcome.textContent = '';
     message.classList.remove('visually-hidden');
     message.textContent = 'הזינו מספר רישוי או צמ״ה בן 4 עד 8 ספרות.';
     input.setAttribute('aria-invalid', 'true');
