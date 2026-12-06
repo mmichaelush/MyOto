@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { expect, test, type Route } from '@playwright/test';
 import { resources } from '../../src/data/sources';
 
@@ -209,31 +210,64 @@ test('keeps a registry match visible when the parallel equipment search fails', 
 test('enforces the browser client deadline when the registry stalls', async ({
   page,
 }) => {
-  const release = Promise.withResolvers<void>();
   let attempts = 0;
-  await page.route(ckan, async (route) => {
-    if (request(route).source === resources.private_cars_1.id) {
-      attempts++;
-      await release.promise;
-      await reply(route).catch(() => {});
-      return;
-    }
-    await reply(route);
+  let cancelled = 0;
+  // Exercise the browser's native Fetch cancellation against a stalled transport.
+  // A paused Playwright route may keep a WebKit request unresolved on abort.
+  const server = createServer((_, response) => {
+    attempts++;
+    response.once('close', () => cancelled++);
+    // Intentionally do not send response headers.
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
   });
 
   try {
+    const address = server.address();
+    if (!address || typeof address === 'string')
+      throw new Error('Synthetic CKAN stall server did not start');
+    await page.addInitScript(
+      ({ resource, target }) => {
+        const nativeFetch = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+            location.href,
+          );
+          if (
+            url.origin === 'https://data.gov.il' &&
+            url.pathname.endsWith('/datastore_search') &&
+            url.searchParams.get('resource_id') === resource
+          )
+            return nativeFetch(target, init);
+          return nativeFetch(input, init);
+        };
+      },
+      {
+        resource: resources.private_cars_1.id,
+        target: `http://127.0.0.1:${address.port}/synthetic-ckan-stall`,
+      },
+    );
+    await page.route(ckan, (route) => reply(route));
+
     await page.goto(`/MyOto/?search=${syntheticRegistration}&debug=1`);
     await expect(
       page.getByRole('heading', { name: 'הבדיקה חלקית' }),
     ).toBeVisible({ timeout: 18000 });
     await expect(page.getByRole('button', { name: 'נסה שוב' })).toBeVisible();
     expect(attempts).toBe(2);
+    await expect.poll(() => cancelled).toBe(2);
     const diagnostics = page.locator('[data-lookup-diagnostics]');
     await diagnostics.getByText('אבחון חיפוש', { exact: true }).click();
     await expect(
       diagnostics.getByText('המאגר לא השיב בזמן').first(),
     ).toBeVisible();
   } finally {
-    release.resolve();
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
   }
 });
