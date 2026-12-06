@@ -11,8 +11,10 @@ const localCalendar = new Intl.DateTimeFormat('sv-SE', {
 // tokef_dt (the license's future validity end), nor an odometer measurement date.
 export function registryInspectionEvidence(value: Scalar, now = new Date()) {
   const text = String(value ?? '').trim();
+  // This field records a calendar day, not an instant: validate timestamp
+  // decoration but retain the reported day even if an offset crosses midnight.
   const match =
-    /^(\d{4})-(\d{2})-(\d{2})(?:[T ](?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(
+    /^(\d{4})-(\d{2})-(\d{2})(?:[T ](?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/.exec(
       text,
     ) ?? /^(\d{4})(\d{2})(\d{2})$/.exec(text);
   if (!match) return { kind: 'invalid', date: undefined } as const;
