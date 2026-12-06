@@ -568,3 +568,9 @@
 ## Execution checkpoint
 
 The [delivery roadmap](roadmap.md#delivery-checkpoint--6-december-2026) tracks merged work and approval gates. Use the [local evidence report](research/local-mileage-evidence.md) for the corrected road-entry and registration lineage, and the [archive handoff](research/parquet-footer-audit.md#minimum-contract-for-24-ingest) for multipart intake. The current sources support observation-date comparisons. The synthetic history UI, approved measurement evidence, and any real vehicle-history release have separate acceptance gates.
+
+### הכרעת המשך: אחסון מקומי לפני הפעלה
+
+הבדיקה המקומית מצאה כונן מוכן אחד עם כ־7% פנויים. גם ללא נתוני מקור נוספים חסרים לו כ־51 GiB פנויים כדי להגיע לרף 30%. לכן אין להשתמש בו ל־capture מלא, לאחסון staging או לשחזור מקביל. שלב 2 כבר כולל מסד מחקר בנפח כ־6.4 GiB וקובצי מקור בנפח כ־1.6 GiB; אלה מדידות של הקיים, לא תחזית לנפח השיא של המחסן החדש. שמירת סדרה חודשית מלאה בגודל דומה לתשעת קובצי המקור תוסיף כ־20 GB בשנה לפני המחסן, הגיבוי והתקורה; זה אומדן תרחיש, לא קצב גידול שנמדד.
+
+לפני הפעלה בוחרים כונן מוצפן ייעודי ועצמאי לאחסון הראשי וכונן מוצפן נפרד לגיבוי. מודדים תחילה מקטע מייצג, ומרחיבים בהדרגה רק ביעד מאושר: שומרים שטח לגרסה תקינה קודמת, לחלקים זמניים, לגיבוי ולשחזור, ורושמים את שיא השימוש בנפרד בכל כונן. גוזרים נפח שנה ומדיניות שימור ממדידות במספר גרסאות, ומפעילים איסוף רק אחרי שחזור GPG ובדיקת תוכן מוצלחים בשני פורמטי הצי. עד אז נשארים במצב מטא־דאטה או קריאה בלבד. אין להעביר חומר גלם ל־GitHub, לסביבת הענן או לתשתית כאר טיב. ראו [#13](https://github.com/mmichaelush/MyOto/issues/13) ו[#23](https://github.com/mmichaelush/MyOto/issues/23).
