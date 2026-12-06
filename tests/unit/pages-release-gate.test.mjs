@@ -9,8 +9,16 @@ const sha = 'a'.repeat(40);
 const live = 'b'.repeat(40);
 const prHead = 'c'.repeat(40);
 const repository = 'mmichaelush/MyOto';
+const ownerId = 104845712;
+const ruleset = { id: 1, enforcement: 'active', bypass_actors: [] };
 function evidence() {
   return {
+    '': {
+      id: 1016217932,
+      full_name: repository,
+      default_branch: 'main',
+      owner: { id: ownerId, login: 'mmichaelush', type: 'User' },
+    },
     'branches/main': { protected: true, commit: { sha } },
     'rules/branches/main': [
       { type: 'non_fast_forward', ruleset_id: 1 },
@@ -35,7 +43,7 @@ function evidence() {
         },
       },
     ],
-    'rulesets/1': { bypass_actors: [] },
+    'rulesets/1': ruleset,
     'environments/github-pages': {
       deployment_branch_policy: { custom_branch_policies: true },
     },
@@ -62,8 +70,8 @@ function evidence() {
       {
         state: 'APPROVED',
         commit_id: prHead,
-        user: { id: 8 },
-        author_association: 'COLLABORATOR',
+        user: { id: ownerId, type: 'User' },
+        author_association: 'OWNER',
         submitted_at: '2026-12-06T08:00:00Z',
       },
     ],
@@ -137,7 +145,7 @@ test('blocks configured bypass and nonexclusive Pages deployment branch policy',
   await assert.rejects(
     allowAutomaticRelease(
       inputs({
-        'rulesets/1': { bypass_actors: [{ actor_id: 1 }] },
+        'rulesets/1': { ...ruleset, bypass_actors: [{ actor_id: 1 }] },
       }),
     ),
     /allows bypass/,
@@ -182,7 +190,7 @@ test('rejects direct or ambiguous commits and PR approval from an older head', a
         'pulls/2/reviews?per_page=100': reviews,
       }),
     ),
-    /lacks current authorized review/,
+    /lacks a current approval from the verified repository owner/,
   );
 });
 test('requires bootstrap/manual recovery if latest production cannot be independently verified', async () => {
@@ -253,5 +261,110 @@ test('a second gate ignores only this job’s own pending environment deployment
       deploymentJob: false,
     }),
     /latest production deployment/,
+  );
+});
+
+test('fails closed when bypass actors are redacted or malformed', async () => {
+  for (const value of [undefined, null, {}, '']) {
+    await assert.rejects(
+      allowAutomaticRelease(
+        inputs({
+          'rulesets/1': { ...ruleset, bypass_actors: value },
+        }),
+      ),
+      /did not expose ruleset bypass actors/,
+    );
+  }
+});
+
+test('requires the expected repository and actual user owner ID from GitHub metadata', async () => {
+  const meta = evidence()[''];
+  for (const changed of [
+    { id: 99999 },
+    { default_branch: 'staging' },
+    { owner: { ...meta.owner, id: 8 } },
+    { owner: { ...meta.owner, type: 'Organization' } },
+  ]) {
+    await assert.rejects(
+      allowAutomaticRelease(inputs({ '': { ...meta, ...changed } })),
+      /Cannot verify the configured MyOto repository and owner identity/,
+    );
+  }
+});
+
+test('rejects other reviewers even with OWNER association, and bots with the right numeric ID', async () => {
+  const [review] = evidence()['pulls/2/reviews?per_page=100'];
+  for (const user of [
+    { id: 8, type: 'User' },
+    { id: ownerId, type: 'Bot' },
+    { id: ownerId },
+  ]) {
+    await assert.rejects(
+      allowAutomaticRelease(
+        inputs({
+          'pulls/2/reviews?per_page=100': [{ ...review, user }],
+        }),
+      ),
+      /lacks a current approval from the verified repository owner/,
+    );
+  }
+});
+
+test('rejects inconsistent association metadata even when the reviewer ID matches', async () => {
+  const [review] = evidence()['pulls/2/reviews?per_page=100'];
+  await assert.rejects(
+    allowAutomaticRelease(
+      inputs({
+        'pulls/2/reviews?per_page=100': [
+          { ...review, author_association: 'COLLABORATOR' },
+        ],
+      }),
+    ),
+    /lacks a current approval from the verified repository owner/,
+  );
+});
+
+test('an owner-authored PR never qualifies even when its review list claims owner approval', async () => {
+  await assert.rejects(
+    allowAutomaticRelease(
+      inputs({
+        'pulls/2': { ...evidence()['pulls/2'], user: { id: ownerId } },
+      }),
+    ),
+    /owner cannot approve an owner-authored PR/,
+  );
+});
+
+test('does not promote a dismissed, superseded, or post-merge owner approval', async () => {
+  const [review] = evidence()['pulls/2/reviews?per_page=100'];
+  for (const updated of [
+    { ...review, state: 'DISMISSED' },
+    { ...review, state: 'CHANGES_REQUESTED' },
+    { ...review, submitted_at: '2026-12-06T09:10:00Z' },
+  ]) {
+    await assert.rejects(
+      allowAutomaticRelease(
+        inputs({
+          'pulls/2/reviews?per_page=100': [review, updated],
+        }),
+      ),
+      /lacks a current approval from the verified repository owner/,
+    );
+  }
+});
+
+test('rejects any effective multi-review rule with a sole owner approver', async () => {
+  const rules = evidence()['rules/branches/main'];
+  const singleApproval = rules.find(({ type }) => type === 'pull_request');
+  rules.push({
+    ...singleApproval,
+    parameters: {
+      ...singleApproval.parameters,
+      required_approving_review_count: 2,
+    },
+  });
+  await assert.rejects(
+    allowAutomaticRelease(inputs({ 'rules/branches/main': rules })),
+    /requires more than one review/,
   );
 });

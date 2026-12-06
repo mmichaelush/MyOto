@@ -2,6 +2,8 @@ import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const repository = 'mmichaelush/MyOto';
+const repositoryId = 1016217932;
+const ownerId = 104845712;
 const expectedChecks = ['validate', 'Python research validation'];
 const githubActionsApp = 15368;
 const revisionPattern = /^[a-f0-9]{40}$/;
@@ -44,14 +46,33 @@ export async function allowAutomaticRelease({
     'Automatic Pages requires protected main',
   );
 
-  const rules = await api('rules/branches/main');
-  const approval = rules.find(
-    ({ type, parameters: p }) =>
-      type === 'pull_request' &&
-      p.required_approving_review_count >= 1 &&
-      p.dismiss_stale_reviews_on_push === true,
+  const repo = await api('');
+  requireEvidence(
+    repo.id === repositoryId &&
+      repo.full_name === repository &&
+      repo.default_branch === 'main' &&
+      repo.owner?.id === ownerId &&
+      repo.owner?.type === 'User',
+    'Cannot verify the configured MyOto repository and owner identity',
   );
-  requireEvidence(approval, 'No active fresh-review pull-request rule on main');
+
+  const rules = await api('rules/branches/main');
+  requireEvidence(Array.isArray(rules), 'Cannot read active main rules');
+  const reviewRules = rules.filter(({ type }) => type === 'pull_request');
+  requireEvidence(
+    !reviewRules.some(
+      (rule) => rule.parameters?.required_approving_review_count > 1,
+    ),
+    'An active rule requires more than one review; the sole-owner publication policy cannot be satisfied',
+  );
+  requireEvidence(
+    reviewRules.some(
+      ({ parameters: p }) =>
+        p?.required_approving_review_count === 1 &&
+        p.dismiss_stale_reviews_on_push === true,
+    ),
+    'No active single-approval rule that dismisses stale reviews on main',
+  );
   requireEvidence(
     ['deletion', 'non_fast_forward'].every((type) =>
       rules.some((r) => r.type === type),
@@ -78,8 +99,15 @@ export async function allowAutomaticRelease({
     requireEvidence(Number.isSafeInteger(id), 'Unverifiable active ruleset');
     const ruleset = await api(`rulesets/${id}`);
     requireEvidence(
-      !Array.isArray(ruleset.bypass_actors) ||
-        ruleset.bypass_actors.length === 0,
+      ruleset.id === id && ruleset.enforcement === 'active',
+      'Cannot verify the active ruleset details',
+    );
+    requireEvidence(
+      Array.isArray(ruleset.bypass_actors),
+      'GitHub did not expose ruleset bypass actors to this read-only workflow; automatic publication is blocked',
+    );
+    requireEvidence(
+      ruleset.bypass_actors.length === 0,
       'An active ruleset allows bypass',
     );
   }
@@ -104,7 +132,7 @@ export async function allowAutomaticRelease({
       pr.merge_commit_sha === sha,
   );
   requireEvidence(
-    prs.length === 1,
+    prs.length === 1 && Number.isSafeInteger(prs[0].number),
     'Revision is not an unambiguous exact main PR merge',
   );
   const pr = await api(`pulls/${prs[0].number}`);
@@ -112,31 +140,33 @@ export async function allowAutomaticRelease({
     pr.merged === true && pr.merge_commit_sha === sha,
     'Exact PR merge is not confirmed',
   );
+  requireEvidence(
+    Number.isSafeInteger(pr.user?.id) && pr.user.id !== repo.owner.id,
+    'The owner cannot approve an owner-authored PR; use the approved manual release path',
+  );
+  requireEvidence(
+    revisionPattern.test(pr.head?.sha),
+    'The merged PR head SHA could not be verified',
+  );
   const reviews = await api(`pulls/${pr.number}/reviews?per_page=100`);
   requireEvidence(
-    reviews.length < 100,
+    Array.isArray(reviews) && reviews.length < 100,
     'Review history requires manual validation',
   );
-  const decisions = new Map();
-  for (const review of reviews) {
-    if (
-      Number.isSafeInteger(review.user?.id) &&
-      review.user.id !== pr.user?.id &&
-      ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)
-    ) {
-      decisions.set(review.user.id, review);
-    }
-  }
-  const approvals = [...decisions.values()].filter(
+  // GitHub returns reviews chronologically. The owner's last effective review
+  // supersedes earlier approvals, including when GitHub dismissed it.
+  const ownerReview = reviews.findLast(
     (review) =>
-      review.state === 'APPROVED' &&
-      review.commit_id === pr.head.sha &&
-      ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(review.author_association) &&
-      Date.parse(review.submitted_at) <= Date.parse(pr.merged_at),
+      review.user?.id === repo.owner.id &&
+      ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state),
   );
   requireEvidence(
-    approvals.length >= approval.parameters.required_approving_review_count,
-    'The merged PR lacks current authorized review evidence',
+    ownerReview?.state === 'APPROVED' &&
+      ownerReview.user.type === 'User' &&
+      ownerReview.author_association === 'OWNER' &&
+      ownerReview.commit_id === pr.head.sha &&
+      Date.parse(ownerReview.submitted_at) <= Date.parse(pr.merged_at),
+    'The merged PR lacks a current approval from the verified repository owner',
   );
 
   requireEvidence(
@@ -216,7 +246,7 @@ async function main() {
   requireEvidence(!!token, 'GitHub read token missing');
   const api = async (path) => {
     const response = await fetch(
-      `https://api.github.com/repos/${repository}/${path}`,
+      `https://api.github.com/repos/${repository}${path ? `/${path}` : ''}`,
       {
         headers: {
           authorization: `Bearer ${token}`,
