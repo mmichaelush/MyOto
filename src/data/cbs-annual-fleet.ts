@@ -1,0 +1,35 @@
+/** Public national aggregate figures; no vehicle-level observations. */
+export const annualFleetSource = {
+  publisher: 'הלשכה המרכזית לסטטיסטיקה (הלמ״ס)',
+  title: 'כלי רכב מנועים בישראל בשנת 2025',
+  edition: '126/2026',
+  publishedAt: '2026-04-29',
+  accessedAt: '2026-12-06',
+  url: 'https://www.cbs.gov.il/he/mediarelease/DocLib/2026/126/27_26_126b.pdf',
+  license: 'https://www.cbs.gov.il/en/Pages/Enduser-license.aspx',
+  population: 'כלי רכב מנועיים במצבת הלמ״ס בסוף שנת הייחוס',
+} as const;
+
+// Table A, p. 6: total, petrol, diesel, hybrid (all), gas, electric.
+// null retains a dash from the published table, not an estimated count.
+export const annualStockByType = [
+  ['all', 'כל סוגי הרכב', 4348275, 2977631, 547149, 587314, 19916, 216265],
+  ['private', 'רכב פרטי', 3789429, 2789274, 205616, 573756, 16836, 203947],
+  ['light-truck', 'משאית עד 3.5 טונות', 174989, 11722, 160670, 77, 1594, 926],
+  ['heavy-truck', 'משאית מעל 3.5 טונות', 132911, 1183, 128874, null, 154, 2700],
+  ['minibus', 'אוטובוס זעיר', 14966, 13, 14843, 15, null, 95],
+  ['bus', 'אוטובוס', 25962, null, 21798, null, 1322, 2842],
+  ['taxi', 'מונית', 22712, 485, 8149, 13465, 6, 607],
+  ['special', 'רכב מיוחד', 8031, 827, 7199, 1, 4, null],
+  ['motorcycle', 'אופנוע', 179275, 174127, null, null, null, 5148],
+] as const;
+
+// Fig. 3 (p. 7) and distinct annual total from Table B (p. 10).
+// Same CBS national fleet population, matched by year. No type-level split.
+export const annualElectricHybridTrend = [
+  [2021, 3840104, 16251, 268603, 31041],
+  [2022, 3973311, 45270, 316808, 46241],
+  [2023, 4101377, 95761, 356712, 62078],
+  [2024, 4220410, 162708, 411113, 67206],
+  [2025, 4348275, 216265, 487457, 99857],
+] as const;

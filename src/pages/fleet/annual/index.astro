@@ -1,0 +1,219 @@
+---
+import Site from '../../../layouts/Site.astro';
+import { annualFleetSource as source } from '../../../data/cbs-annual-fleet';
+import {
+  annualStockViews,
+  annualTrendViews,
+} from '../../../domain/cbs-annual-fleet';
+import '../../../styles/catalog.css';
+
+const stock = annualStockViews();
+const trend = annualTrendViews();
+const base = import.meta.env.BASE_URL;
+const integer = new Intl.NumberFormat('he-IL');
+const percent = new Intl.NumberFormat('he-IL', {
+  style: 'percent',
+  maximumFractionDigits: 2,
+});
+---
+
+<Site title="מצבת כלי הרכב לפי סוג והנעה">
+  <section
+    class="panel catalog-heading"
+    id="annual-fleet"
+    data-publisher={source.publisher}
+    data-title={source.title}
+    data-edition={source.edition}
+    data-published={source.publishedAt}
+    data-accessed={source.accessedAt}
+    data-source-url={source.url}
+    data-license={source.license}
+    data-population={source.population}
+  >
+    <p>
+      <a href={base + 'fleet/'}>לסטטיסטיקת הקטלוג של משרד התחבורה</a>
+    </p>
+    <h1>מצבת כלי הרכב לפי סוג והנעה</h1>
+    <p>
+      מצבת סוף שנה לפי הלמ״ס, לא רישומים חדשים ולא ספירה חיה. האחוזים בכל טבלה
+      חושבו מתוך מצבת סוף השנה של הקבוצה והשנה שמוצגות בה.
+    </p>
+    <p>
+      {source.publisher}, <a href={source.url}>{source.title}</a>, פרסום{' '}
+      <bdi>{source.edition}</bdi> מ־
+      <time datetime={source.publishedAt}>
+        <bdi>{source.publishedAt}</bdi>
+      </time>
+      ; נבדק ב־
+      <time datetime={source.accessedAt}>
+        <bdi>{source.accessedAt}</bdi>
+      </time>
+      . הספירות נלקחו כלשונן בהתאם ל
+      <a href={source.license}>רישיון השימוש של הלמ״ס</a>; התצוגה והאחוזים הם
+      עיבוד של MyOto ואינם פרסום רשמי של הלמ״ס.
+    </p>
+  </section>
+
+  <section class="panel catalog-data">
+    <h2>סוגי הנעה בסוף 2025</h2>
+    <p>
+      לוח א כולל נתוני הנעה לפי סוג רכב. היברידי כאן כולל רגיל ונטען יחד. מקף
+      הוא תא שהמקור לא פרסם כמספר. סכום המספרים שפורסמו בכל סוג רכב תואם לסך
+      הקבוצה.
+    </p>
+    <label class="control annual-selector" hidden id="annual-stock-selector">
+      סוג רכב
+      <select id="annual-stock-type">
+        {stock.map(({ id, name }) => (
+          <option value={id}>{name}</option>
+        ))}
+      </select>
+    </label>
+    <button type="button" class="secondary" id="annual-stock-export" hidden>
+      הורדת הפילוח הנבחר כ־CSV
+    </button>
+    {stock.map(({ id, name, denominator, shown, remainder, rows }) => (
+      <details class="annual-panel" data-annual-type={id} open={id === 'all'}>
+        <summary>
+          {name} · <bdi>{integer.format(denominator)}</bdi>
+        </summary>
+        <p>
+          סך כלי הרכב בקבוצה: <bdi>{integer.format(denominator)}</bdi> · נכללו
+          בספירות ההנעה המספריות: <bdi>{integer.format(shown)}</bdi> · לא
+          מוסברים בספירות: <bdi>{integer.format(remainder)}</bdi>.
+        </p>
+        <div
+          class="table-scroll"
+          role="region"
+          aria-label={`סוגי הנעה: ${name}`}
+          tabindex="0"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">סוג הנעה</th>
+                <th scope="col">כלי רכב</th>
+                <th scope="col">נתח מהקבוצה</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ label, count, share }) => (
+                <tr
+                  data-cbs-row
+                  data-year="2025"
+                  data-group={name}
+                  data-metric={label}
+                  data-count={count ?? undefined}
+                  data-denominator={denominator}
+                  data-shown={shown}
+                  data-remainder={remainder}
+                  data-source-part="table-a"
+                >
+                  <th scope="row">{label}</th>
+                  <td>
+                    <bdi>{count === null ? '—' : integer.format(count)}</bdi>
+                  </td>
+                  <td>
+                    {share !== null && (
+                      <meter min="0" max="1" value={share} aria-hidden="true" />
+                    )}{' '}
+                    <bdi>{share === null ? '—' : percent.format(share)}</bdi>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    ))}
+  </section>
+
+  <section class="panel catalog-data" id="annual-trend">
+    <h2>חשמל והיברידי לאורך השנים</h2>
+    <p>
+      תרשים 3 מפריד בין חשמלי, היברידי רגיל והיברידי נטען ברמת כלל כלי הרכב.
+      המכנה הוא מצבת סוף השנה המתאימה מלוח ב. יתר המצבה כוללת סוגי הנעה שלא
+      מוצגים בטבלה זו, ולא נתונים חסרים. אין פילוח של היברידי רגיל ונטען לפי סוג
+      רכב.
+    </p>
+    <button type="button" class="secondary" id="annual-trend-export" hidden>
+      הורדת נתוני המגמה כ־CSV
+    </button>
+    {trend.map(({ year, denominator, shown, remainder, rows }) => (
+      <details class="annual-panel" open={year === 2025}>
+        <summary>
+          <bdi>{year}</bdi> · מצבה כוללת{' '}
+          <bdi>{integer.format(denominator)}</bdi>
+        </summary>
+        <p>
+          נכללו בשלושת סוגי ההנעה המוצגים: <bdi>{integer.format(shown)}</bdi> ·
+          יתר המצבה: <bdi>{integer.format(remainder)}</bdi>.
+        </p>
+        <div
+          class="table-scroll"
+          role="region"
+          aria-label={`חשמלי והיברידי בשנת ${year}`}
+          tabindex="0"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">סוג הנעה</th>
+                <th scope="col">כלי רכב</th>
+                <th scope="col">נתח מכלל המצבה</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ label, count, share }) => (
+                <tr
+                  data-cbs-row
+                  data-year={year}
+                  data-group="כל סוגי הרכב"
+                  data-metric={label}
+                  data-count={count ?? undefined}
+                  data-denominator={denominator}
+                  data-shown={shown}
+                  data-remainder={remainder}
+                  data-source-part="figure-3-and-table-b"
+                >
+                  <th scope="row">{label}</th>
+                  <td>
+                    <bdi>{count === null ? '—' : integer.format(count)}</bdi>
+                  </td>
+                  <td>
+                    <bdi>{share === null ? '—' : percent.format(share)}</bdi>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    ))}
+  </section>
+</Site>
+
+<script>
+  import '../../../ui/cbs-annual-fleet';
+</script>
+
+<style>
+  .annual-panel {
+    border-block-start: 1px solid var(--line);
+    margin-block-start: 0.8rem;
+    padding-block: 0.6rem;
+  }
+  .annual-panel summary {
+    cursor: pointer;
+  }
+  .annual-selector {
+    max-inline-size: 20rem;
+    margin-block: 0.7rem;
+  }
+  meter {
+    width: 4rem;
+  }
+  [hidden] {
+    display: none !important;
+  }
+</style>

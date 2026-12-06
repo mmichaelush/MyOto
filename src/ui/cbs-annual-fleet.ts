@@ -1,0 +1,99 @@
+import { csvBlob } from './csv';
+
+const source = document.querySelector<HTMLElement>('#annual-fleet')!.dataset;
+const chooser =
+  document.querySelector<HTMLSelectElement>('#annual-stock-type')!;
+const panels = [
+  ...document.querySelectorAll<HTMLDetailsElement>('[data-annual-type]'),
+];
+
+function selectStock() {
+  for (const panel of panels) {
+    const selected = panel.dataset.annualType === chooser.value;
+    panel.hidden = !selected;
+    panel.open = selected;
+  }
+}
+
+function connectExport(
+  id: string,
+  filename: string,
+  selectRows: () => HTMLElement | undefined,
+) {
+  const button = document.querySelector<HTMLButtonElement>(id)!;
+  button.hidden = false;
+  button.addEventListener('click', () => {
+    const rows = [
+      ...(selectRows()?.querySelectorAll<HTMLElement>('[data-cbs-row]') ?? []),
+    ];
+    if (!rows.length) return;
+    const csv = [
+      [
+        'reference_year',
+        'vehicle_type',
+        'propulsion',
+        'vehicle_count',
+        'share_of_denominator_percent',
+        'denominator',
+        'count_in_displayed_categories',
+        'remainder',
+        'coverage_rule',
+        'population',
+        'source_part',
+        'publisher',
+        'source_title',
+        'source_reference',
+        'source_published_on',
+        'accessed_on',
+        'source_url',
+        'license_url',
+      ],
+      ...rows.map(({ dataset: row }) => {
+        const value = row.count === undefined ? '' : Number(row.count);
+        const denominator = Number(row.denominator);
+        return [
+          Number(row.year),
+          row.group ?? '',
+          row.metric ?? '',
+          value,
+          value === '' ? '' : Number(((100 * value) / denominator).toFixed(2)),
+          denominator,
+          Number(row.shown),
+          Number(row.remainder),
+          row.sourcePart === 'table-a'
+            ? 'published_cells_vs_total'
+            : 'remaining_propulsion_types_not_shown',
+          source.population ?? '',
+          row.sourcePart ?? '',
+          source.publisher ?? '',
+          source.title ?? '',
+          source.edition ?? '',
+          source.published ?? '',
+          source.accessed ?? '',
+          source.sourceUrl ?? '',
+          source.license ?? '',
+        ];
+      }),
+    ];
+    const url = URL.createObjectURL(csvBlob(csv));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  });
+}
+
+selectStock();
+chooser.addEventListener('change', selectStock);
+document.querySelector<HTMLElement>('#annual-stock-selector')!.hidden = false;
+connectExport('#annual-stock-export', 'myoto-cbs-fleet-2025.csv', () =>
+  panels.find((panel) => !panel.hidden),
+);
+connectExport(
+  '#annual-trend-export',
+  'myoto-cbs-electric-hybrid-2021-2025.csv',
+  () => document.querySelector<HTMLElement>('#annual-trend') ?? undefined,
+);
