@@ -118,6 +118,9 @@ export function engineMatch(base: Row, history: Row) {
     .toUpperCase();
   return (
     value.length >= 6 &&
+    // A repeated-character placeholder is not an engine serial.
+    !/^(.)\1+$/.test(value.replace(/[\s-]/g, '')) &&
+    /[0-9]/.test(value) &&
     value ===
       String(history.mispar_manoa ?? '')
         .trim()

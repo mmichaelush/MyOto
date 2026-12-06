@@ -37,6 +37,7 @@ export type Report = {
   statusCoverage: 'complete' | 'partial' | 'pending' | 'not-applicable';
   historyByPlate: boolean;
   fields: Record<string, Field>;
+  odometer: { kilometers: number; engineMatched: boolean }[];
   sources: SourceReplies;
   status: 'listed' | 'inactive' | 'cancelled' | 'conflicting' | 'unknown';
   outcome: 'found' | 'empty' | 'partial' | 'pending';
@@ -97,6 +98,16 @@ function normalized(field: string, raw: Scalar) {
   )
     return Number(value);
   return value;
+}
+
+function odometerValue(raw: Scalar | undefined): number | undefined {
+  const km =
+    typeof raw === 'string' && /^\d+$/.test(raw.trim())
+      ? Number(raw.trim())
+      : raw;
+  return typeof km === 'number' && Number.isSafeInteger(km) && km > 0
+    ? km
+    : undefined;
 }
 
 export function buildReport(
@@ -177,13 +188,57 @@ export function buildReport(
               ? 'listed'
               : 'unknown';
   const fields: Record<string, Field> = Object.create(null);
+  // Do not infer a test date from the separate registration source. A partial
+  // reply may be missing an alternative reading, so it cannot select a value.
+  const history = sources.history_1;
+  const canMatchEngine = Boolean(
+    identity === 'private_cars_1' &&
+    !sources.private_cars_1?.issue &&
+    !separated.has(identity) &&
+    !unverified.has(identity),
+  );
+  const readings = new Map<number, Observation | undefined>();
+  if (identity && domain === 'registration' && history && !history.issue) {
+    for (const row of history.rows) {
+      const raw = row.kilometer_test_aharon;
+      const km = odometerValue(raw);
+      if (km === undefined) continue;
+      if (canMatchEngine && base && engineMatch(base, row)) {
+        if (!readings.get(km))
+          readings.set(km, {
+            field: 'kilometer_test_aharon',
+            value: km,
+            raw,
+            source: 'history_1',
+            resourceId: resources.history_1.id,
+            fetchedAt: history.fetchedAt,
+            upstreamUpdatedAt: history.upstreamUpdatedAt,
+            confidence: 'supplement',
+          });
+      } else if (!readings.has(km)) readings.set(km, undefined);
+    }
+  }
+  const odometer = [...readings]
+    .sort(([a], [b]) => a - b)
+    .map(([kilometers, match]) => ({
+      kilometers,
+      engineMatched: Boolean(match),
+    }));
+  const single =
+    odometer.length === 1 ? readings.get(odometer[0].kilometers) : undefined;
+  if (single)
+    fields.kilometer_test_aharon = {
+      chosen: single,
+      alternatives: [],
+      conflicting: false,
+    };
   if (base) {
     for (const [key, rows] of accepted) {
       const source = sources[key];
       if (!source) continue;
       for (const row of rows) {
         for (const [name, raw] of Object.entries(row)) {
-          if (name === '_id') continue;
+          if (name === '_id' || name === 'kilometer_test_aharon') continue;
           const field = name;
           const value = normalized(field, raw);
           if (value === null || value === '') continue;
@@ -238,6 +293,7 @@ export function buildReport(
       (sources.history_1?.rows.length && !accepted.has('history_1')),
     ),
     fields,
+    odometer,
     status,
     outcome: identity
       ? 'found'
