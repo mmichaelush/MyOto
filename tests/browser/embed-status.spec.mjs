@@ -25,7 +25,7 @@ const cases = [
     label: 'recall source unavailable',
     denied: [resources.recall.id],
     heading: 'לא נמצאה התאמה',
-    announcement: 'לא נמצאה התאמה ברישוי ובצמ״ה. בדיקת המקורות חלקית.',
+    announcement: 'הבדיקה חלקית: לא נמצאה התאמה במאגרי הרישוי והצמ״ה.',
   },
 ];
 
@@ -90,10 +90,17 @@ for (const { label, denied, heading, announcement } of cases) {
         'aria-busy',
         'true',
       );
-      await expect(frame.locator('#search-status[role="status"]')).toHaveText(
+      await expect(frame.locator('#lookup-outcome[role="status"]')).toHaveText(
         announcement,
       );
+      await expect(frame.locator('#search-status')).toBeEmpty();
       await expect(input).toBeFocused();
+      // Going back to the no-query state must not retain an old announcement.
+      if (label === 'complete empty search') {
+        await page.frames()[1].evaluate(() => history.back());
+        await expect(input).toHaveValue('');
+        await expect(frame.locator('#lookup-outcome')).toBeEmpty();
+      }
     } finally {
       host.closeAllConnections();
       await new Promise((resolve, reject) =>

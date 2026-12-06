@@ -17,6 +17,7 @@ import { diagnosticPanel, logFailure, logLookup } from './diagnostics';
 const form = document.querySelector<HTMLFormElement>('#vehicle-form')!;
 const input = document.querySelector<HTMLInputElement>('#plate')!;
 const message = document.querySelector<HTMLElement>('#search-status')!;
+const outcome = document.querySelector<HTMLElement>('#lookup-outcome')!;
 const output = document.querySelector<HTMLElement>('#report')!;
 const actions = document.querySelector<HTMLElement>('#actions')!;
 const saved = document.querySelector<HTMLElement>('#saved')!;
@@ -542,6 +543,7 @@ async function search(plate: string, domain: SearchMode, navigate: boolean) {
   displayedQuery = location.search;
   lookup.classList.add('lookup-active');
   message.classList.remove('visually-hidden');
+  outcome.textContent = '';
   message.textContent = 'בודק במאגרי משרד התחבורה…';
   resetReportActions();
   input.removeAttribute('aria-invalid');
@@ -646,10 +648,12 @@ async function search(plate: string, domain: SearchMode, navigate: boolean) {
         );
       output.replaceChildren(summary);
       if (registration) output.append(sourceDetails(registration, checked));
-      // Announce the outcome without moving focus or duplicating the visible notice.
-      message.classList.add('visually-hidden');
-      message.textContent =
-        !incomplete && recallUnavailable ? recallWarning : heading;
+      // The visual status slot stays empty when the result notice provides the detail.
+      message.textContent = '';
+      outcome.textContent =
+        !incomplete && recallUnavailable
+          ? 'הבדיקה חלקית: לא נמצאה התאמה במאגרי הרישוי והצמ״ה.'
+          : heading;
     } else {
       output.replaceChildren(renderReport(reports[0]));
       message.textContent = '';
@@ -702,6 +706,7 @@ const fromUrl = () => {
     output.replaceChildren();
     resetReportActions();
     message.textContent = '';
+    outcome.textContent = '';
     input.value = '';
     form.classList.remove('is-searching');
     lookup.classList.remove('lookup-active');
@@ -713,6 +718,7 @@ form.addEventListener('submit', (event) => {
   const plate = parsePlate(input.value);
   if (plate) void search(plate, 'auto', true);
   else {
+    outcome.textContent = '';
     message.classList.remove('visually-hidden');
     message.textContent = 'הזינו מספר רישוי או צמ״ה בן 4 עד 8 ספרות.';
     input.setAttribute('aria-invalid', 'true');
