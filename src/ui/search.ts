@@ -616,15 +616,15 @@ async function search(plate: string, domain: SearchMode, navigate: boolean) {
       const unavailable =
         discovery.checks.registration === 'partial' &&
         discovery.checks.equipment === 'partial';
+      const heading = unavailable
+        ? 'לא ניתן לבדוק את המספר כרגע'
+        : incomplete
+          ? 'הבדיקה חלקית'
+          : 'לא נמצאה התאמה';
+      const recallWarning =
+        'לא נמצאה התאמה ברישוי ובצמ״ה. בדיקת המקורות חלקית.';
       summary.append(
-        element(
-          'h2',
-          unavailable
-            ? 'לא ניתן לבדוק את המספר כרגע'
-            : incomplete
-              ? 'הבדיקה חלקית'
-              : 'לא נמצאה התאמה',
-        ),
+        element('h2', heading),
         element(
           'p',
           unavailable
@@ -634,7 +634,7 @@ async function search(plate: string, domain: SearchMode, navigate: boolean) {
                 ? 'בצמ״ה לא נמצאה התאמה. חלק ממאגרי הרישוי לא החזירו תשובה מלאה.'
                 : 'ברישוי רגיל לא נמצאה התאמה. מאגר הצמ״ה לא החזיר תשובה מלאה.'
               : recallUnavailable
-                ? 'לא נמצאה התאמה ברישוי ובצמ״ה. בדיקת המקורות חלקית.'
+                ? recallWarning
                 : 'המספר לא נמצא במאגרי הרישוי והצמ״ה שנבדקו. כדאי לבדוק את הספרות ולהזין שוב.',
         ),
       );
@@ -646,7 +646,10 @@ async function search(plate: string, domain: SearchMode, navigate: boolean) {
         );
       output.replaceChildren(summary);
       if (registration) output.append(sourceDetails(registration, checked));
-      message.textContent = '';
+      // Announce the outcome without moving focus or duplicating the visible notice.
+      message.classList.add('visually-hidden');
+      message.textContent =
+        !incomplete && recallUnavailable ? recallWarning : heading;
     } else {
       output.replaceChildren(renderReport(reports[0]));
       message.textContent = '';
