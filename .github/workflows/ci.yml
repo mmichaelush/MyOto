@@ -55,8 +55,14 @@ jobs:
         id: e2e
         env:
           MYOTO_E2E_STATIC: '1'
+      - name: Verify report resilience in Firefox and WebKit
+        id: resilience
+        timeout-minutes: 5
+        env:
+          MYOTO_E2E_STATIC: '1'
+        run: npm run test:e2e -- --config=playwright.resilience.config.mjs --workers=2
       - uses: actions/upload-artifact@v4
-        if: failure() && steps.e2e.outcome == 'failure'
+        if: failure() && (steps.e2e.outcome == 'failure' || steps.resilience.outcome == 'failure')
         with:
           name: playwright-failure
           path: test-results/
