@@ -309,7 +309,7 @@ export function coverage(db) {
         max(s.odometer IS NOT NULL) has_odometer, max(s.engine IS NOT NULL) has_engine
       FROM evidence e JOIN vehicle_state s ON e.state=s.id GROUP BY e.snapshot,s.vehicle
     )
-    SELECT p.id, p.source, p.revision, p.observed, p.observed_evidence AS observedAtEvidence, p.input_rows AS inputRows, p.unresolved,
+    SELECT p.id, p.source, p.revision, p.observed, p.observed_evidence AS observedAtEvidence, input_rows AS inputRows, unresolved AS unresolvedRows, p.input_rows AS inputRows, p.unresolved,
       (SELECT count(*) FROM unresolved_observation u WHERE u.snapshot = p.id) AS unresolvedNormalized,
       count(o.vehicle) AS vehicles, coalesce(sum(o.has_odometer),0) AS odometerVehicles,
       coalesce(sum(o.has_engine),0) AS engineVehicles,
@@ -322,36 +322,80 @@ export function coverage(db) {
     .all();
 }
 
-export function delta(db, from, to) {
-  const snapshot = db.prepare(
-    'SELECT source, observed FROM snapshot WHERE id=?',
-  );
-  const previous = snapshot.get(from);
-  const next = snapshot.get(to);
+export const comparisonCtes = `
+  WITH normalized AS (
+    SELECT e.snapshot, s.vehicle, ${comparableState} AS signature,
+      comparison_plate(s.plate) AS plate, comparison_engine(s.engine) AS engine,
+      nullif(trim(s.owner_kind),'') AS owner_kind
+    FROM evidence e JOIN vehicle_state s ON e.state=s.id
+    WHERE e.snapshot IN (:from,:to)
+  ), grouped AS (
+    SELECT snapshot, vehicle, min(signature) signature, count(DISTINCT signature) variants,
+      min(plate) plate, min(engine) engine, min(owner_kind) owner_kind
+    FROM normalized GROUP BY snapshot, vehicle
+  ), conflicting_plate AS (
+    SELECT snapshot, plate FROM normalized WHERE plate IS NOT NULL
+    GROUP BY snapshot, plate HAVING count(DISTINCT vehicle) > 1
+  ), matched AS (
+    SELECT a.vehicle, a.variants AS from_variants, b.variants AS to_variants,
+      a.signature AS from_signature, b.signature AS to_signature,
+      a.plate AS from_plate, b.plate AS to_plate, a.engine AS from_engine, b.engine AS to_engine,
+      a.owner_kind AS from_owner, b.owner_kind AS to_owner,
+      (x.plate IS NOT NULL OR y.plate IS NOT NULL) ambiguous_plate
+    FROM grouped a JOIN grouped b USING(vehicle)
+    LEFT JOIN conflicting_plate x ON x.snapshot=a.snapshot AND x.plate=a.plate
+    LEFT JOIN conflicting_plate y ON y.snapshot=b.snapshot AND y.plate=b.plate
+    WHERE a.snapshot=:from AND b.snapshot=:to
+  )
+`;
+
+export function comparePair(db, from, to) {
+  const snapshot = db.prepare(`
+    SELECT id, source, revision, observed AS observedAt, observed_evidence AS observedAtEvidence, input_rows AS inputRows, unresolved AS unresolvedRows
+    FROM snapshot WHERE id=? AND parts_sealed=1
+  `);
+  const earlier = snapshot.get(from);
+  const later = snapshot.get(to);
   if (
-    !previous ||
-    !next ||
-    previous.source !== next.source ||
-    previous.observed >= next.observed
+    !earlier ||
+    !later ||
+    earlier.source !== later.source ||
+    earlier.observedAt >= later.observedAt
   )
     throw new Error('Expected ordered snapshots of the same source');
-  return db
+  const counts = db
     .prepare(
       `
-    WITH a AS (
-      SELECT s.vehicle, min(s.id) state, min(${comparableState}) signature, count(DISTINCT ${comparableState}) variants
-      FROM evidence e JOIN vehicle_state s ON s.id=e.state WHERE e.snapshot=? GROUP BY s.vehicle
-    ), b AS (
-      SELECT s.vehicle, min(s.id) state, min(${comparableState}) signature, count(DISTINCT ${comparableState}) variants
-      FROM evidence e JOIN vehicle_state s ON s.id=e.state WHERE e.snapshot=? GROUP BY s.vehicle
+    ${comparisonCtes}, resolved AS (
+      SELECT * FROM matched WHERE from_variants=1 AND to_variants=1
     )
-    SELECT count(*) AS comparable,
-      count(CASE WHEN a.signature <> b.signature THEN 1 END) AS changed,
-      count(CASE WHEN s1.plate IS NOT NULL AND s2.plate IS NOT NULL AND comparison_plate(s1.plate) <> comparison_plate(s2.plate) THEN 1 END) AS plateChanges,
-      count(CASE WHEN s1.engine IS NOT NULL AND s2.engine IS NOT NULL AND comparison_engine(s1.engine) <> comparison_engine(s2.engine) THEN 1 END) AS engineChanges
-    FROM a JOIN b USING(vehicle) JOIN vehicle_state s1 ON s1.id=a.state
-      JOIN vehicle_state s2 ON s2.id=b.state WHERE a.variants=1 AND b.variants=1
+    SELECT (SELECT count(*) FROM matched) AS linkedIdentityPairs,
+      (SELECT count(*) FROM matched WHERE from_variants<>1 OR to_variants<>1) AS ambiguousPairs,
+      count(*) AS comparable,
+      count(CASE WHEN from_signature <> to_signature THEN 1 END) AS changed,
+      count(CASE WHEN from_engine IS NOT NULL AND to_engine IS NOT NULL THEN 1 END) AS engineComparable,
+      count(CASE WHEN from_engine <> to_engine THEN 1 END) AS engineChanges,
+      count(CASE WHEN from_plate IS NOT NULL AND to_plate IS NOT NULL AND NOT ambiguous_plate THEN 1 END) AS plateComparable,
+      count(CASE WHEN from_plate IS NOT NULL AND to_plate IS NOT NULL AND ambiguous_plate THEN 1 END) AS conflictingPlatePairs,
+      count(CASE WHEN from_plate <> to_plate AND NOT ambiguous_plate THEN 1 END) AS plateChanges,
+      count(CASE WHEN from_plate <> to_plate THEN 1 END) AS legacyPlateChanges,
+      count(CASE WHEN from_owner IS NOT NULL AND to_owner IS NOT NULL THEN 1 END) AS ownerComparable,
+      count(CASE WHEN from_owner <> to_owner THEN 1 END) AS ownerChanges
+    FROM resolved
   `,
     )
-    .get(from, to);
+    .get({ from, to });
+  return { window: { earlier, later }, counts };
+}
+
+export function delta(db, from, to) {
+  const {
+    counts: { comparable, changed, legacyPlateChanges, engineChanges },
+  } = comparePair(db, from, to);
+  return {
+    comparable,
+    changed,
+    plateChanges: legacyPlateChanges,
+    engineChanges,
+  };
 }

@@ -3,6 +3,7 @@ import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { backupWarehouse, restoreWarehouse } from './backup.mjs';
+import { historyCoverage } from './history.mjs';
 import {
   coverage,
   delta,
@@ -38,12 +39,13 @@ async function privateDirectory(name) {
 }
 
 const validBackupName = (name) => /^[a-z0-9][a-z0-9_-]*\.myotobak$/i.test(name);
-const [command, directoryName, first, second, ...excess] =
+const [command, directoryName, first, second, third, ...excess] =
   process.argv.slice(2);
 let db;
 try {
   if (
     excess.length ||
+    (third && command !== 'history-coverage') ||
     !directoryName ||
     ![
       'init',
@@ -51,12 +53,13 @@ try {
       'ingest-parts',
       'coverage',
       'delta',
+      'history-coverage',
       'backup',
       'restore',
     ].includes(command)
   )
     throw new Error(
-      'Usage: node scripts/warehouse/cli.mjs <init|ingest|ingest-parts|coverage|delta|backup|restore> <private-directory> [arguments]',
+      'Usage: node scripts/warehouse/cli.mjs <init|ingest|ingest-parts|coverage|delta|history-coverage|backup|restore> <private-directory> [arguments]',
     );
   const directory = await privateDirectory(directoryName);
   const path = join(directory, 'warehouse.sqlite');
@@ -124,7 +127,18 @@ try {
         )
       )
         throw new Error('Expected two snapshot IDs');
-      console.log(JSON.stringify(delta(db, Number(first), Number(second))));
+      const from = Number(first);
+      const to = Number(second);
+      if (command === 'history-coverage') {
+        const certificates = third
+          ? JSON.parse(await readFile(third, 'utf8'))
+          : undefined;
+        console.log(
+          JSON.stringify(historyCoverage(db, from, to, certificates)),
+        );
+      } else {
+        console.log(JSON.stringify(delta(db, from, to)));
+      }
     }
   }
 } catch {
