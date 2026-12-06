@@ -1,4 +1,7 @@
-import { annualFleetAgeAndTransferSource as detailSource } from '../data/cbs-annual-fleet';
+import {
+  annualFleetAgeAndTransferSource as detailSource,
+  annualPrivateColorSource as colorSource,
+} from '../data/cbs-annual-fleet';
 import { csvBlob } from './csv';
 
 const source = document.querySelector<HTMLElement>('#annual-fleet')!.dataset;
@@ -235,3 +238,55 @@ connectDetailExport(
   detailSource.transferUrl,
   detailSource.transferConfirmationUrl,
 );
+
+const colors = document.querySelector<HTMLElement>('#annual-colors')!;
+const colorsButton = colors.querySelector<HTMLButtonElement>(
+  '#annual-colors-export',
+)!;
+colorsButton.hidden = false;
+colorsButton.addEventListener('click', () => {
+  const rows = [...colors.querySelectorAll<HTMLElement>('[data-detail-type]')];
+  const meta = [
+    source.publisher ?? '',
+    source.title ?? '',
+    colorSource.reference,
+    source.published ?? '',
+    source.accessed ?? '',
+    colorSource.url,
+    source.license ?? '',
+  ];
+  downloadCsv('myoto-cbs-private-car-colors-2025.csv', [
+    [
+      'reference_year',
+      'population',
+      'color',
+      'published_percent',
+      'publisher',
+      'source_title',
+      'source_reference',
+      'source_published_on',
+      'accessed_on',
+      'source_url',
+      'license_url',
+    ],
+    ...rows.flatMap((row) => {
+      const name = row.querySelector('th')?.textContent?.trim() ?? '';
+      return [
+        [
+          colorSource.year,
+          colorSource.fleetPopulation,
+          name,
+          row.dataset.fleetShare ?? '',
+          ...meta,
+        ],
+        [
+          colorSource.year,
+          colorSource.firstUsePopulation,
+          name,
+          row.dataset.firstUseShare ?? '',
+          ...meta,
+        ],
+      ];
+    }),
+  ]);
+});

@@ -4,6 +4,8 @@ import {
   annualFleetAgeAndTransferSource as detailSource,
   annualFleetFlowSource as flowSource,
   annualFleetSource as source,
+  annualPrivateColors,
+  annualPrivateColorSource as colorSource,
 } from '../../../data/cbs-annual-fleet';
 import {
   annualFleetAgeAndTransferViews,
@@ -450,6 +452,57 @@ const percent = new Intl.NumberFormat('he-IL', {
               </td>
               <td>
                 <bdi>{decimal.format(100 * transferShare)}%</bdi>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section class="panel catalog-data" id="annual-colors">
+    <h2>צבעי כלי רכב פרטיים ב־2025</h2>
+    <p>
+      כל עמודה מחושבת מתוך אוכלוסייה נפרדת: כל מצבת כלי הרכב הפרטיים בסוף 2025,
+      או מתוכה רק כלי הרכב ששנת עלייתם לכביש היא 2025. הקבוצה השנייה כלולה
+      בראשונה; אין לחבר את העמודות.
+    </p>
+    <p>
+      מוצגים האחוזים המעוגלים שפרסמה הלמ״ס, ללא אומדן ספירות. גם 0.0% הוא נתון
+      מעוגל, ולא הוכחה שלא היו כלי רכב בקבוצה.
+    </p>
+    <p>
+      <a href={colorSource.url}>הלמ״ס, {colorSource.reference}</a>
+    </p>
+    <button type="button" class="secondary" id="annual-colors-export" hidden>
+      הורדת צבעי רכב כ־CSV
+    </button>
+    <div
+      class="table-scroll"
+      role="region"
+      aria-label="התפלגות צבעי רכב פרטי"
+      tabindex="0"
+    >
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">צבע</th>
+            <th scope="col">{colorSource.fleetPopulation}</th>
+            <th scope="col">{colorSource.firstUsePopulation}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {annualPrivateColors.map(([id, name, fleet, firstUse]) => (
+            <tr
+              data-detail-type={id}
+              data-fleet-share={fleet.toFixed(1)}
+              data-first-use-share={firstUse.toFixed(1)}
+            >
+              <th scope="row">{name}</th>
+              <td>
+                <bdi>{decimal.format(fleet)}%</bdi>
+              </td>
+              <td>
+                <bdi>{decimal.format(firstUse)}%</bdi>
               </td>
             </tr>
           ))}
