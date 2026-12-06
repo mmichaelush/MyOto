@@ -96,7 +96,8 @@ def consolidated(connection):
             SELECT license_plate AS plate, {reading('odometer_km')} AS km,
                    {iso_day('observation_date')} AS seen,
                    {iso_day('test_date')} AS candidate_test,
-                   {iso_day('first_on_road')} AS road,
+                   CASE WHEN source_type = 'ministry_last_test_snapshot'
+                        THEN {iso_day('first_on_road')} END AS projected_registration,
                    model_year, nullif(upper(trim(vin)), '') AS vin,
                    source_type, confidence_level
             FROM odometer_history {predicate}
@@ -122,8 +123,7 @@ def consolidated(connection):
                    max(km) FILTER (WHERE candidate_test IS NOT NULL AND km > 0) AS max_test_km,
                    min(candidate_test) FILTER (WHERE km > 0) AS first_candidate_test,
                    max(candidate_test) FILTER (WHERE km > 0) AS last_candidate_test,
-                   max(road) FILTER (WHERE km > 0) AS road,
-                   min(road) FILTER (WHERE km > 0) AS first_road,
+                   count(projected_registration) AS projected_registration_rows,
                    max(model_year) FILTER (WHERE km > 0 AND model_year BETWEEN 1900 AND 2100)
                        AS model_year
             FROM source GROUP BY plate
@@ -139,17 +139,15 @@ def consolidated(connection):
                count(plate) FILTER (WHERE first_seen < last_seen AND min_seen_km < max_seen_km
                     AND vin_link_rows = dated_positive_rows AND min_seen_vin = max_seen_vin)
                    AS repeated_plate_candidates_with_matching_vin_shape,
-               count(plate) FILTER (WHERE first_seen < last_seen AND min_seen_km < max_seen_km
-                    AND first_road = road AND road < '2017-01-01')
-                   AS repeated_readings_pre_2017_road_entry,
-               count(plate) FILTER (WHERE first_road <> road) AS road_date_disagreement_plates,
+               coalesce(sum(projected_registration_rows), 0)
+                   AS ministry_projected_first_registration_rows,
                count(plate) FILTER (
                    WHERE first_candidate_test < last_candidate_test AND min_test_km < max_test_km
                ) AS different_readings_and_candidate_test_days_plates,
-               count(plate) FILTER (WHERE first_road = road AND road < '2017-01-01') AS positive_on_road_before_2017_plates,
                count(plate) FILTER (WHERE model_year < 2017) AS positive_model_year_before_2017_plates
         FROM plates
         """)
+        cohorts[scope]["road_entry_status"] = "requires_qualified_registry_join"
     return cohorts
 
 
