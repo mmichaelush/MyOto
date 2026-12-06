@@ -11,12 +11,13 @@ import Site from '../layouts/Site.astro';
         השוואת דגמים ושנתונים
       </a>
     </p>
-    <form class="search" id="compare">
+    <form class="search" id="compare" hidden>
       <label class="control">
         רכב ראשון
         <input
           class="text-input"
-          name="a"
+          id="compare-first"
+          autocomplete="off"
           inputmode="numeric"
           maxlength="18"
           dir="ltr"
@@ -27,15 +28,20 @@ import Site from '../layouts/Site.astro';
         רכב שני
         <input
           class="text-input"
-          name="b"
+          id="compare-second"
+          autocomplete="off"
           inputmode="numeric"
           maxlength="18"
           dir="ltr"
           required
         />
       </label>
-      <button>השוואה</button>
+      <button type="submit">השוואה</button>
     </form>
+    <p id="compare-form-fallback" class="muted">
+      להשוואה לפי מספרי רישוי יש להפעיל JavaScript. השוואת הדגמים זמינה גם
+      בלעדיו.
+    </p>
   </section>
   <p role="status" id="comparison-status"></p>
   <section id="comparison" hidden aria-label="תוצאות השוואה"></section>
