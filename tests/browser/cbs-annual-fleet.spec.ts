@@ -57,6 +57,13 @@ test('opens static year-end figures from fleet, with usable 320-pixel RTL disclo
     await expect(
       page.getByRole('button', { name: 'הורדת גיל ממוצע כ־CSV' }),
     ).toHaveCount(0);
+    const colors = page.getByRole('region', { name: 'התפלגות צבעי רכב פרטי' });
+    await expect(colors.getByRole('row', { name: /^לבן/ })).toHaveText(
+      /39\.4%.*46\.9%/s,
+    );
+    await expect(
+      page.getByRole('button', { name: 'הורדת צבעי רכב כ־CSV' }),
+    ).toHaveCount(0);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(320);
@@ -169,6 +176,29 @@ test('average age and distinct ownership changes render and export separately', 
   expect(transfers).toContain('2025,"כל סוגי הרכב",4348275,702156,"16.1",');
   expect(transfers).toContain('/1998/t14.xlsx');
   expect(transfers).toContain('pdf#page=16');
+});
+
+test('published color shares retain separate populations and rounded zero', async ({
+  page,
+}) => {
+  await page.goto(route);
+  const region = page.getByRole('region', { name: 'התפלגות צבעי רכב פרטי' });
+  await expect(region.getByRole('row', { name: /^לבן/ })).toHaveText(
+    /39\.4%.*46\.9%/s,
+  );
+  await expect(region.getByRole('row', { name: /^אחר/ })).toHaveText(
+    /0\.1%.*0\.0%/s,
+  );
+  const csv = await download(page, 'הורדת צבעי רכב כ־CSV');
+  expect(csv.split(/\r?\n/)).toHaveLength(19);
+  expect(csv).toContain(
+    '2025,"כל כלי הרכב הפרטיים במצבת סוף 2025","לבן","39.4",',
+  );
+  expect(csv).toContain(
+    '2025,"כלי רכב פרטיים במצבה, שנת עלייה לכביש 2025","אחר","0.0",',
+  );
+  expect(csv).toContain('126/2026, תרשים 13');
+  expect(csv).not.toContain('vehicle_count');
 });
 
 async function download(page: Page, name: string) {

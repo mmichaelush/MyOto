@@ -105,3 +105,25 @@ export const annualFleetAgeAndTransfer = [
   ['special', 7618, 8.5, 8.3, 603],
   ['motorcycle', 173215, 5.9, 5.9, 42594],
 ] as const;
+
+// Figure 13, p. 16: original displayed percentages, not estimated counts.
+// The two series each have their own denominator.
+export const annualPrivateColorSource = {
+  url: annualFleetSource.url + '#page=16',
+  reference: '126/2026, תרשים 13',
+  year: 2025,
+  fleetPopulation: 'כל כלי הרכב הפרטיים במצבת סוף 2025',
+  firstUsePopulation: 'כלי רכב פרטיים במצבה, שנת עלייה לכביש 2025',
+} as const;
+
+export const annualPrivateColors = [
+  ['white', 'לבן', 39.4, 46.9],
+  ['gray', 'אפור', 34.2, 31.2],
+  ['black', 'שחור', 12.8, 13.7],
+  ['blue', 'כחול', 6.4, 4.1],
+  ['beige-brown', 'בז׳־חום', 3.4, 1.6],
+  ['red', 'אדום', 2.2, 0.7],
+  ['green', 'ירוק', 0.8, 1.3],
+  ['yellow', 'צהוב', 0.7, 0.5],
+  ['other', 'אחר', 0.1, 0.0],
+] as const;
