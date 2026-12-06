@@ -9,10 +9,11 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import resources from '../src/data/resources.json' with { type: 'json' };
 import {
   assertOutsideGit,
+  openBootstrapBudget,
   openCollectionJournal,
 } from './collection-journal.mjs';
 import { inspectCollectionPlan } from './collection-state.mjs';
@@ -154,6 +155,8 @@ export async function openPrivateCaptureSession({
     !isAbsolute(plan.checkpoint) ||
     !Number.isSafeInteger(plan.requestLimit) ||
     plan.requestLimit < 1 ||
+    !Number.isSafeInteger(plan.bootstrapRequestLimit) ||
+    plan.bootstrapRequestLimit < 1 ||
     !Number.isSafeInteger(plan.payloadLimit) ||
     plan.payloadLimit < 1
   )
@@ -162,11 +165,29 @@ export async function openPrivateCaptureSession({
   let checkpoint = resolve(plan.checkpoint);
   await requirePrivatePath(file, primary);
   await requirePrivatePath(checkpoint, primary);
-  if (file === checkpoint || file + '.receipt.json' === checkpoint)
+  const metadataPath = join(primary, 'source-discovery-allowance.sqlite');
+  if (
+    [file, file + '.receipt.json', checkpoint].includes(metadataPath) ||
+    file === checkpoint ||
+    file + '.receipt.json' === checkpoint
+  )
     throw new Error('The capture and checkpoint paths must be different.');
 
-  // Bootstrap a bounded metadata plan before opening or resuming the journal.
-  const sources = await readPrivatePlan(read, profile.sources);
+  // Bootstrap a generation safely without resetting the allowance on restart.
+  const bootstrap = openBootstrapBudget(metadataPath, {
+    adapter: profile.adapter,
+    limit: plan.bootstrapRequestLimit,
+  });
+  let sources;
+  try {
+    sources = await readPrivatePlan(
+      read,
+      profile.sources,
+      bootstrap.reserveRequest,
+    );
+  } finally {
+    bootstrap.close();
+  }
   const readiness = await inspectPlan({ ...plan, sources });
   if (!readiness.ready)
     throw new Error('Private capture storage readiness gates failed.');

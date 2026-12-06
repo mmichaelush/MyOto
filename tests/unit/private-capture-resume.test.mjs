@@ -64,6 +64,7 @@ async function writePlan(requestLimit = 50) {
       backup,
       checkpoint,
       requestLimit,
+      bootstrapRequestLimit: 50,
       payloadLimit: 100000,
     }),
   );

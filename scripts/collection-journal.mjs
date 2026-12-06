@@ -46,6 +46,50 @@ function transaction(db, work) {
   }
 }
 
+// Metadata requests precede discovery of the source generation. Their allowance
+// belongs to the approved volume root and adapter, so retries cannot escape it by
+// restarting or selecting a different generation checkpoint.
+export function openBootstrapBudget(path, { adapter, limit }) {
+  if (!adapter || !Number.isSafeInteger(limit) || limit < 1)
+    throw new Error('Invalid collection metadata allowance.');
+  assertOutsideGit(realpathSync(dirname(path)));
+  try {
+    closeSync(openSync(path, 'wx', 0o600));
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+  if (!lstatSync(path).isFile())
+    throw new Error('The metadata allowance must use a private regular file.');
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(`
+      PRAGMA busy_timeout = 5000; PRAGMA synchronous = FULL;
+      CREATE TABLE IF NOT EXISTS metadata_allowance (
+        adapter TEXT PRIMARY KEY, requests INTEGER NOT NULL DEFAULT 0
+      );
+    `);
+    db.prepare(
+      'INSERT OR IGNORE INTO metadata_allowance (adapter) VALUES (?)',
+    ).run(adapter);
+    const reserve = db.prepare(`
+      UPDATE metadata_allowance SET requests = requests + 1
+      WHERE adapter = ? AND requests < ?
+    `);
+    return {
+      reserveRequest() {
+        if (reserve.run(adapter, limit).changes !== 1)
+          throw new Error(
+            'Private capture metadata request allowance exhausted.',
+          );
+      },
+      close: () => db.close(),
+    };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
 // This journal may contain source records. Keep it on an approved encrypted volume.
 export function openCollectionJournal(
   path,

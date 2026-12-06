@@ -24,7 +24,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - run: node scripts/snapshot-preflight.mjs --storage "$RUNNER_TEMP"
+      - name: Check storage without making unmetered capture requests
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'capture'
+        run: node scripts/snapshot-preflight.mjs --storage "$RUNNER_TEMP" --storage-only
+      - name: Check published source metadata (dry-run only)
+        if: github.event_name != 'workflow_dispatch' || inputs.mode != 'capture'
+        run: node scripts/snapshot-preflight.mjs --storage "$RUNNER_TEMP"
   observe:
     needs: preflight
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'capture' && github.ref_name == github.event.repository.default_branch && vars.ENGINE_CAPTURE_APPROVED == 'true' && vars.ENGINE_DURABLE_RUNNER_APPROVED == 'true'

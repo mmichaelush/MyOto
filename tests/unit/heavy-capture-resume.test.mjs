@@ -11,6 +11,7 @@ import {
   readdir,
   rm,
   stat,
+  unlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -60,6 +61,7 @@ function writePlan(overrides = {}) {
       backup,
       checkpoint,
       requestLimit: 20,
+      bootstrapRequestLimit: 50,
       payloadLimit: 100000,
       ...overrides,
     }),
@@ -210,6 +212,34 @@ test('heavy request exhaustion survives process restarts', async () => {
   );
   expect(followup.attempts).toEqual([]);
 });
+test('the cumulative preflight allowance is reserved before metadata attempts, even across restarts', async () => {
+  await writePlan({ bootstrapRequestLimit: 3 });
+  let requests = 0;
+  const interrupted = async () => {
+    requests++;
+    return new Response(null, { status: 503 });
+  };
+  await expect(capture(interrupted)).rejects.toThrow('HTTP 503');
+  expect(requests).toBe(3);
+  await expect(capture(interrupted)).rejects.toThrow(
+    /metadata request allowance exhausted/,
+  );
+  expect(requests).toBe(3);
+
+  // The operator may grant more allowance, not reset the consumed attempts.
+  await writePlan({ bootstrapRequestLimit: 4 });
+  const normal = provider();
+  let resumed = 0;
+  await expect(
+    capture((url, options) => {
+      resumed++;
+      return normal.fetcher(url, options);
+    }),
+  ).rejects.toThrow(/metadata request allowance exhausted/);
+  expect(resumed).toBe(1);
+  expect(normal.attempts).toEqual([]);
+});
+
 async function fixtureCrypt(args, passphrase) {
   const bytes = await readFile(args.at(-1));
   const key = createHash('sha256').update(passphrase).digest();
@@ -399,6 +429,28 @@ test('second runner cannot call either collector while a root is leased', async 
     status: 'unchanged',
   });
   expect(entered).toBe(2);
+});
+
+test('an abandoned lease is not stolen and only operator removal permits recovery', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  const abandoned = join(primary, 'collection-run.lock');
+  await writeFile(abandoned, '');
+  let entered = false;
+  const options = durable({
+    async captureHeavy() {
+      entered = true;
+      return { status: 'unchanged' };
+    },
+  });
+  await expect(runDurableCollection(options)).rejects.toThrow(/owns this storage/);
+  expect(entered).toBe(false);
+  expect(await readFile(abandoned, 'utf8')).toBe('');
+  expect(await readdir(backup)).toEqual([]);
+
+  // The test created the inert lock itself; an operator verifies liveness first.
+  await unlink(abandoned);
+  await expect(runDurableCollection(options)).resolves.toEqual({ status: 'unchanged' });
+  expect(entered).toBe(true);
 });
 
 test('verifies backup and stages a hash-bound handoff accepted by the warehouse', async () => {
