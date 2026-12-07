@@ -113,22 +113,31 @@ export function openBootstrapBudget(path, { adapter, limit }) {
 // This journal may contain source records. Keep it on an approved encrypted volume.
 export function openCollectionJournal(
   path,
-  { sources, requestLimit, payloadLimit, binding },
+  { sources, requestLimit, requestLimitIncreaseFrom, payloadLimit, binding },
 ) {
   const planned = normalizedSourcePlan(sources);
   if (
     !planned.length ||
     !Number.isSafeInteger(requestLimit) ||
     requestLimit < 1 ||
+    (requestLimitIncreaseFrom !== undefined &&
+      (!Number.isSafeInteger(requestLimitIncreaseFrom) ||
+        requestLimitIncreaseFrom < 1 ||
+        requestLimitIncreaseFrom >= requestLimit)) ||
     !Number.isSafeInteger(payloadLimit) ||
     payloadLimit < 1
   )
     throw new Error('Invalid collection limits.');
 
   assertOutsideGit(realpathSync(dirname(path)));
+  const checkpoint = lstatSync(path, { throwIfNoEntry: false });
+  if (checkpoint?.isSymbolicLink())
+    throw new Error('Collection checkpoint must not be a symlink.');
+  if (requestLimitIncreaseFrom !== undefined && !checkpoint)
+    throw new Error(
+      'A request-limit increase requires an existing checkpoint.',
+    );
   try {
-    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink())
-      throw new Error('Collection checkpoint must not be a symlink.');
     closeSync(openSync(path, 'wx', 0o600));
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
@@ -165,11 +174,33 @@ export function openCollectionJournal(
         new Date().toISOString(),
       );
       const existing = db.prepare('SELECT plan FROM collection').get()?.plan;
-      if (existing && existing !== plan)
-        throw new Error(
-          'Checkpoint belongs to a different revision, count, budget or adapter binding.',
-        );
+      if (existing && existing !== plan) {
+        const prior =
+          requestLimitIncreaseFrom === undefined
+            ? undefined
+            : JSON.stringify({
+                sources: planned,
+                requestLimit: requestLimitIncreaseFrom,
+                payloadLimit,
+                binding,
+              });
+        if (existing !== prior)
+          throw new Error(
+            'Checkpoint belongs to a different revision, count, budget or adapter binding.',
+          );
+        if (db.prepare('SELECT complete FROM collection').get().complete)
+          throw new Error(
+            'Cannot increase the request limit of a sealed checkpoint.',
+          );
+        // Change only the explicit cumulative cap. Preserve all charged attempts,
+        // pages, cursors and original capture time under this same transaction.
+        db.prepare('UPDATE collection SET plan = ?').run(plan);
+      }
       if (!existing) {
+        if (requestLimitIncreaseFrom !== undefined)
+          throw new Error(
+            'A request-limit increase requires an existing checkpoint.',
+          );
         db.prepare(
           'INSERT INTO collection (singleton, plan) VALUES (1, ?)',
         ).run(plan);

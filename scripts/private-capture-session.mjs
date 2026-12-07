@@ -155,6 +155,10 @@ export async function openPrivateCaptureSession({
     !isAbsolute(plan.checkpoint) ||
     !Number.isSafeInteger(plan.requestLimit) ||
     plan.requestLimit < 1 ||
+    (plan.requestLimitIncreaseFrom !== undefined &&
+      (!Number.isSafeInteger(plan.requestLimitIncreaseFrom) ||
+        plan.requestLimitIncreaseFrom < 1 ||
+        plan.requestLimitIncreaseFrom >= plan.requestLimit)) ||
     !Number.isSafeInteger(plan.bootstrapRequestLimit) ||
     plan.bootstrapRequestLimit < 1 ||
     !Number.isSafeInteger(plan.payloadLimit) ||
@@ -210,6 +214,7 @@ export async function openPrivateCaptureSession({
   const { journal, status, close } = await openPrivateJournal(checkpoint, {
     sources,
     requestLimit: plan.requestLimit,
+    requestLimitIncreaseFrom: plan.requestLimitIncreaseFrom,
     payloadLimit: plan.payloadLimit,
     binding,
   });
