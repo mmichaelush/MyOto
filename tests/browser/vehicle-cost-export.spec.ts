@@ -79,3 +79,71 @@ test('invalidates the displayed result and CSV when the unit changes', async ({
     }),
   ).toBeHidden();
 });
+
+test('shows and exports the ownership rate separately and blanks it at zero km', async ({
+  page,
+}) => {
+  await page.goto('/MyOto/vehicle-cost/?unit=electric');
+  for (const [key, input] of Object.entries({
+    distance: '10000',
+    'a-consumption': '18',
+    'a-unitPrice': '1',
+    'b-consumption': '7',
+    'b-unitPrice': '7',
+  })) {
+    await page.locator(`[data-value-key=${key}]`).fill(input);
+  }
+  await page
+    .getByText('השוואה כולל מחיר רכישה ושווי מכירה', { exact: true })
+    .click();
+  for (const [key, input] of Object.entries({
+    years: '3',
+    'a-purchase': '120000',
+    'a-resale': '80000',
+    'b-purchase': '100000',
+    'b-resale': '70000',
+  })) {
+    await page.locator(`[data-value-key=${key}]`).fill(input);
+  }
+
+  const submit = page.getByRole('button', { name: 'חישוב והשוואה' });
+  const downloadCsv = page.getByRole('button', {
+    name: 'הורדת השוואת עלויות כ־CSV',
+  });
+  const downloadContents = async () => {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      downloadCsv.click(),
+    ]);
+    return readCsv(download);
+  };
+  const periodRate = page.getByRole('row', {
+    name: /עלות החזקה לק״מ לאורך 3 שנים/,
+  });
+  const periodTotal = page.getByRole('row', {
+    name: /עלות החזקה כוללת ל־3 שנים/,
+  });
+
+  await submit.click();
+  await expect(page.getByText(/הנסועה השנתית × מספר השנים/)).toBeVisible();
+  await expect(periodRate.getByRole('cell').first()).toContainText('1.51');
+  await expect(periodTotal.getByRole('cell').first()).toContainText('45,400');
+  const csv = await downloadContents();
+  expect(csv).toContain('"עלות לק״מ","ש״ח לק״מ",0.18,0.49');
+  expect(csv).toContain('"עלות החזקה לק״מ לאורך 3 שנים","ש״ח לק״מ",1.51,1.49');
+
+  await page.getByLabel('נסועה שנתית בק״מ').fill('0');
+  await expect(periodRate).toBeHidden();
+  await expect(downloadCsv).toBeHidden();
+  await submit.click();
+  await expect(periodTotal.getByRole('cell').first()).toContainText('40,000');
+  await expect(periodRate.getByRole('cell')).toHaveText(['—', '—']);
+  expect(await downloadContents()).toContain(
+    '"עלות החזקה לק״מ לאורך 3 שנים","ש״ח לק״מ","",""',
+  );
+
+  await page.locator('[data-value-key=years]').clear();
+  await submit.click();
+  await expect(page.getByText(/הנסועה השנתית × מספר השנים/)).toBeHidden();
+  expect(await downloadContents()).not.toContain('עלות החזקה לק״מ');
+});

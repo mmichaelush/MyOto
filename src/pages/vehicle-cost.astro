@@ -128,6 +128,10 @@ const fields = [
     <p>
       הייצוא כולל את תוצאת החישוב לפי ההזנה שלכם בלבד, ולא מחירון או נתון רשמי.
     </p>
+    <p id="vehicle-cost-ownership-rate-note" hidden>
+      עלות החזקה לק״מ כוללת הוצאות תפעול לאורך התקופה והפרש בין מחיר הרכישה
+      לשווי המכירה, חלקי (הנסועה השנתית × מספר השנים).
+    </p>
     <button id="vehicle-cost-export" type="button">
       הורדת השוואת עלויות כ־CSV
     </button>
@@ -266,6 +270,7 @@ const fields = [
         years,
         Number(inputValue(side + '-purchase')),
         Number(inputValue(side + '-resale')),
+        distance,
       );
     const first =
       entered.length === ownershipFields.length
@@ -276,10 +281,19 @@ const fields = [
         ? calculateOwnership('b', b.yearly)
         : undefined;
     rows.replaceChildren();
-    const lines: [string, number | undefined, number | undefined][] = [
+    const rateNote = document.querySelector<HTMLParagraphElement>(
+      '#vehicle-cost-ownership-rate-note',
+    )!;
+    rateNote.hidden = !(first && second);
+    const lines: [
+      string,
+      number | undefined,
+      number | undefined,
+      'ש״ח לק״מ'?,
+    ][] = [
       ['אנרגיה לשנה', a.energy, b.energy],
       ['סה״כ לשנה', a.yearly, b.yearly],
-      ['עלות לק״מ', a.perKilometer, b.perKilometer],
+      ['עלות לק״מ', a.perKilometer, b.perKilometer, 'ש״ח לק״מ'],
     ];
     if (first && second)
       lines.push(
@@ -290,6 +304,12 @@ const fields = [
           second.depreciation,
         ],
         [`עלות החזקה כוללת ל־${years} שנים`, first.total, second.total],
+        [
+          `עלות החזקה לק״מ לאורך ${years} שנים`,
+          first.perKilometer,
+          second.perKilometer,
+          'ש״ח לק״מ',
+        ],
       );
     for (const [label, first, second] of lines) {
       const row = rows.insertRow();
@@ -305,9 +325,9 @@ const fields = [
     exportRows = [
       ['מדד', 'יחידה', 'רכב א׳', 'רכב ב׳', 'מקור'],
       ['נסועה שנתית לחישוב', 'ק״מ לשנה', distance, distance, 'לפי ההזנה'],
-      ...lines.map(([label, first, second]) => [
+      ...lines.map(([label, first, second, unit = 'ש״ח']) => [
         label,
-        label === 'עלות לק״מ' ? 'ש״ח לק״מ' : 'ש״ח',
+        unit,
         exportedValue(first),
         exportedValue(second),
         'חישוב לפי ההזנה, לא נתון רשמי',

@@ -1,0 +1,100 @@
+---
+import Site from '../../layouts/Site.astro';
+
+const base = import.meta.env.BASE_URL;
+const groups = [
+  {
+    id: 'choose',
+    title: 'לבחור דגם ולבדוק רכב',
+    links: [
+      {
+        path: 'compare-models/',
+        label: 'השוואת דגמים',
+        description: 'השוו עד שלושה דגמים לפי הנתונים הזמינים במפרט.',
+      },
+      {
+        path: 'buying-guide/',
+        label: 'רשימת בדיקות לפני קניית רכב משומש',
+        description: 'בדקו מה לברר על הרכב ומה לאמת במסמכים לפני העסקה.',
+      },
+    ],
+  },
+  {
+    id: 'costs',
+    title: 'לתכנן תקציב ועלויות',
+    links: [
+      {
+        path: 'purchase-budget/',
+        label: 'מחשבון תקציב לקניית רכב',
+        description: 'חשבו כמה מהתקציב נשאר למחיר הרכב אחרי הוצאות נלוות.',
+      },
+      {
+        path: 'vehicle-cost/',
+        label: 'השוואת עלויות רכב שנתיות',
+        description: 'השוו שני רכבים לפי הנסועה וההוצאות שאתם מזינים.',
+      },
+      {
+        path: 'licensing-fees/',
+        label: 'מחשבון אגרת רישוי שנתית',
+        description: 'חשבו את האגרה לפי תקופת התעריף והפרטים ברישיון הרכב.',
+      },
+    ],
+  },
+];
+---
+
+<Site
+  title="מרכז כלים לרכב"
+  description="כלים לבחירת דגם, בדיקה לפני קנייה והשוואת עלויות רכב."
+>
+  <section class="panel tools">
+    <h1>מרכז כלים לרכב</h1>
+    <p>בחרו כלי לפי השלב שבו אתם נמצאים, מהשוואת דגמים ועד חישוב ההוצאות.</p>
+    {groups.map(({ id, title, links }) => (
+      <section aria-labelledby={id + '-title'}>
+        <h2 id={id + '-title'}>{title}</h2>
+        <ul class="tool-list">
+          {links.map(({ path, label, description }) => (
+            <li>
+              <h3>
+                <a href={base + path}>{label}</a>
+              </h3>
+              <p>{description}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))}
+    <p class="muted">
+      הסכומים והנתונים שמזינים במחשבון תקציב הקנייה ובהשוואת העלויות השנתיות
+      משמשים לחישוב בדפדפן ואינם נשלחים לשרת.
+    </p>
+  </section>
+</Site>
+
+<style>
+  .tool-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: 0.75rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .tool-list li {
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    padding: 0.75rem;
+  }
+  .tool-list h3 {
+    margin-block: 0 0.35rem;
+  }
+  .tool-list a {
+    display: inline-flex;
+    min-block-size: 44px;
+    align-items: center;
+  }
+  .tool-list p {
+    margin-block: 0;
+  }
+</style>

@@ -451,6 +451,38 @@ try {
       );
     },
   );
+  await checkCandidate('buyer tools hub without JavaScript', async () => {
+    await withSyntheticPage(
+      async (page) => {
+        await go(page, 'buying-guide/');
+        await page
+          .getByRole('link', { name: 'מרכז הכלים לרכב', exact: true })
+          .click();
+        await expect(page).toHaveURL(new URL('tools/', base).href);
+        await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+        const paths = await page
+          .getByRole('main')
+          .getByRole('link')
+          .evaluateAll((links) => links.map((link) => link.href));
+        assert.deepEqual(
+          paths,
+          [
+            'compare-models/',
+            'buying-guide/',
+            'purchase-budget/',
+            'vehicle-cost/',
+            'licensing-fees/',
+          ].map((path) => new URL(path, base).href),
+        );
+        assert(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= 320,
+          ),
+        );
+      },
+      { javaScriptEnabled: false },
+    );
+  });
   await checkCandidate(
     'purchase and annual-cost calculators keep synthetic inputs local',
     async () => {
@@ -468,8 +500,26 @@ try {
           await car.getByLabel('צריכת דלק בליטרים ל־100 ק״מ').fill('7.5');
           await car.getByLabel('מחיר לליטר בש״ח').fill('7.5');
         }
+        await page
+          .getByText('השוואה כולל מחיר רכישה ושווי מכירה', { exact: true })
+          .click();
+        for (const [key, value] of Object.entries({
+          years: '2',
+          'a-purchase': '54000',
+          'a-resale': '30000',
+          'b-purchase': '30000',
+          'b-resale': '30000',
+        })) {
+          await page.locator(`[data-value-key=${key}]`).fill(value);
+        }
         await page.getByRole('button', { name: 'חישוב והשוואה' }).click();
         const result = page.locator('#vehicle-cost-result');
+        const ownershipRate = 'עלות החזקה לק״מ לאורך 2 שנים';
+        await expect(
+          result
+            .getByRole('row', { name: new RegExp(ownershipRate) })
+            .getByRole('cell'),
+        ).toHaveText([/1\.56/, /0\.56/]);
         const exportButton = page.getByRole('button', {
           name: 'הורדת השוואת עלויות כ־CSV',
         });
@@ -485,6 +535,7 @@ try {
         for await (const chunk of stream) csv += chunk;
         assert(csv.startsWith('\ufeff'));
         assert(csv.includes('"סה״כ לשנה","ש״ח",6750,6750'));
+        assert(csv.includes(`"${ownershipRate}","ש״ח לק״מ",1.56,0.56`));
         await page
           .getByRole('group', { name: 'רכב א׳' })
           .getByLabel('יחידת צריכה')

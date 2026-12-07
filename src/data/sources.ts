@@ -70,8 +70,15 @@ export function modelFilter(row: Row): Filter | undefined {
   };
 }
 
+export const chassisFieldKeys: readonly string[] = [
+  'misgeret',
+  'mispar_shilda',
+  'shilda',
+];
+
 export function vin(row: Row) {
-  return [row.misgeret, row.mispar_shilda, row.shilda]
+  return chassisFieldKeys
+    .map((key) => row[key])
     .map((value) =>
       String(value ?? '')
         .toUpperCase()
