@@ -6,6 +6,10 @@ on:
         description: Enter deploy-production to release or verify-live to test the current public site
         required: true
         type: string
+      approved_sha:
+        description: Full reviewed commit SHA (required for deploy-production; leave blank for verify-live)
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -29,10 +33,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
           cache: npm
+      - name: Verify exact approved release revision
+        env:
+          MYOTO_APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: node scripts/check-pages-release-sha.mjs
       - run: npm ci
       - run: npm run verify
       - name: Write public build revision
