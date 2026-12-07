@@ -364,6 +364,38 @@ const durable = (overrides = {}) => ({
   ...overrides,
 });
 
+test('heavy preflight rejects a provider rollback before requesting any row page', async () => {
+  await writePlan({
+    checkpointPerGeneration: true,
+    estimates: {
+      remainingJournalBytes: 10000,
+      normalizedOutputBytes: 10000,
+      encryptedOutputBytes: 10000,
+      backupRestoreBytes: 10000,
+    },
+  });
+  const initial = provider({ changed: true });
+  const options = durable({
+    crypt: fixtureCrypt,
+    captureHeavy: (opts) => capture(initial.fetcher, opts),
+  });
+  await runDurableCollection(options);
+  const prior = await readLatestComplete(primary);
+  const stale = provider();
+  await expect(
+    runDurableCollection({
+      ...options,
+      crypt() {
+        throw new Error('Unexpected encryption after regressed revision');
+      },
+      captureHeavy: (opts) =>
+        capture(stale.fetcher, { ...opts, inspectPlan: undefined }),
+    }),
+  ).rejects.toMatchObject({ code: 'MYOTO_SOURCE_REVISION_REGRESSED' });
+  expect(stale.attempts).toEqual([]);
+  expect(await readLatestComplete(primary)).toEqual(prior);
+});
+
 test('promotes encrypted fixture only after a format-verified independent restore', async () => {
   await writePlan({ checkpointPerGeneration: true });
   const options = durable({ crypt: fixtureCrypt });

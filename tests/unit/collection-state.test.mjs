@@ -8,6 +8,7 @@ import {
   mkdtemp,
   mkdir,
   readFile,
+  readdir,
   rm,
   symlink,
   writeFile,
@@ -62,6 +63,40 @@ test('identifies bootstrap, unchanged and changed generations independently of a
     removed: [source.key],
   });
 });
+
+test('fails closed on a regressed same-resource CKAN revision without truncating precision', () => {
+  const prior = { ...source, revision: '2026-12-03T01:00:00.123456' };
+  const fields = { sources: [prior] };
+  expect(() =>
+    collectionChanges(fields, [
+      { ...source, revision: '2026-12-03T02:00:00.123455+01:00' },
+    ]),
+  ).toThrow(/predates the current/);
+  expect(
+    collectionChanges(fields, [
+      { ...source, revision: '2026-12-03T00:00:00.123457-01:00' },
+    ]).outcome,
+  ).toBe('changed');
+  expect(collectionChanges(fields, [prior]).outcome).toBe('unchanged');
+  expect(
+    collectionChanges(fields, [{ ...source, resourceId: 'replacement' }])
+      .outcome,
+  ).toBe('changed');
+});
+
+test.each([
+  '2026-12',
+  '2026-02-30T00:00:00Z',
+  '2026-12-03T01:00:00+01:67',
+  '2026-12-03T01:00:00Z\n',
+])(
+  'rejects malformed provider metadata instead of ordering it (%s)',
+  (revision) => {
+    expect(() =>
+      collectionChanges(undefined, [{ ...source, revision }]),
+    ).toThrow(/invalid collection source revision/i);
+  },
+);
 
 test('checks the concurrent peak and keeps the headroom on both volumes', () => {
   const inputs = {
@@ -280,6 +315,31 @@ test('promotes only a verified encrypted backup and preserves the old pointer on
   ).rejects.toThrow('digest mismatch');
   expect(await readLatestComplete(fixture.primary)).toEqual(manifest);
 }, 30000);
+
+test('a later capture never advances the pointer to an older provider revision', async () => {
+  const fixture = await encryptedFixture();
+  const prior = await promoteCollection(fixture);
+  const manifests = await readdir(join(fixture.backup, 'manifests'));
+  let restores = 0;
+  const revision = '2026-12-02T01:00:00Z';
+  await expect(
+    promoteCollection({
+      ...fixture,
+      capturedAt: '2026-12-04T02:00:00Z',
+      receipt: { ...fixture.receipt, sources: [{ ...source, revision }] },
+      async verifyRestore() {
+        restores++;
+        return fixture.verifyRestore(fixture.ciphertext);
+      },
+    }),
+  ).rejects.toMatchObject({ code: 'MYOTO_SOURCE_REVISION_REGRESSED' });
+  expect(restores).toBe(0);
+  expect(await readLatestComplete(fixture.primary)).toEqual(prior);
+  expect(await readdir(join(fixture.backup, 'manifests'))).toEqual(manifests);
+  expect(await readdir(fixture.primary)).not.toContain(
+    'collection-promotion.lock',
+  );
+});
 
 test('refuses redirected artifact directories before creating a manifest', async () => {
   const fixture = await encryptedFixture();

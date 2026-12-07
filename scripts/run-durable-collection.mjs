@@ -346,7 +346,9 @@ if (import.meta.main) {
         ? 'Latest independent backup failed verification. Collection stopped; inspect the backup without replacing the current pointer.'
         : error?.code === 'MYOTO_RECOVERY_REQUIRED'
           ? 'The primary pointer is missing but archive history cannot be ruled out. Collection stopped; verify the backup and recover the pointer before retrying.'
-          : 'Durable collection stopped without promoting partial data.',
+          : error?.code === 'MYOTO_SOURCE_REVISION_REGRESSED'
+            ? 'Provider revision predates the current collection. Collection stopped; verify the reported revision before retrying.'
+            : 'Durable collection stopped without promoting partial data.',
     );
     process.exitCode = stop.signal.aborted ? 130 : 1;
   } finally {

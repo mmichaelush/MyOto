@@ -3,6 +3,27 @@ import { spawnSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+// Preserve CKAN sub-millisecond ordering; timezone-less CKAN timestamps are UTC.
+export function collectionRevisionTime(revision) {
+  const parsed =
+    typeof revision === 'string' &&
+    /^(\d{4}-\d{2}-\d{2})T((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)(?:\.(\d{1,9}))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/.exec(
+      revision,
+    );
+  if (!parsed || parsed[0] !== revision)
+    throw new Error('Invalid collection source revision.');
+  const [, date, time, fraction = '', zone = 'Z'] = parsed;
+  const localUtc = Date.parse(date + 'T' + time + 'Z');
+  const instant = Date.parse(date + 'T' + time + zone);
+  if (
+    !Number.isFinite(instant) ||
+    !Number.isFinite(localUtc) ||
+    new Date(localUtc).toISOString().slice(0, 10) !== date
+  )
+    throw new Error('Invalid collection source revision.');
+  return BigInt(instant) * 1_000_000n + BigInt(fraction.padEnd(9, '0'));
+}
+
 export function normalizedSourcePlan(sources) {
   const keys = new Set();
   return sources
@@ -13,12 +34,11 @@ export function normalizedSourcePlan(sources) {
         keys.has(key) ||
         typeof resourceId !== 'string' ||
         !resourceId ||
-        typeof revision !== 'string' ||
-        !Number.isFinite(Date.parse(revision)) ||
         !Number.isSafeInteger(expectedRows) ||
         expectedRows < 1
       )
         throw new Error('Invalid collection source plan.');
+      collectionRevisionTime(revision);
       keys.add(key);
       return { key, resourceId, revision, expectedRows };
     })

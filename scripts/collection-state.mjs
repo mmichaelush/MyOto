@@ -15,6 +15,7 @@ import {
 import { dirname, join } from 'node:path';
 import {
   assertOutsideGit,
+  collectionRevisionTime,
   normalizedSourcePlan,
 } from './collection-journal.mjs';
 
@@ -28,6 +29,17 @@ export function collectionChanges(previous, currentSources) {
   );
   const sources = current.map((source) => {
     const prior = earlier.get(source.key);
+    if (
+      prior?.resourceId === source.resourceId &&
+      collectionRevisionTime(source.revision) <
+        collectionRevisionTime(prior.revision)
+    )
+      throw Object.assign(
+        new Error(
+          'Provider source revision predates the current complete collection.',
+        ),
+        { code: 'MYOTO_SOURCE_REVISION_REGRESSED' },
+      );
     const outcome = !prior
       ? 'bootstrap'
       : prior.resourceId === source.resourceId &&
@@ -285,6 +297,8 @@ export async function promoteCollection({
   const lockPath = join(roots[0], 'collection-promotion.lock');
   const lock = await open(lockPath, 'wx', 0o600);
   try {
+    const latest = await readLatestComplete(roots[0]);
+    collectionChanges(latest, sourcePlan);
     const encrypted = await fingerprint(ciphertext);
     if (!encrypted.bytes) throw new Error('Encrypted snapshot is empty.');
     const budget = collectionBudget({
@@ -310,7 +324,6 @@ export async function promoteCollection({
     };
     const id = manifestDigest(details);
     const manifest = { id, ...details };
-    const latest = await readLatestComplete(roots[0]);
     if (
       latest &&
       latest.id !== id &&
