@@ -1,7 +1,7 @@
 import type { Make } from '../data/catalog';
 
 export const modelShareLimit = 10;
-export const modelShareMinimumCell = 5;
+export const modelShareMinimumCell = 10;
 export const modelShareMinimumDenominator = 100;
 export const modelShareTypes = ['P', 'M'] as const;
 type ModelShareType = (typeof modelShareTypes)[number];
@@ -59,7 +59,8 @@ export function fleetModelShares(makes: readonly Make[]) {
       .slice(0, modelShareLimit);
     let remainder = denominator - ranked.reduce((n, row) => n + row.active, 0);
     if (remainder > 0 && remainder < modelShareMinimumCell) {
-      // Keep the hidden mass hidden even when the denominator is public.
+      // Merge with a ranked model so the published denominator cannot
+      // reveal the exact small remainder by subtraction within this export.
       remainder += ranked.pop()!.active;
     }
     const fraction = (active: number) =>

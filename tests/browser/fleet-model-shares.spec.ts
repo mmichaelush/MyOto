@@ -12,6 +12,7 @@ test('model-share snapshot separates P/M and reconciles the static tables and CS
     'הדגמים הנפוצים בצי הפעיל',
   );
   await expect(page.getByText(/לא מפקד ארצי/)).toBeVisible();
+  await expect(page.getByText(/תאים עם פחות מ־10 כלי רכב/)).toBeVisible();
   const response = await page.request.get(
     '/MyOto/fleet/model-shares/counts.csv',
   );
@@ -60,7 +61,7 @@ test('model-share snapshot separates P/M and reconciles the static tables and CS
       .filter((line) => line.startsWith(`"${group}",`));
     expect(groupLines).toHaveLength(contents.length);
     for (const [index, row] of contents.entries()) {
-      expect(row.active).toBeGreaterThanOrEqual(5);
+      expect(row.active).toBeGreaterThanOrEqual(10);
       expect(groupLines[index]).toContain(
         `"${group}","${row.kind}","${row.key}",`,
       );

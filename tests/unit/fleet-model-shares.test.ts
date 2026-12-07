@@ -44,21 +44,45 @@ describe('fleet model shares', () => {
     expect(p.rows[0].share).toBe(100 / 150);
     expect(m.rows[0].share).toBe(0.9);
   });
-  it('folds a tiny remainder into the last ranked model without a differencing leak', () => {
-    const [p, m] = fleetModelShares(
+  it('hides a nine-vehicle group but publishes a ten-vehicle group without a share', () => {
+    const [p, m] = fleetModelShares(rows([['a', 9, 10]]));
+    expect(p).toMatchObject({ denominator: null, rows: [] });
+    expect(m).toMatchObject({ denominator: 10 });
+    expect(m.rows).toMatchObject([{ kind: 'model', active: 10, share: null }]);
+  });
+
+  it('hides the exact nine-vehicle remainder by suppressing the last ranked model', () => {
+    const [p] = fleetModelShares(
       rows([
         ['a', 100, 0],
-        ['b', 8, 0],
-        ['c', 1, 0],
+        ['b', 10, 0],
+        ['c', 9, 0],
       ]),
     );
-    expect(p.denominator).toBe(109);
-    expect(p.rows.map(({ kind, active }) => [kind, active])).toEqual([
-      ['model', 100],
-      ['other', 9],
+    expect(p.denominator).toBe(119);
+    expect(p.rows.map(({ kind, key, active }) => [kind, key, active])).toEqual([
+      ['model', 'maker/a', 100],
+      ['other', '', 19],
     ]);
-    expect(m).toMatchObject({ denominator: null, rows: [] });
   });
+
+  it('publishes a ten-vehicle remainder without suppressing another model', () => {
+    const [p] = fleetModelShares(
+      rows([
+        ['a', 100, 0],
+        ['b', 10, 0],
+        ['c', 9, 0],
+        ['d', 1, 0],
+      ]),
+    );
+    expect(p.denominator).toBe(120);
+    expect(p.rows.map(({ kind, key, active }) => [kind, key, active])).toEqual([
+      ['model', 'maker/a', 100],
+      ['model', 'maker/b', 10],
+      ['other', '', 10],
+    ]);
+  });
+
   it('sorts ties by exact canonical path, limits to ten and reconciles remainder', () => {
     const input: [string, number, number][] = Array.from(
       { length: 12 },
@@ -75,11 +99,6 @@ describe('fleet model shares', () => {
     expect(p.rows.reduce((sum, row) => sum + row.active, 0)).toBe(
       p.denominator,
     );
-  });
-  it('withholds a tiny denominator, while permitting a non-tiny count without a share', () => {
-    const [p, m] = fleetModelShares(rows([['a', 4, 12]]));
-    expect(p).toMatchObject({ denominator: null, rows: [] });
-    expect(m.rows).toMatchObject([{ active: 12, share: null }]);
   });
   it('rejects a malformed count or repeated canonical model', () => {
     expect(() => fleetModelShares(rows([['a', -1, 0]]))).toThrow(RangeError);
