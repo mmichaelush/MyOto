@@ -1,4 +1,5 @@
 import {
+  chassisFieldKeys,
   engineMatch,
   identityMatch,
   privateContinuation,
@@ -111,6 +112,19 @@ function odometerValue(raw: Scalar | undefined): number | undefined {
     : undefined;
 }
 
+function registryEvidenceRow(source: SourceId, row: Row): Row {
+  // The active public register is keyed by plate and has no verified chassis
+  // field in its documented contract. Keep unexpected fields in raw replies.
+  if (
+    source !== 'publicTransport' ||
+    !chassisFieldKeys.some((key) => key in row)
+  )
+    return row;
+  const qualified = { ...row };
+  for (const key of chassisFieldKeys) delete qualified[key];
+  return qualified;
+}
+
 export function buildReport(
   plate: string,
   domain: SearchDomain,
@@ -122,13 +136,17 @@ export function buildReport(
       (key === 'cme') === (domain === 'equipment') && sources[key]?.rows.length,
   );
   const identity = available[0];
-  const base = identity ? sources[identity]?.rows[0] : undefined;
+  const first = identity ? sources[identity]?.rows[0] : undefined;
+  const base =
+    identity && first ? registryEvidenceRow(identity, first) : undefined;
   const separated = new Set<SourceId>();
   const unverified = new Set<SourceId>();
   const accepted = new Map<SourceId, Row[]>();
   if (base) {
     for (const key of available) {
-      for (const row of uniqueRows(sources[key]?.rows ?? [])) {
+      for (const row of uniqueRows(
+        (sources[key]?.rows ?? []).map((row) => registryEvidenceRow(key, row)),
+      )) {
         const match =
           key === identity && rowKey(base) === rowKey(row)
             ? 'verified'

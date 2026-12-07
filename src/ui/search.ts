@@ -712,6 +712,7 @@ const fromUrl = () => {
     message.textContent = '';
     outcome.textContent = '';
     input.value = '';
+    input.removeAttribute('aria-invalid');
     form.classList.remove('is-searching');
     lookup.classList.remove('lookup-active');
   }
