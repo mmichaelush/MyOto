@@ -11,6 +11,8 @@ export type ModelSpecifications = {
   safety?: number;
   feeGroup?: number;
   country?: string;
+  typeApproval?: string;
+  wltpCo2?: number;
 };
 
 export type ModelSpecification = [

@@ -110,6 +110,17 @@ export async function captureEngineObservations({
         (plates && records.length >= sampleLimit)
       )
         throw new Error('Engine source returned incomplete or unexpected rows');
+      // These identity fields are nullable text in the resumed projection. Do
+      // not let normalization silently discard non-text values as missing.
+      if (
+        session &&
+        records.some(({ mispar_shilda, mispar_manoa }) =>
+          [mispar_shilda, mispar_manoa].some(
+            (value) => value !== null && typeof value !== 'string',
+          ),
+        )
+      )
+        throw new Error('Unexpected engine source field types');
       return records.map((row) => ({
         id: row._id,
         vehicleMaker: row.tozeret_nm,

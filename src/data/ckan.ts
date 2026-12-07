@@ -71,6 +71,21 @@ function wait(ms: number, signal: AbortSignal) {
   });
 }
 
+// An intercepted or wrapped fetch may not reject promptly when aborted.
+async function abortable<T>(signal: AbortSignal, start: () => Promise<T>) {
+  signal.throwIfAborted();
+  let abort!: () => void;
+  const cancellation = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+  try {
+    return await Promise.race([start(), cancellation]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
 type Flight = {
   controller: AbortController;
   promise: Promise<Reply>;
@@ -279,13 +294,22 @@ export class CkanClient {
   }
 
   private async request(url: URL, signal: AbortSignal): Promise<Page> {
-    const timer = AbortSignal.timeout(this.timeout);
+    signal.throwIfAborted();
+    const lifetime = new AbortController();
+    const stop = () => lifetime.abort(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      lifetime.abort(
+        new DOMException('Request deadline exceeded', 'TimeoutError'),
+      );
+    }, this.timeout);
     const backoff = () => 250 + Math.round(250 * this.random());
     try {
-      const response = await this.fetcher(url, {
-        signal: AbortSignal.any([signal, timer]),
-        credentials: 'omit',
-      });
+      const response = await abortable(lifetime.signal, () =>
+        this.fetcher(url, { signal: lifetime.signal, credentials: 'omit' }),
+      );
       if (!response.ok) {
         void response.body?.cancel().catch(() => {});
         const header = response.headers.get('retry-after');
@@ -312,7 +336,7 @@ export class CkanClient {
       let bytes = 0;
       try {
         while (true) {
-          const chunk = await content.read();
+          const chunk = await abortable(lifetime.signal, () => content.read());
           if (chunk.done) break;
           bytes += chunk.value.byteLength;
           if (bytes > maxResponseBytes) {
@@ -356,10 +380,13 @@ export class CkanClient {
       };
     } catch (error) {
       signal.throwIfAborted();
-      if (timer.aborted) throw new SourceError('timeout', backoff());
+      if (timedOut) throw new SourceError('timeout', backoff());
       if (error instanceof SourceError) throw error;
       // Fetch exposes browser CORS blocks and network disconnects as the same error.
       throw new SourceError('network', backoff());
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', stop);
     }
   }
 }

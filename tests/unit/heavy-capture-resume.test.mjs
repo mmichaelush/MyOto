@@ -161,6 +161,50 @@ test('heavy collector rejects projection or resource identity changes and unchan
   ).resolves.toEqual({ status: 'unchanged' });
   expect(unchanged.attempts).toEqual([]);
 });
+test.each(['mispar_manoa', 'mispar_shilda'])(
+  'heavy resumed capture rejects numeric %s without completing its receipt',
+  async (field) => {
+    await writePlan();
+    const drift = provider({
+      replyRows: fixture.map((row, index) =>
+        index === 2 ? { ...row, [field]: 123456 } : row,
+      ),
+    });
+    await expect(capture(drift.fetcher)).rejects.toThrow(/source field types/);
+    expect(drift.attempts).toEqual([0, 2]);
+    await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(output + '.receipt.json')).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+
+    const resumed = provider();
+    await expect(capture(resumed.fetcher)).resolves.toMatchObject({
+      sampled: 3,
+      verified: 3,
+    });
+    expect(resumed.attempts).toEqual([2]);
+    const { receipt } = JSON.parse(await readFile(output + '.receipt.json'));
+    expect(receipt).toMatchObject({ complete: true, requests: 5 });
+  },
+);
+
+test('heavy resumed capture preserves nullable and blank identity semantics', async () => {
+  await writePlan();
+  const missing = provider({
+    replyRows: [
+      fixture[0],
+      { ...fixture[1], mispar_manoa: null },
+      { ...fixture[2], mispar_shilda: '   ' },
+    ],
+  });
+  await expect(capture(missing.fetcher)).resolves.toMatchObject({
+    sampled: 3,
+    verified: 1,
+  });
+  const { receipt } = JSON.parse(await readFile(output + '.receipt.json'));
+  expect(receipt).toMatchObject({ complete: true });
+});
+
 test('a revision change at the final metadata recheck leaves no export or receipt', async () => {
   await writePlan();
   const original = provider();
