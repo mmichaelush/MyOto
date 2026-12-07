@@ -6,13 +6,41 @@ on:
         description: Enter deploy-production to release or verify-live to test the current public site
         required: true
         type: string
+      approved_sha:
+        description: Full reviewed commit SHA (required for deploy-production; leave blank for verify-live)
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
+  validate-dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Validate the requested mode and branch
+        env:
+          MYOTO_RELEASE_MODE: ${{ inputs.approval }}
+        shell: bash
+        run: |
+          case "$MYOTO_RELEASE_MODE" in
+            verify-live) ;;
+            deploy-production)
+              if [[ "$GITHUB_REF" != 'refs/heads/main' ]]; then
+                echo 'deploy-production requires the main branch.' >&2
+                exit 1
+              fi
+              ;;
+            *)
+              echo 'Select deploy-production or verify-live exactly.' >&2
+              exit 1
+              ;;
+          esac
   smoke-live:
+    needs: validate-dispatch
     if: inputs.approval == 'verify-live'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -25,14 +53,22 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node scripts/smoke-pages.mjs
   build:
+    needs: validate-dispatch
     if: github.ref == 'refs/heads/main' && inputs.approval == 'deploy-production'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
           cache: npm
+      - name: Verify exact approved release revision
+        env:
+          MYOTO_APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: node scripts/check-pages-release-sha.mjs
       - run: npm ci
       - run: npm run verify
       - name: Write public build revision
@@ -76,6 +112,30 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Recheck current main before publishing
+        env:
+          MYOTO_RELEASE_MODE: ${{ inputs.approval }}
+          MYOTO_APPROVED_SHA: ${{ inputs.approved_sha }}
+        shell: bash
+        run: |
+          if [[ "$MYOTO_RELEASE_MODE" != 'deploy-production' || "$GITHUB_REF" != 'refs/heads/main' ]]; then
+            echo 'Freshness verification requires a production dispatch on main.' >&2
+            exit 1
+          fi
+          if [[ ! "$MYOTO_APPROVED_SHA" =~ ^[a-f0-9]{40}$ || "$MYOTO_APPROVED_SHA" != "$GITHUB_SHA" ]]; then
+            echo 'The dispatch SHA must match the full reviewed commit.' >&2
+            exit 1
+          fi
+          # Public MyOto repository: an anonymous Git read requires no token.
+          if ! current=$(GIT_TERMINAL_PROMPT=0 timeout 30s git -c credential.helper= ls-remote --exit-code --refs \
+            "https://github.com/${GITHUB_REPOSITORY}.git" 'refs/heads/main'); then
+            echo 'Could not verify current main; refusing to publish.' >&2
+            exit 1
+          fi
+          if [[ "$current" != "$MYOTO_APPROVED_SHA"$'\trefs/heads/main' ]]; then
+            echo 'Current main does not match the reviewed commit; refusing to publish.' >&2
+            exit 1
+          fi
       - name: Deploy the approved build
         id: deployment
         uses: actions/deploy-pages@v4
