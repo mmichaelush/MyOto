@@ -3,8 +3,10 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import {
   chmod,
+  lstat,
   mkdtemp,
   open,
+  opendir,
   readFile,
   realpath,
   rm,
@@ -118,6 +120,47 @@ export async function collectionEvidence(fleet, output, expected) {
   };
 }
 
+// A missing pointer is not sufficient evidence to initialize a new collection.
+async function requirePristineArchive(primary, backup, signal) {
+  const recovery = (cause) =>
+    Object.assign(
+      new Error(
+        'The primary pointer is absent and archive evidence requires operator recovery.',
+        { cause },
+      ),
+      { code: 'MYOTO_RECOVERY_REQUIRED' },
+    );
+  async function inspect(path) {
+    try {
+      return await lstat(path);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw recovery(error);
+    }
+  }
+  // readLatestComplete treats ENOENT as absence, including a dangling symlink.
+  if (await inspect(join(primary, 'latest-complete.json'))) throw recovery();
+  for (const root of [primary, backup]) {
+    for (const name of ['manifests', 'objects']) {
+      signal?.throwIfAborted();
+      const path = join(root, name);
+      const info = await inspect(path);
+      if (!info) continue;
+      if (!info.isDirectory()) throw recovery();
+      const directory = await opendir(path).catch((error) => {
+        throw recovery(error);
+      });
+      try {
+        if (await directory.read()) throw recovery();
+      } catch (error) {
+        if (error.code === 'MYOTO_RECOVERY_REQUIRED') throw error;
+        throw recovery(error);
+      } finally {
+        await directory.close();
+      }
+    }
+  }
+}
+
 export async function runDurableCollection({
   fleet,
   planPath,
@@ -179,6 +222,7 @@ export async function runDurableCollection({
     }
     signal?.throwIfAborted();
     const baseline = await readLatestComplete(primary);
+    if (!baseline) await requirePristineArchive(primary, backup, signal);
     const expectedKeys =
       fleet === 'heavy' ? 'heavy' : 'history_1,private_cars_1';
     if (
@@ -300,7 +344,9 @@ if (import.meta.main) {
     console.error(
       error?.code === 'MYOTO_BACKUP_INTEGRITY'
         ? 'Latest independent backup failed verification. Collection stopped; inspect the backup without replacing the current pointer.'
-        : 'Durable collection stopped without promoting partial data.',
+        : error?.code === 'MYOTO_RECOVERY_REQUIRED'
+          ? 'The primary pointer is missing but archive history cannot be ruled out. Collection stopped; verify the backup and recover the pointer before retrying.'
+          : 'Durable collection stopped without promoting partial data.',
     );
     process.exitCode = stop.signal.aborted ? 130 : 1;
   } finally {

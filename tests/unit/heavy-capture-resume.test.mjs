@@ -1,9 +1,11 @@
+import { spawn } from 'node:child_process';
 import {
   createCipheriv,
   createDecipheriv,
   createHash,
   randomBytes,
 } from 'node:crypto';
+import { once } from 'node:events';
 import {
   mkdtemp,
   mkdir,
@@ -17,6 +19,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { writePrivateCaptureReceipt } from '../../scripts/private-capture-session.mjs';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { captureEngineObservations } from '../../scripts/capture-engine-observations.mjs';
@@ -432,6 +435,83 @@ test.each(['ciphertext missing', 'ciphertext corrupted'])(
   },
 );
 
+test('a lost primary pointer with an independent backup requires operator recovery', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  const options = durable({ crypt: fixtureCrypt });
+  const { manifest } = await runDurableCollection(options);
+  const pointer = join(primary, 'latest-complete.json');
+  await unlink(pointer);
+  // Model a replaced primary volume: only the independent backup survives.
+  await rm(join(primary, 'manifests'), { recursive: true });
+  await rm(join(primary, 'objects'), { recursive: true });
+  const backupManifest = join(backup, 'manifests', manifest + '.json');
+  const before = await readFile(backupManifest);
+  let collectorCalls = 0;
+  let cryptoCalls = 0;
+  await expect(
+    runDurableCollection({
+      ...options,
+      async captureHeavy() {
+        collectorCalls++;
+      },
+      async crypt() {
+        cryptoCalls++;
+      },
+    }),
+  ).rejects.toMatchObject({ code: 'MYOTO_RECOVERY_REQUIRED' });
+  expect(collectorCalls).toBe(0);
+  expect(cryptoCalls).toBe(0);
+  await expect(readLatestComplete(primary)).resolves.toBeUndefined();
+  expect(await readFile(backupManifest)).toEqual(before);
+  expect((await readdir(backup)).sort()).toEqual(['manifests', 'objects']);
+  expect(
+    (await readdir(primary)).filter((name) => /lock|staging/.test(name)),
+  ).toEqual([]);
+});
+
+test.each([
+  'primary objects',
+  'backup objects',
+  'backup non-directory manifests',
+])(
+  'without a pointer, ambiguous %s stop before collection',
+  async (evidence) => {
+    await writePlan({ checkpointPerGeneration: true });
+    if (evidence === 'backup non-directory manifests') {
+      await writeFile(join(backup, 'manifests'), 'not a directory');
+    } else {
+      const objects = join(
+        evidence.startsWith('primary') ? primary : backup,
+        'objects',
+      );
+      await mkdir(objects);
+      await writeFile(join(objects, 'interrupted-fixture.tmp'), 'fixture');
+    }
+    let started = false;
+    await expect(
+      runDurableCollection(
+        durable({
+          async captureHeavy() {
+            started = true;
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'MYOTO_RECOVERY_REQUIRED' });
+    expect(started).toBe(false);
+  },
+);
+
+test('pristine roots can bootstrap even if both archive directories already exist and are empty', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  for (const directory of [primary, backup]) {
+    await mkdir(join(directory, 'manifests'));
+    await mkdir(join(directory, 'objects'));
+  }
+  const result = await runDurableCollection(durable({ crypt: fixtureCrypt }));
+  expect(result.status).toBe('complete');
+  expect((await readLatestComplete(primary)).id).toBe(result.manifest);
+});
+
 test('does not accept an unchanged result without a promoted primary baseline', async () => {
   await writePlan({ checkpointPerGeneration: true });
   await expect(
@@ -579,6 +659,77 @@ test('an abandoned lease is not stolen and only operator removal permits recover
   });
   expect(entered).toBe(true);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'a killed collector leaves its leases and baseline intact until operator recovery',
+  async () => {
+    await writePlan({ checkpointPerGeneration: true });
+    const options = durable({ crypt: fixtureCrypt });
+    const baseline = await runDurableCollection(options);
+    const runner = pathToFileURL(
+      join(process.cwd(), 'scripts/run-durable-collection.mjs'),
+    );
+    const child = spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '--eval',
+        `
+        import { runDurableCollection } from ${JSON.stringify(runner.href)};
+        await runDurableCollection({
+          fleet: 'heavy',
+          planPath: process.argv[1],
+          passphrase: crypto.randomUUID(),
+          getDevice: async (path) => path,
+          async captureHeavy() {
+            setInterval(() => {}, 60_000);
+            process.send('staging-under-lease');
+            await new Promise(() => {});
+          },
+        });
+      `,
+        plan,
+      ],
+      { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] },
+    );
+    const exited = once(child, 'exit');
+    try {
+      await expect(
+        Promise.race([
+          once(child, 'message').then(([message]) => message),
+          exited,
+        ]),
+      ).resolves.toBe('staging-under-lease');
+    } finally {
+      child.kill('SIGKILL');
+      await expect(exited).resolves.toEqual([null, 'SIGKILL']);
+    }
+
+    let started = false;
+    await expect(
+      runDurableCollection({
+        ...options,
+        async captureHeavy() {
+          started = true;
+        },
+      }),
+    ).rejects.toThrow(/owns this storage/);
+    expect(started).toBe(false);
+    expect((await readLatestComplete(primary)).id).toBe(baseline.manifest);
+
+    // The fixture owns these paths and has confirmed its process exited.
+    for (const directory of [primary, backup]) {
+      await unlink(join(directory, 'collection-run.lock'));
+    }
+    await expect(
+      runDurableCollection({
+        ...options,
+        captureHeavy: async () => ({ status: 'unchanged' }),
+      }),
+    ).resolves.toEqual({ status: 'unchanged' });
+    expect((await readLatestComplete(primary)).id).toBe(baseline.manifest);
+  },
+);
 
 test('verifies backup and stages a hash-bound handoff accepted by the warehouse', async () => {
   await writePlan({ checkpointPerGeneration: true });
