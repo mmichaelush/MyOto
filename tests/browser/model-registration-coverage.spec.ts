@@ -52,4 +52,36 @@ test.describe('model monthly registration coverage', () => {
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(320);
   });
+
+  test('shows exact matched model counts, period, denominator and rate in RTL without JS', async ({
+    page,
+  }) => {
+    await page.goto('/MyOto/models/toyota/corolla-cross/');
+    const region = page.getByRole('region', {
+      name: 'השוואה לאותה תקופה בשנה הקודמת',
+    });
+    await expect(region).toContainText('ינואר–אוקטובר 2026');
+    await expect(region).toContainText('ינואר–אוקטובר 2025');
+    await expect(region).toContainText('8,277');
+    await expect(region).toContainText('7,797');
+    await expect(region).toContainText('+6.16%');
+    await expect(region).toContainText('אינו נתון מכירות או נתון על צי הרכב');
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(320);
+  });
+
+  test('shows a coverage caveat instead of a rate on an incomplete model series', async ({
+    page,
+  }) => {
+    await page.goto('/MyOto/models/toyota/corolla-hybrid/');
+    const section = page.getByRole('region', { name: sectionName });
+    await expect(section).toContainText('לא ניתן להציג השוואה לתקופה מקבילה');
+    await expect(
+      page.getByRole('region', { name: 'השוואה לאותה תקופה בשנה הקודמת' }),
+    ).toHaveCount(0);
+    await section.locator('summary').click();
+    await expect(section.getByRole('table')).toBeVisible();
+  });
 });
