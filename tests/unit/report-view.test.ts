@@ -270,3 +270,62 @@ test('reports ownership periods and excludes a dealer from the hand count', () =
     ['ינואר–מרץ 2022', 'פרטי', '366–545', ''],
   ]);
 });
+
+test('public fleet never upgrades plate evidence using a chassis-shaped drift field', () => {
+  const controls = { tozeret_cd: 11, degem_cd: 22, shnat_yitzur: 2020 };
+  const report = buildReport(
+    '00001002',
+    'registration',
+    {
+      publicTransport: reply({
+        ...controls,
+        sug_rechev_nm: 'מונית',
+        misgeret: 'SYNTHETIC123',
+      }),
+      offRoad_1: reply({
+        ...controls,
+        misgeret: 'SYNTHETIC123',
+        mispar_manoa: 'TESTONLY',
+      }),
+      history_1: reply({ kilometer_test_aharon: 12345 }),
+    },
+    true,
+  );
+  expect(report.identity).toBe('publicTransport');
+  expect(report.fields.sug_rechev_nm.chosen.value).toBe('מונית');
+  expect(report.unverified).toContain('offRoad_1');
+  expect(report.fields.misgeret).toBeUndefined();
+  expect(report.fields.mispar_manoa).toBeUndefined();
+  expect(report.status).toBe('unknown');
+  expect(report.odometer).toEqual([
+    { kilometers: 12345, engineMatched: false },
+  ]);
+});
+
+test('bus fleet panel keeps reviewed specs but not a plate-linked chassis value', () => {
+  const report = buildReport(
+    '00001003',
+    'registration',
+    {
+      publicTransport: reply({ sug_rechev_nm: 'אוטובוס' }),
+      busFleet: reply({
+        bus_license_id: 1003,
+        SeatsNum: 29,
+        PropulsionType_nm: 'דיזל',
+        misgeret: 'SYNTHETIC456',
+      }),
+    },
+    true,
+  );
+  const panel = vehicleViewModel(report).additional.find(
+    (section) => section.id === 'busFleet',
+  );
+  expect(panel?.title).toContain('לפי לוחית');
+  const rows = panel?.groups.flat() ?? [];
+  expect(rows.map((row) => row.id)).toContain('SeatsNum');
+  expect(rows.map((row) => row.id)).toContain('PropulsionType_nm');
+  expect(rows.some((row) => row.id === 'misgeret')).toBe(false);
+  expect(report.identity).toBe('publicTransport');
+  expect(report.fields.misgeret).toBeUndefined();
+  expect(report.sources.busFleet?.rows[0].misgeret).toBe('SYNTHETIC456');
+});
