@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
+import {
+  addModelSpecEvidence,
+  classifyWltpCo2,
+  readTypeApproval,
+} from './catalog-approval-and-wltp.mjs';
 
 const read = async (url) => JSON.parse(await readFile(url, 'utf8'));
 const resources = await read(
@@ -12,7 +17,7 @@ const endpoint = 'https://data.gov.il/api/3/action/';
 const limit = 5000;
 const catalogSchema = 3;
 // Rebuild on source projection changes without bumping the consumer schema.
-const catalogProjection = 1;
+const catalogProjection = 2;
 const keyFields = ['sug_degem', 'tozeret_cd', 'degem_cd', 'shnat_yitzur'];
 const projections = {
   modelCounts: [
@@ -200,22 +205,10 @@ function slug(value) {
 }
 const key = (row) => keyFields.map((field) => row[field]).join('/');
 const specs = new Map();
+let wltpOutsideReferenceRows = 0;
 for await (const row of scan('modelDetails')) {
   const id = key(row);
   const variants = specs.get(id) ?? new Map();
-  const approvalCode = row.sug_tkina_cd;
-  const approvalLabel = clean(row.sug_tkina_nm);
-  const typeApproval =
-    Number.isSafeInteger(approvalCode) &&
-    approvalCode > 0 &&
-    approvalLabel &&
-    !/^(?:לא ידוע|unknown)(?:\s|$)/iu.test(approvalLabel)
-      ? approvalLabel
-      : undefined;
-  const wltpCo2 =
-    Number.isFinite(row.CO2_WLTP) && row.CO2_WLTP > 0
-      ? row.CO2_WLTP
-      : undefined;
   const extra = Object.fromEntries(
     Object.entries({
       drive: clean(row.hanaa_nm),
@@ -228,8 +221,6 @@ for await (const row of scan('modelDetails')) {
       safety: row.ramat_eivzur_betihuty,
       feeGroup: row.kvuzat_agra_cd,
       country: clean(row.tozeret_eretz_nm),
-      typeApproval,
-      wltpCo2,
     }).filter(
       ([, value]) => value !== undefined && value !== null && value !== '',
     ),
@@ -239,10 +230,33 @@ for await (const row of scan('modelDetails')) {
     clean(row.delek_nm) || null,
     row.nefah_manoa,
     row.automatic_ind,
-    ...(Object.keys(extra).length ? [extra] : []),
   ];
-  variants.set(JSON.stringify(value), value);
+  // The four-field key selects the model. The legacy tuple separates different
+  // variants without allowing the new fields alone to split identical variants.
+  const signature = JSON.stringify([value, extra]);
+  const variant = variants.get(signature) ?? { value, extra };
+  variant.typeApproval = addModelSpecEvidence(
+    variant.typeApproval,
+    readTypeApproval(row.sug_tkina_cd, clean(row.sug_tkina_nm)),
+  );
+  const wltp = classifyWltpCo2(row.CO2_WLTP);
+  if (wltp.status === 'outside-reference') wltpOutsideReferenceRows++;
+  // Do not prefer a plausible duplicate over an unverified conflicting value.
+  const reportedCo2 =
+    wltp.status === 'reported'
+      ? wltp.value
+      : wltp.status === 'outside-reference'
+        ? null
+        : undefined;
+  variant.wltpCo2 = addModelSpecEvidence(variant.wltpCo2, reportedCo2);
+  variants.set(signature, variant);
   specs.set(id, variants);
+}
+
+function serializeVariant({ value, extra, typeApproval, wltpCo2 }) {
+  if (typeApproval != null) extra.typeApproval = typeApproval;
+  if (wltpCo2 != null) extra.wltpCo2 = wltpCo2;
+  return Object.keys(extra).length ? [...value, extra] : value;
 }
 
 const makes = new Map();
@@ -302,7 +316,7 @@ for await (const row of scan('modelCounts')) {
     name: row.degem_nm,
     active: counts[0],
     inactive: counts[1],
-    variants: [...(specs.get(id)?.values() ?? [])],
+    variants: [...(specs.get(id)?.values() ?? [])].map(serializeVariant),
   });
 }
 if (seen.size < 90000 || makes.size < 100)
@@ -335,5 +349,6 @@ console.log(
     models: snapshot.makes.reduce((n, make) => n + make.models.length, 0),
     variants: seen.size,
     excluded,
+    wltpOutsideReferenceRows,
   }),
 );
