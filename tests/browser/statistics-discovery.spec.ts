@@ -26,7 +26,19 @@ test('the statistics directory can be discovered and navigated at 320px without 
     .evaluateAll((anchors) =>
       anchors.map((link) => (link as HTMLAnchorElement).href),
     );
-  expect(links).toHaveLength(8);
+  expect(links.map((url) => new URL(url).pathname).sort()).toEqual(
+    [
+      '/MyOto/source-coverage/',
+      '/MyOto/fleet/',
+      '/MyOto/fleet/mileage/',
+      '/MyOto/models/',
+      '/MyOto/fleet/specification-coverage/',
+      '/MyOto/registrations/',
+      '/MyOto/vehicle-catalogs/personalImport/',
+      '/MyOto/electric/',
+      '/MyOto/vehicle-catalogs/heavy/',
+    ].sort(),
+  );
   for (const url of links) {
     expect((await page.request.get(url)).status(), url).toBe(200);
   }
