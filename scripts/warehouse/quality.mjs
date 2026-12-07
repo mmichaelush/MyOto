@@ -12,6 +12,44 @@ const issueCodes = [
   'measurementBeforeRoadStart',
 ];
 
+function legacyDate(value) {
+  try {
+    return normalizedDate(value);
+  } catch {
+    return undefined;
+  }
+}
+
+// Review chronology at the declared precision. A flag is not a deletion or
+// proof of the actual event date. Legacy invalid fields never drive ordering.
+export function evaluateChronology(row, observed) {
+  const dates = [
+    row.testDate,
+    row.registrationDate,
+    row.roadStartDate,
+    row.measurementDate,
+  ].map(legacyDate);
+  const codes = dates.includes(undefined) ? ['invalidLegacyDate'] : [];
+  const [testDate, registrationDate, roadStartDate, measurementDate] =
+    dates.map((date) => date ?? null);
+  if (definitelyLater(testDate, observed)) codes.push('futureProviderTestDate');
+  if (definitelyLater(registrationDate, observed))
+    codes.push('futureRegistrationDate');
+  if (definitelyLater(roadStartDate, observed))
+    codes.push('futureRoadStartDate');
+  if (definitelyLater(measurementDate, observed))
+    codes.push('futureMeasurementDate');
+  if (definitelyLater(registrationDate, testDate))
+    codes.push('providerTestBeforeRegistration');
+  if (definitelyLater(roadStartDate, testDate))
+    codes.push('providerTestBeforeRoadStart');
+  if (definitelyLater(registrationDate, measurementDate))
+    codes.push('measurementBeforeRegistration');
+  if (definitelyLater(roadStartDate, measurementDate))
+    codes.push('measurementBeforeRoadStart');
+  return { dated: dates.some(Boolean), codes };
+}
+
 export function chronologyQuality(db) {
   const snapshots = db
     .prepare(
@@ -42,42 +80,10 @@ export function chronologyQuality(db) {
     ]) {
       for (const row of rows) {
         evaluatedRows++;
-        let suspicious = false;
-        const flag = (code) => {
-          suspicious = true;
-          counts[code]++;
-        };
-        let invalid = false;
-        for (const key of Object.keys(row)) {
-          try {
-            row[key] = normalizedDate(row[key]);
-          } catch {
-            invalid = true;
-            row[key] = null;
-          }
-        }
-        if (invalid) flag('invalidLegacyDate');
-        const { testDate, registrationDate, roadStartDate, measurementDate } =
-          row;
-        if (testDate || registrationDate || roadStartDate || measurementDate)
-          datedRows++;
-
-        if (definitelyLater(testDate, observed)) flag('futureProviderTestDate');
-        if (definitelyLater(registrationDate, observed))
-          flag('futureRegistrationDate');
-        if (definitelyLater(roadStartDate, observed))
-          flag('futureRoadStartDate');
-        if (definitelyLater(measurementDate, observed))
-          flag('futureMeasurementDate');
-        if (definitelyLater(registrationDate, testDate))
-          flag('providerTestBeforeRegistration');
-        if (definitelyLater(roadStartDate, testDate))
-          flag('providerTestBeforeRoadStart');
-        if (definitelyLater(registrationDate, measurementDate))
-          flag('measurementBeforeRegistration');
-        if (definitelyLater(roadStartDate, measurementDate))
-          flag('measurementBeforeRoadStart');
-        if (suspicious) suspiciousRows++;
+        const { dated, codes } = evaluateChronology(row, observed);
+        if (dated) datedRows++;
+        if (codes.length) suspiciousRows++;
+        for (const code of codes) counts[code]++;
       }
     }
     return { snapshot, evaluatedRows, datedRows, suspiciousRows, counts };

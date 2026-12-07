@@ -12,6 +12,7 @@ import {
   observedInstant,
   measurementAfterObservation,
 } from './dates.mjs';
+import { evaluateChronology } from './quality.mjs';
 import { warehouseId, warehouseVersion } from './schema.mjs';
 
 const maximum = 200;
@@ -32,7 +33,7 @@ const query = `
   coalesce(snap.observed_evidence, snap.observed) AS observedAt,
   state.odometer, state.test_date AS testDate,
   state.registration_date AS registrationDate,
-  state.road_start_date AS roadDate,
+  state.road_start_date AS roadStartDate,
   state.measurement_date AS measurementDate
   FROM main.vehicle v
   JOIN main.vehicle_state state ON state.vehicle=v.id
@@ -135,7 +136,7 @@ function project(rows) {
         'source-first-registration',
         row.registrationDate,
       ),
-      roadEntry: stamp('source-first-road-entry', row.roadDate),
+      roadEntry: stamp('source-first-road-entry', row.roadStartDate),
       // Canonical intake preserves an explicit field. It does not itself
       // certify the source-to-measurement link for an individual reading.
       measurementClaim: stamp(
@@ -143,6 +144,7 @@ function project(rows) {
         row.measurementDate,
       ),
       verifiedMeasurement: null,
+      chronologyReviewFlags: evaluateChronology(row, row.observedAt).codes,
       kilometers: row.odometer,
     };
   });
@@ -166,6 +168,9 @@ function project(rows) {
       (o) => o.measurementClaim,
     ).length,
     verifiedMeasurementCount: 0,
+    chronologySuspectObservationCount: observations.filter(
+      (o) => o.chronologyReviewFlags.length,
+    ).length,
     coverage: 'qualified-observations-only-not-test-history',
     observations,
   };

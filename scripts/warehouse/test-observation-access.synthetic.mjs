@@ -22,7 +22,7 @@ const plate = '00000091';
 const consent = { localConsent: true };
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-async function fixture(t) {
+async function fixture(t, evidenceSets) {
   const dir = await mkdtemp(join(tmpdir(), 'myoto-observation-fixture-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const path = join(dir, 'warehouse.sqlite');
@@ -36,7 +36,7 @@ async function fixture(t) {
     testDate: '2020-03-04',
   };
   try {
-    const sets = [
+    const sets = evidenceSets ?? [
       [
         'a',
         '2026-07-29T09+03:00',
@@ -107,6 +107,96 @@ test('typed local observations preserve conflicts and never promote a stored dat
   assert.deepEqual((await readdir(x.dir)).sort(), before);
 });
 
+test('marks definite chronological contradictions without discarding source evidence', async (t) => {
+  const row = { vin, plate };
+  const x = await fixture(t, [
+    [
+      'review',
+      '2020-03-24T10:00:00Z',
+      [
+        { ...row, odometer: 11, testDate: '2020-04' },
+        {
+          ...row,
+          odometer: 12,
+          testDate: '2019-12-31',
+          registrationDate: '2020-01',
+          roadStartDate: '2020-02',
+          measurementDate: '2019-12',
+        },
+        {
+          ...row,
+          odometer: 13,
+          testDate: '2020-03',
+          registrationDate: '2020-03-24',
+          roadStartDate: '2020-03-24',
+        },
+        {
+          ...row,
+          odometer: 14,
+          testDate: '2020-03-24T13:00:00+03:00',
+          registrationDate: '2020-03-24T10:00:00Z',
+          roadStartDate: '2020-03-24T11:00:00+01:00',
+        },
+        { ...row, odometer: 15 },
+      ],
+    ],
+  ]);
+  const lookup = await openLocalObservations(x.dir, x.pin);
+  const result = await lookup(vin, consent);
+  assert.equal(result.observationCount, 5);
+  assert.equal(result.chronologySuspectObservationCount, 2);
+  assert.equal(result.verifiedMeasurementCount, 0);
+  assert.deepEqual(
+    result.observations.map((o) => [o.kilometers, o.chronologyReviewFlags]),
+    [
+      [11, ['futureProviderTestDate']],
+      [
+        12,
+        [
+          'providerTestBeforeRegistration',
+          'providerTestBeforeRoadStart',
+          'measurementBeforeRegistration',
+          'measurementBeforeRoadStart',
+        ],
+      ],
+      [13, []],
+      [14, []],
+      [15, []],
+    ],
+  );
+  assert.equal(result.observations[0].reportedTest.value, '2020-04');
+  assert.equal(result.observations[1].measurementClaim.value, '2019-12');
+  assert.equal(
+    result.observations[3].reportedTest.value,
+    '2020-03-24T13:00:00+03:00',
+  );
+  assert.ok(result.observations.every((o) => o.verifiedMeasurement === null));
+});
+
+test('strict lookup still refuses malformed dates and future measurement claims', async (t) => {
+  for (const [column, value] of [
+    ['test_date', '2020-02-30'],
+    ['measurement_date', '2027-01-01'],
+  ]) {
+    const x = await fixture(t);
+    const db = new DatabaseSync(x.path);
+    try {
+      db.prepare(`UPDATE vehicle_state SET ${column}=? WHERE odometer=122`).run(
+        value,
+      );
+    } finally {
+      db.close();
+    }
+    const lookup = await openLocalObservations(
+      x.dir,
+      digest(await readFile(x.path)),
+    );
+    await assert.rejects(lookup(vin, consent), {
+      message: 'Local observation evidence was refused.',
+    });
+  }
+});
+
 test('rejects missing consent and plate lookup without emitting identifiers', async (t) => {
   const x = await fixture(t);
   const lookup = await openLocalObservations(x.dir, x.pin);
@@ -122,6 +212,7 @@ test('rejects missing consent and plate lookup without emitting identifiers', as
   const notFound = await lookup('ZZZAB1234X5671235', consent);
   assert.equal(notFound.identity, 'not-found');
   assert.equal(notFound.observationCount, 0);
+  assert.equal(notFound.chronologySuspectObservationCount, 0);
 });
 
 test('fails closed on unpinned bytes, sidecars or invalid SQLite schema', async (t) => {
