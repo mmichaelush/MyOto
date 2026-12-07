@@ -121,6 +121,18 @@ export async function captureEngineObservations({
         )
       )
         throw new Error('Unexpected engine source field types');
+      // A structured value (for example [1234]) can stringify to a valid
+      // registration key. Only the supported scalar forms may be normalized.
+      if (
+        session &&
+        records.some(
+          ({ mispar_rechev: plate }) =>
+            plate !== null &&
+            typeof plate !== 'string' &&
+            !Number.isSafeInteger(plate),
+        )
+      )
+        throw new Error('Unexpected engine source field types');
       return records.map((row) => ({
         id: row._id,
         vehicleMaker: row.tozeret_nm,

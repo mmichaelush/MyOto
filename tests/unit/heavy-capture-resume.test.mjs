@@ -188,6 +188,36 @@ test.each(['mispar_manoa', 'mispar_shilda'])(
   },
 );
 
+test('heavy resumed capture rejects a structured plate before it becomes a verified key', async () => {
+  await writePlan();
+  const drift = provider({
+    replyRows: [
+      ...fixture.slice(0, 2),
+      { ...fixture[2], mispar_rechev: [fixture[2].mispar_rechev] },
+    ],
+  });
+  await expect(capture(drift.fetcher)).rejects.toThrow(/source field types/);
+  expect(drift.attempts).toEqual([0, 2]);
+  await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(readFile(output + '.receipt.json')).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+
+  const repaired = provider({
+    replyRows: [
+      ...fixture.slice(0, 2),
+      { ...fixture[2], mispar_rechev: String(fixture[2].mispar_rechev) },
+    ],
+  });
+  await expect(capture(repaired.fetcher)).resolves.toMatchObject({
+    sampled: 3,
+    verified: 3,
+  });
+  expect(repaired.attempts).toEqual([2]);
+  const { receipt } = JSON.parse(await readFile(output + '.receipt.json'));
+  expect(receipt).toMatchObject({ complete: true, requests: 5 });
+});
+
 test('heavy resumed capture preserves nullable and blank identity semantics', async () => {
   await writePlan();
   const missing = provider({
