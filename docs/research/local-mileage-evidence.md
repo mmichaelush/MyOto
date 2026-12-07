@@ -119,3 +119,35 @@ Run the #32 audit once against an authorized local copy and preserve the part ID
 Use the [multipart warehouse handoff](parquet-footer-audit.md#minimum-contract-for-24-ingest) with one snapshot descriptor and one manifest entry per original file. The warehouse preserves exact part bytes, part keys and row ordinals. Provider-shaped Parquet may use per-part column mappings. Rows without VIN stay in normalized unresolved storage, with no guessed identity. Keep registration, road entry, observation and measurement as distinct fields. If an archive supplies only a capture range, qualify an observation anchor and retain the source precision, bounds and rights separately.
 
 A Windows synthetic drill used two provider-shaped parts with three records and one exact duplicate. The canonical input contained two records with null VIN and test date. The existing CLI ingested both as unresolved, returned `unchanged` on reimport with the same descriptor, and left both originals byte-identical. This exercised the canonical handoff and idempotence without tracing an unsupported vehicle identity.
+
+## July–December comparable DuckDB (private)
+
+The comparable table is a separate population from the legacy and consolidated SQLite
+cohorts above. Use the same study entry point and the pinned DuckDB wheel already used
+in CI. The default writes no file and emits counts only:
+
+```powershell
+python -B scripts/research/local-mileage-study.py --over-comparable '<private comparable DuckDB>'
+```
+
+Use `--over-output '<approved private directory>'` only when a local extract is needed.
+It creates `over-comparable-evidence-v1.jsonl` without replacing any file. The output
+contains plate keys and source readings and is not eligible for Git, Pages, or cloud
+transfer. Use a directory protected by local filesystem permissions and enough space
+for the completed extract. Inputs must be closed and outside all MyOto worktrees.
+The adapter opens the file read-only and does not execute external-source queries.
+It reads a precomputed comparable table rather than loading another raw snapshot.
+The new JSONL format has its own schema version; the legacy SQLite
+`--audit-extract` mode is not an auditor for this version.
+
+Each row preserves both readings, separate observation and snapshot days, source
+capture time when available, and the source's first-registration field. “Latest
+test” labels the source value, not a known date. The underlying plate pair has
+no verified measurement day or direct VIN; the adapter fails closed on unexpected
+claims of either. A matching reported engine serial is not proof of identity.
+Later registry VIN corroboration from November–December is a separate assessment,
+not in the comparable input, and is not retroactively assigned to July.
+The extract retains decreases, contradictory deltas and conflicting registration
+or serial evidence as review flags. None asserts a rollback or a replacement.
+Unchanged pairs are skipped unless the source delta contradicts the values.
+The test data for this adapter is synthetic; no real records accompany the code.

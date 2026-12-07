@@ -1,0 +1,112 @@
+"""Synthetic contract tests for the read-only July–December adapter."""
+
+from datetime import date
+from importlib import import_module
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import duckdb
+
+adapter = import_module("over-comparable-evidence")
+study = import_module("local-mileage-study")
+
+COLUMNS = """
+    plate VARCHAR, july_observation_date DATE, december_observation_date DATE,
+    july_provider_capture_epoch_us BIGINT, july_source_snapshot_date DATE,
+    december_source_snapshot_date DATE, july_verified_measurement_date DATE,
+    december_verified_measurement_date DATE, verified_vin VARCHAR, identity_basis VARCHAR,
+    july_reported_latest_test_value_km BIGINT, december_reported_latest_test_value_km BIGINT,
+    value_difference_km BIGINT, july_reported_first_registration_date DATE,
+    december_reported_first_registration_date DATE, registration_evidence VARCHAR,
+    engine_serial_evidence VARCHAR
+"""
+
+
+def pair(plate="00001001"):
+    return [
+        plate, date(2025, 7, 29), date(2025, 12, 1), 123,
+        None, date(2025, 12, 1), None, None, None, "plate_only", 100, 110, 10,
+        date(2020, 1, 1), date(2020, 1, 1), "equal", "equal_reported_nonblank_serial",
+    ]
+
+
+class OverEvidenceTest(unittest.TestCase):
+    def test_normalized_fields_have_separate_date_and_identity_scopes(self):
+        result = adapter.normalized_pair(pair())
+        july, dec = result["observations"]
+        self.assertEqual(result["plate"], "00001001")
+        self.assertEqual(july["observed_on"], "2025-07-29")
+        self.assertEqual(july["provider_capture_epoch_us"], 123)
+        self.assertIsNone(july["source_snapshot_date"])
+        self.assertIsNone(dec["verified_measurement_date"])
+        self.assertEqual(dec["reported_first_registration_date"], "2020-01-01")
+        self.assertEqual(result["identity"]["observation_pair"], "plate_only")
+        self.assertEqual(result["identity"]["later_registry_corroboration"], "not_in_input")
+        self.assertIsNone(result["identity"]["direct_vin"])
+
+    def test_retain_conflicts_without_inferring_the_cause(self):
+        row = pair()
+        row[11:17] = [99, 100, date(2027, 1, 1), date(2020, 1, 1),
+                      "different", "different_reported_nonblank_serial"]
+        result = adapter.normalized_pair(row)
+        self.assertEqual((result["source_delta_km"], result["computed_delta_km"]), (100, -1))
+        self.assertEqual(set(result["quality_flags"]), {
+            "source_delta_conflict", "lower_later_value_requires_review",
+            "reported_serial_conflict", "reported_first_registration_conflict",
+            "registration_after_observation",
+        })
+        self.assertEqual([x["reported_latest_test_km"] for x in result["observations"]], [100, 99])
+
+    def test_same_day_disagreement_is_not_an_ordered_measurement(self):
+        row = pair()
+        row[2] = row[1]
+        result = adapter.normalized_pair(row)
+        self.assertIn("observation_order_not_established", result["quality_flags"])
+        self.assertTrue(all(x["verified_measurement_date"] is None for x in result["observations"]))
+        self.assertEqual(result["computed_delta_km"], 10)
+
+    def test_unlinked_upgrades_fail_closed(self):
+        for index, value in ((6, date(2024, 1, 1)), (8, "SYNTHETIC"), (9, "registry_corroborated")):
+            with self.subTest(index=index):
+                row = pair()
+                row[index] = value
+                with self.assertRaises(ValueError):
+                    adapter.normalized_pair(row)
+
+    def test_aggregate_and_guarded_extract(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            db = root / "fixture.duckdb"
+            with duckdb.connect(str(db)) as conn:
+                conn.execute(f"CREATE TABLE comparable_fact ({COLUMNS})")
+                insert = "INSERT INTO comparable_fact VALUES (" + ",".join(["?"] * 17) + ")"
+                conn.execute(insert, pair())
+                same = pair("00001002")
+                same[11:13] = [100, 0]
+                conn.execute(insert, same)
+                contradictory = pair("00001003")
+                contradictory[11:13] = [100, 11]
+                conn.execute(insert, contradictory)
+            baseline = db.read_bytes()
+            summary = study.over_comparable(db, None, [])
+            self.assertEqual(summary, {"candidate_rows": 2, "increases": 1, "zero": 1, "source_delta_conflict": 1})
+            self.assertEqual(list(root.glob("*.jsonl")), [])
+            self.assertNotIn("00001001", str(summary))
+            self.assertEqual(study.over_comparable(db, root, []), summary)
+            result = root / "over-comparable-evidence-v1.jsonl"
+            rows = [json.loads(line) for line in result.read_text().splitlines()]
+            self.assertEqual([r["kind"] for r in rows], ["input_file", "plate_pair", "plate_pair"])
+            self.assertEqual(len(rows[0]["input_sha256"]), 64)
+            with self.assertRaises(ValueError):
+                study.over_comparable(db, root, [])
+            with self.assertRaises(ValueError):
+                study.over_comparable(db, None, [root])
+            self.assertEqual(db.read_bytes(), baseline)
+
+    def test_views_are_not_read_as_input(self):
+        with duckdb.connect() as conn:
+            conn.execute("CREATE VIEW comparable_fact AS SELECT 1 AS plate")
+            with self.assertRaises(ValueError):
+                adapter.analyze(conn, self.fail)

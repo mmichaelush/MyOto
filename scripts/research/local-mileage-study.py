@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import date
 from hashlib import file_digest
 import json
+from importlib import import_module
 import os
 from pathlib import Path
 import re
@@ -548,18 +549,67 @@ def audit_extract(path):
     }
 
 
+def over_comparable(input_file, output_directory, roots):
+    import duckdb
+
+    adapter = import_module("over-comparable-evidence")
+
+    def private_path(candidate):
+        path = candidate.resolve(strict=True)
+        if any(path.is_relative_to(root) for root in roots):
+            raise ValueError("select an existing private path outside MyOto worktrees")
+        return path
+
+    source = private_path(input_file)
+    if source.with_name(source.name + ".wal").exists():
+        raise ValueError("close the DuckDB database before reading it")
+    directory = private_path(output_directory) if output_directory else None
+    options = {"enable_external_access": "false", "threads": "2", "temp_directory": ""}
+    try:
+        with duckdb.connect(str(source), read_only=True, config=options) as connection:
+            if directory is None:
+                return adapter.analyze(connection, lambda _row: None)
+            output = directory / "over-comparable-evidence-v1.jsonl"
+            if output.exists():
+                raise ValueError("choose an empty destination")
+            with tempfile.TemporaryDirectory(prefix="over-mileage-", dir=directory) as scratch:
+                temporary = Path(scratch) / output.name
+                fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as out:
+                    record(out, "input_file", {
+                        "contract": "over_comparable_evidence_v1",
+                        "input_sha256": digest(source),
+                        "input_bytes": source.stat().st_size,
+                        "relation": "comparable_fact",
+                    })
+                    summary = adapter.analyze(connection, lambda row: record(out, "plate_pair", row))
+                os.link(temporary, output)
+            return summary
+    except duckdb.Error as error:
+        raise ValueError("OVER evidence query failed") from error
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("legacy", type=Path, nargs="?")
     parser.add_argument("consolidated", type=Path, nargs="?")
     parser.add_argument("private_output_directory", type=Path, nargs="?")
     parser.add_argument("--audit-extract", type=Path, help="Audit a private JSONL result without reopening SQLite.")
+    parser.add_argument("--over-comparable", type=Path, help="Audit the private OVER comparable DuckDB.")
+    parser.add_argument("--over-output", type=Path, help="Existing private output directory; omit for aggregate-only mode.")
     args = parser.parse_args()
     try:
         repository = Path(__file__).resolve().parents[2]
         trees = subprocess.check_output(["git", "-C", str(repository), "worktree", "list", "--porcelain", "-z"])
         roots = [Path(os.fsdecode(line[9:])).resolve() for line in trees.split(b"\0") if line.startswith(b"worktree ")]
         supplied = (args.legacy, args.consolidated, args.private_output_directory)
+        if args.over_comparable:
+            if args.audit_extract or any(supplied):
+                parser.error("use --over-comparable independently of the SQLite or extract modes")
+            print(json.dumps(over_comparable(args.over_comparable, args.over_output, [repository, *roots]), indent=2))
+            return
+        if args.over_output:
+            parser.error("--over-output requires --over-comparable")
         if args.audit_extract:
             if any(supplied):
                 parser.error("use --audit-extract on its own")
@@ -596,7 +646,7 @@ def main():
                     summary = study(legacy, phase, out)
             os.link(temporary, output)
         print(json.dumps(summary, indent=2))
-    except (OSError, sqlite3.Error, subprocess.CalledProcessError, TypeError, ValueError):
+    except (OSError, sqlite3.Error, subprocess.CalledProcessError, ImportError, TypeError, ValueError):
         parser.exit(2, "Mileage study failed. Check input schemas, private output permissions and free space.\n")
 
 
