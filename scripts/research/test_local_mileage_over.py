@@ -3,7 +3,12 @@
 from datetime import date
 from importlib import import_module
 import json
+import os
 from pathlib import Path
+import sqlite3
+import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -292,3 +297,88 @@ class OverEvidenceTest(unittest.TestCase):
             conn.execute("CREATE VIEW comparable_fact AS SELECT 1 AS plate")
             with self.assertRaises(ValueError):
                 adapter.analyze(conn, self.fail)
+
+
+@unittest.skipUnless(os.name == "posix", "POSIX permission bits do not verify Windows ACLs")
+class PrivateExtractModeTest(unittest.TestCase):
+    def run_cli(self, args, expected=0):
+        result = subprocess.run(
+            [sys.executable, "-B", str(Path(study.__file__).resolve()), *map(str, args)],
+            capture_output=True,
+            text=True,
+            check=False,
+            umask=0o022,
+        )
+        self.assertEqual(result.returncode, expected, result.stderr)
+        return result
+
+    def assert_private_publication(self, args, path, synthetic_value):
+        result = self.run_cli(args)
+        self.assertIsInstance(json.loads(result.stdout), dict)
+        self.assertNotIn(synthetic_value, result.stdout)
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        contents = path.read_bytes()
+        self.assertIn(synthetic_value.encode(), contents)
+        self.run_cli(args, expected=2)
+        self.assertEqual(path.read_bytes(), contents)
+        self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_sqlite_cli_publishes_owner_only_extract_without_clobbering(self):
+        vin = "ZZZAB23D5PX456789"  # Synthetic fixture only.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            legacy, phase = root / "legacy.sqlite", root / "phase.sqlite"
+            output = root / "output"
+            output.mkdir()
+            with sqlite3.connect(legacy) as conn:
+                conn.executescript("""
+                    CREATE TABLE mileage_history (mispar_rechev INT, kilometer_test_aharon TEXT,
+                        rishum_rishon_dt TEXT);
+                    CREATE TABLE vehicles (plate INTEGER PRIMARY KEY, shnat_yitzur INT,
+                        moed_aliya_lakvish TEXT, misgeret TEXT, category TEXT, sug_yevu TEXT,
+                        sug_degem TEXT, tozeret_cd TEXT, degem_cd TEXT, bitul_dt TEXT,
+                        mivchan_acharon_dt TEXT);
+                    INSERT INTO mileage_history VALUES (10,'200','2017-01-01');
+                """)
+                conn.execute("INSERT INTO vehicles VALUES (10,2016,'2016-6',?,'private',"
+                             "NULL,NULL,NULL,NULL,NULL,NULL)", (vin,))
+            with sqlite3.connect(phase) as conn:
+                conn.executescript("""
+                    CREATE TABLE odometer_history (license_plate INT, vin TEXT, odometer_km INT,
+                        test_date TEXT, observation_date TEXT, source_id TEXT, source_type TEXT,
+                        first_on_road TEXT);
+                    CREATE TABLE vehicle_observations (plate INT, vin TEXT, observed_on TEXT,
+                        source_id TEXT, date_kind TEXT, first_on_road TEXT, vehicle_type TEXT,
+                        model_year INT);
+                    CREATE TABLE sources (source_id TEXT, evidence_kind TEXT);
+                    INSERT INTO sources VALUES ('mileage','ministry_last_test_snapshot');
+                """)
+                conn.execute("INSERT INTO odometer_history VALUES "
+                             "(10,?,200,NULL,'2026-11-15','mileage',?,'2017-01-01')",
+                             (vin, study.MINISTRY))
+            self.assert_private_publication(
+                [legacy, phase, output], output / "local-mileage-evidence.jsonl", vin
+            )
+            failed_output = root / "failed-output"
+            failed_output.mkdir()
+            self.run_cli([legacy, legacy, failed_output], expected=2)
+            self.assertEqual(list(failed_output.iterdir()), [])
+
+    def test_over_cli_publishes_owner_only_extract_and_aggregate_mode_creates_none(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            db, output = root / "fixture.duckdb", root / "output"
+            output.mkdir()
+            with duckdb.connect(str(db)) as conn:
+                conn.execute(f"CREATE TABLE comparable_fact ({COLUMNS})")
+                placeholders = ",".join(["?"] * 17)
+                conn.execute(f"INSERT INTO comparable_fact VALUES ({placeholders})", pair())
+            args = ["--over-comparable", db]
+            summary = json.loads(self.run_cli(args).stdout)
+            self.assertEqual(summary["candidate_rows"], 1)
+            self.assertEqual(list(output.iterdir()), [])
+            self.assertEqual({item.name for item in root.iterdir()}, {"fixture.duckdb", "output"})
+            self.assert_private_publication(
+                [*args, "--over-output", output], output / "over-comparable-evidence-v1.jsonl",
+                pair()[0],
+            )

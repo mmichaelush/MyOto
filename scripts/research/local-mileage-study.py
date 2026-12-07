@@ -549,6 +549,13 @@ def audit_extract(path):
     }
 
 
+def open_private_extract(path):
+    # Create the inode owner-only before publishing it by hard link.
+    # Windows relies on the private output directory's ACL instead.
+    return open(path, "x", encoding="utf-8",
+                opener=lambda filename, flags: os.open(filename, flags, 0o600))
+
+
 def over_comparable(input_file, output_directory, roots):
     import duckdb
 
@@ -585,8 +592,7 @@ def over_comparable(input_file, output_directory, roots):
                 raise ValueError("choose an empty destination")
             with tempfile.TemporaryDirectory(prefix="over-mileage-", dir=directory) as scratch:
                 temporary = Path(scratch) / output.name
-                fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as out:
+                with open_private_extract(temporary) as out:
                     record(out, "input_file", {
                         "contract": "over_comparable_evidence_v1",
                         "input_sha256": digest(source),
@@ -649,7 +655,7 @@ def main():
                 if phase.execute("PRAGMA temp_store_directory").fetchone()[0] != scratch:
                     raise OSError("private SQLite scratch unavailable")
                 phase.execute("PRAGMA temp_store=FILE")
-                with temporary.open("x", encoding="utf-8") as out:
+                with open_private_extract(temporary) as out:
                     record(out, "input_files", {
                         "legacy_sha256": digest(paths[0]), "consolidated_sha256": digest(paths[1]),
                         "legacy_bytes": paths[0].stat().st_size, "consolidated_bytes": paths[1].stat().st_size,
