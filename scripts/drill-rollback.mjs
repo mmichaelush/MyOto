@@ -1,126 +1,219 @@
-import { createServer } from 'node:http';
-import { execFileSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
 import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
+import { readFile, realpath } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 import resources from '../src/data/resources.json' with { type: 'json' };
 
-const revision = execFileSync('git', ['rev-parse', 'origin/main'], {
-  encoding: 'utf8',
-}).trim();
-const previous = execFileSync('git', ['show', revision + ':index.html']);
-const root = resolve(process.argv[2] ?? 'dist');
-const candidate = await readFile(resolve(root, 'index.html'));
-const previousIcon = execFileSync('git', ['show', revision + ':favicon.ico']);
-const mediaTypes = {
+const [oldPath, oldSha, newPath, newSha] = process.argv.slice(2);
+const fullSha = /^[0-9a-f]{40}$/;
+assert(
+  oldPath &&
+    newPath &&
+    fullSha.test(oldSha) &&
+    fullSha.test(newSha) &&
+    oldSha !== newSha &&
+    process.argv.length === 6,
+  'Usage: node scripts/drill-rollback.mjs <previous-dist> <previous-sha> <candidate-dist> <candidate-sha>',
+);
+const [previous, candidate] = await Promise.all([
+  realpath(oldPath),
+  realpath(newPath),
+]);
+assert.notEqual(
+  previous,
+  candidate,
+  'Use two distinct built artifact directories.',
+);
+const prefix = '/MyOto/';
+const mime = {
   '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css',
-  '.js': 'text/javascript',
-  '.json': 'application/json',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
 };
-let active = 'candidate';
-const server = createServer(async (request, response) => {
-  const pathname = new URL(request.url, 'http://localhost').pathname;
-  const send = (type, bytes) =>
-    response
-      .writeHead(200, { 'cache-control': 'no-store', 'content-type': type })
-      .end(bytes);
-  if (active === 'previous') {
-    if (pathname === '/MyOto/') return send(mediaTypes['.html'], previous);
-    if (pathname === '/MyOto/favicon.ico')
-      return send(mediaTypes['.ico'], previousIcon);
-  } else if (pathname.startsWith('/MyOto/')) {
-    const asset = resolve(
-      root,
-      pathname.slice(7) + (pathname.endsWith('/') ? 'index.html' : ''),
-    );
-    const type = mediaTypes[extname(asset)];
-    if (type && asset.startsWith(root + sep)) {
-      const bytes = await readFile(asset).catch(() => undefined);
-      if (bytes) return send(type, bytes);
+function file(urlPath) {
+  return urlPath + (!urlPath || urlPath.endsWith('/') ? 'index.html' : '');
+}
+async function bundleFile(root, urlPath) {
+  const path = resolve(root, file(urlPath));
+  if (!path.startsWith(root + sep)) return;
+  try {
+    const physical = await realpath(path);
+    if (physical.startsWith(root + sep)) return await readFile(physical);
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+  }
+}
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const priorMarker = await bundleFile(previous, 'release.json');
+const nextMarker = await bundleFile(candidate, 'release.json');
+if (priorMarker) assert.equal(JSON.parse(priorMarker).revision, oldSha);
+assert(
+  nextMarker,
+  'Candidate needs the Pages release.json marker from its exact build.',
+);
+assert.equal(JSON.parse(nextMarker).revision, newSha);
+
+const sharedRoutes = ['', 'models/', 'embed/'];
+const snapshots = new Map();
+for (const root of [previous, candidate]) {
+  const files = new Map();
+  for (const urlPath of sharedRoutes) {
+    const bytes = await bundleFile(root, urlPath);
+    assert(bytes, `Missing built route ${prefix + urlPath}`);
+    files.set(urlPath, digest(bytes));
+    const assets = [
+      ...new Set(
+        [
+          ...bytes
+            .toString('utf8')
+            .matchAll(/(?:href|src)="\/MyOto\/(_astro\/[^"?#]+\.(?:css|js))"/g),
+        ].map(([, asset]) => asset),
+      ),
+    ];
+    assert(assets.length > 0, `No built asset found for ${prefix + urlPath}`);
+    for (const extension of ['.css', '.js']) {
+      const assetPath = assets.find((path) => path.endsWith(extension));
+      if (!assetPath) continue;
+      const asset = await bundleFile(root, assetPath);
+      assert(asset, `Missing generated asset ${assetPath}`);
+      files.set(assetPath, digest(asset));
     }
   }
-  response.writeHead(404).end();
-});
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-try {
-  const base = 'http://127.0.0.1:' + server.address().port + '/MyOto/';
-  const read = async (address) => {
-    const response = await fetch(base + address);
-    assert.equal(response.status, 200);
-    return Buffer.from(await response.arrayBuffer());
-  };
-  const browser = await chromium.launch();
+  snapshots.set(root, files);
+}
+let removedOnRollback;
+for (const urlPath of [
+  'fleet/annual/',
+  'source-coverage/',
+  ...snapshots.get(candidate).keys(),
+]) {
+  if (
+    (await bundleFile(candidate, urlPath)) &&
+    !(await bundleFile(previous, urlPath))
+  ) {
+    removedOnRollback = urlPath;
+    break;
+  }
+}
+
+let active = previous;
+const server = createServer(async (request, response) => {
   try {
-    const page = await browser.newPage();
-    await page.route(
-      (url) => url.origin !== new URL(base).origin,
-      async (route) => {
-        const url = new URL(route.request().url());
-        if (url.origin !== 'https://data.gov.il') return route.abort();
-        const records =
-          url.searchParams.get('resource_id') === resources.private_cars_1.id
-            ? [
-                {
-                  mispar_rechev: 11234567,
-                  tozeret_nm: 'Rollback',
-                  kinuy_mishari: 'Vehicle',
-                },
-              ]
-            : [];
-        const body = { success: true, result: { records } };
-        const callback = url.searchParams.get('callback');
-        if (callback && /^\w+$/.test(callback))
-          return route.fulfill({
-            contentType: 'text/javascript',
-            body: callback + '(' + JSON.stringify(body) + ');',
-          });
-        await route.fulfill({
-          headers: { 'access-control-allow-origin': '*' },
-          json: body,
-        });
-      },
+    const pathname = decodeURIComponent(
+      new URL(request.url, 'http://127.0.0.1').pathname,
     );
-    for (const step of ['candidate', 'previous', 'candidate']) {
-      active = step;
-      assert.deepEqual(
-        await read('?search=11234567'),
-        step === 'candidate' ? candidate : previous,
-      );
-      await page.goto(base + '?search=11234567');
-      if (step === 'candidate') {
+    if (
+      request.method !== 'GET' ||
+      !pathname.startsWith(prefix) ||
+      pathname.includes('\\')
+    ) {
+      response.writeHead(404).end();
+      return;
+    }
+    const urlPath = pathname.slice(prefix.length);
+    const type = mime[extname(file(urlPath))];
+    const bytes = type && (await bundleFile(active, urlPath));
+    if (bytes) {
+      response
+        .writeHead(200, { 'cache-control': 'no-store', 'content-type': type })
+        .end(bytes);
+      return;
+    }
+    response.writeHead(404, { 'cache-control': 'no-store' }).end();
+  } catch {
+    response.writeHead(400, { 'cache-control': 'no-store' }).end();
+  }
+});
+await new Promise((done) => server.listen(0, '127.0.0.1', done));
+try {
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const base = origin + prefix;
+  const browser = await chromium.launch({
+    executablePath: process.env.MYOTO_CHROMIUM_EXECUTABLE,
+  });
+  try {
+    for (const [phase, root, marker] of [
+      ['baseline', previous, priorMarker],
+      ['candidate', candidate, nextMarker],
+      ['rollback', previous, priorMarker],
+    ]) {
+      active = root;
+      const files = snapshots.get(root);
+      for (const [urlPath, expected] of files) {
+        const response = await fetch(new URL(urlPath, base));
+        assert.equal(response.status, 200, phase + ': ' + urlPath);
+        assert.equal(
+          digest(Buffer.from(await response.arrayBuffer())),
+          expected,
+        );
+      }
+      const markerResponse = await fetch(base + 'release.json');
+      assert.equal(markerResponse.status, marker ? 200 : 404);
+      if (marker)
+        assert.deepEqual(
+          Buffer.from(await markerResponse.arrayBuffer()),
+          marker,
+        );
+      if (removedOnRollback)
+        assert.equal(
+          (await fetch(new URL(removedOnRollback, base))).status,
+          root === candidate ? 200 : 404,
+        );
+      const context = await browser.newContext({ serviceWorkers: 'block' });
+      try {
+        await context.route('**/*', async (route) => {
+          const url = new URL(route.request().url());
+          if (url.origin === origin) return route.continue();
+          if (
+            url.origin !== 'https://data.gov.il' ||
+            url.pathname !== '/api/3/action/datastore_search'
+          )
+            return route.abort();
+          const records =
+            url.searchParams.get('resource_id') === resources.private_cars_1.id
+              ? [
+                  {
+                    mispar_rechev: 11234567,
+                    tozeret_nm: 'Rollback',
+                    kinuy_mishari: 'Synthetic',
+                  },
+                ]
+              : [];
+          await route.fulfill({
+            headers: { 'access-control-allow-origin': '*' },
+            json: { success: true, result: { records } },
+          });
+        });
+        const page = await context.newPage();
+        await page.goto(base + '?search=11234567');
         await page
           .locator('.vehicle-heading', { hasText: 'Rollback' })
           .waitFor();
-        assert.deepEqual(
-          await read('models/'),
-          await readFile(resolve(root, 'models/index.html')),
-        );
-        assert.deepEqual(
-          await read('myoto-32.png'),
-          await readFile(resolve(root, 'myoto-32.png')),
-        );
-      } else {
-        await page.locator('#resultsArea', { hasText: 'Rollback' }).waitFor();
-        assert.deepEqual(await read('favicon.ico'), previousIcon);
-        assert.equal((await fetch(base + 'models/')).status, 404);
+      } finally {
+        await context.close();
       }
+      console.log(
+        JSON.stringify({
+          phase,
+          revision: root === previous ? oldSha : newSha,
+          marker: Boolean(marker),
+          checked: Object.fromEntries(files),
+          removedOnRollback,
+        }),
+      );
     }
   } finally {
     await browser.close();
   }
-  console.log(
-    JSON.stringify({
-      revision,
-      steps: ['candidate', 'previous', 'candidate'],
-      result: 'ok',
-    }),
-  );
 } finally {
-  server.close();
+  await new Promise((done, fail) =>
+    server.close((error) => (error ? fail(error) : done())),
+  );
 }

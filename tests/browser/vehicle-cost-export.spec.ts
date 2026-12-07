@@ -53,3 +53,29 @@ test('exports only the current comparison as a local UTF-8 CSV', async ({
     320,
   );
 });
+
+test('invalidates the displayed result and CSV when the unit changes', async ({
+  page,
+}) => {
+  await page.goto('/MyOto/vehicle-cost/');
+  await page.getByLabel('נסועה שנתית בק״מ').fill('12000');
+  for (const name of ['רכב א׳', 'רכב ב׳']) {
+    const car = page.getByRole('group', { name });
+    await car.getByLabel('צריכת דלק בליטרים ל־100 ק״מ').fill('7.5');
+    await car.getByLabel('מחיר לליטר בש״ח').fill('7.5');
+  }
+  await page.getByRole('button', { name: 'חישוב והשוואה' }).click();
+  const result = page.locator('#vehicle-cost-result');
+  await expect(result).toBeVisible();
+  await expect(result).toContainText('6,750');
+  await page
+    .getByRole('group', { name: 'רכב א׳' })
+    .getByLabel('יחידת צריכה')
+    .selectOption('electric');
+  await expect(result).toBeHidden();
+  await expect(
+    page.getByRole('button', {
+      name: 'הורדת השוואת עלויות כ־CSV',
+    }),
+  ).toBeHidden();
+});

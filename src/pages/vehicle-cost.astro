@@ -22,7 +22,7 @@ const fields = [
         נסועה שנתית בק״מ
         <input
           class="text-input"
-          name="distance"
+          data-value-key="distance"
           type="number"
           min="0"
           max="1000000"
@@ -36,7 +36,7 @@ const fields = [
             <legend>רכב {index === 0 ? 'א׳' : 'ב׳'}</legend>
             <label class="control">
               יחידת צריכה
-              <select name={side + '-unit'}>
+              <select data-value-key={side + '-unit'}>
                 <option value="fuel">ליטר דלק</option>
                 <option value="electric">קוט״ש חשמל</option>
               </select>
@@ -46,7 +46,7 @@ const fields = [
                 <span data-cost-field={key}>{label}</span>
                 <input
                   class="text-input"
-                  name={side + '-' + key}
+                  data-value-key={side + '-' + key}
                   type="number"
                   min="0"
                   max="1000000"
@@ -68,7 +68,7 @@ const fields = [
           <input
             class="text-input"
             type="number"
-            name="years"
+            data-value-key="years"
             min="1"
             max="30"
             step="1"
@@ -83,7 +83,7 @@ const fields = [
                 <input
                   class="text-input"
                   type="number"
-                  name={side + '-purchase'}
+                  data-value-key={side + '-purchase'}
                   min="0"
                   max="100000000"
                   step="0.01"
@@ -94,7 +94,7 @@ const fields = [
                 <input
                   class="text-input"
                   type="number"
-                  name={side + '-resale'}
+                  data-value-key={side + '-resale'}
                   min="0"
                   max="100000000"
                   step="0.01"
@@ -106,9 +106,9 @@ const fields = [
       </details>
       <button type="submit">חישוב והשוואה</button>
     </form>
-    <noscript>
-      <p>מחשבון העלויות דורש JavaScript.</p>
-    </noscript>
+    <p id="vehicle-cost-inactive" class="muted">
+      מחשבון העלויות דורש JavaScript.
+    </p>
     <p>
       <a href={import.meta.env.BASE_URL + 'licensing-fees/'}>
         למחשבון אגרת רישוי
@@ -166,12 +166,24 @@ const fields = [
     currency: 'ILS',
     maximumFractionDigits: 2,
   });
+  // Unnamed controls do not serialize user values even on native submission.
+  const controls = new Map(
+    Array.from(
+      form.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
+        '[data-value-key]',
+      ),
+      (control) => [control.dataset.valueKey, control] as const,
+    ),
+  );
+  const inputValue = (key: string) => controls.get(key)?.value ?? '';
   const params = new URLSearchParams(location.search);
-  const firstUnit = form.querySelector<HTMLSelectElement>('[name="a-unit"]');
+  const firstUnit = form.querySelector<HTMLSelectElement>(
+    '[data-value-key="a-unit"]',
+  );
   if (firstUnit && params.get('unit') === 'electric')
     firstUnit.value = 'electric';
   const unitControls = form.querySelectorAll<HTMLSelectElement>(
-    'select[name$="-unit"]',
+    'select[data-value-key$="-unit"]',
   );
   for (const unit of unitControls) {
     const fieldset = unit.closest('fieldset')!;
@@ -192,10 +204,11 @@ const fields = [
     showUnit();
   }
   const licensing = params.get('licensing');
-  const firstFee = form.querySelector<HTMLInputElement>('[name="a-licensing"]');
+  const firstFee = form.querySelector<HTMLInputElement>(
+    '[data-value-key="a-licensing"]',
+  );
   if (firstFee && licensing && /^\d{1,5}$/.test(licensing))
     firstFee.value = licensing;
-  form.hidden = false;
   let exportRows: (string | number)[][] | undefined;
   document
     .querySelector('#vehicle-cost-export')!
@@ -210,24 +223,26 @@ const fields = [
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
     });
-  form.addEventListener('input', () => {
+  const invalidate = () => {
     exportRows = undefined;
     results.hidden = true;
     status.textContent = '';
-  });
+  };
+  form.addEventListener('input', invalidate);
+  form.addEventListener('change', invalidate);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    exportRows = undefined;
-    const fields = new FormData(form);
-    const distance = Number(fields.get('distance'));
+    invalidate();
+    if (!form.reportValidity()) return;
+    const distance = Number(inputValue('distance'));
     const calculate = (side: string) =>
       vehicleCost({
         distance,
-        consumption: Number(fields.get(side + '-consumption')),
-        unitPrice: Number(fields.get(side + '-unitPrice')),
-        insurance: Number(fields.get(side + '-insurance')),
-        maintenance: Number(fields.get(side + '-maintenance')),
-        licensing: Number(fields.get(side + '-licensing')),
+        consumption: Number(inputValue(side + '-consumption')),
+        unitPrice: Number(inputValue(side + '-unitPrice')),
+        insurance: Number(inputValue(side + '-insurance')),
+        maintenance: Number(inputValue(side + '-maintenance')),
+        licensing: Number(inputValue(side + '-licensing')),
       });
     const a = calculate('a');
     const b = calculate('b');
@@ -243,14 +258,14 @@ const fields = [
       'b-purchase',
       'b-resale',
     ];
-    const entered = ownershipFields.filter((name) => fields.get(name) !== '');
-    const years = Number(fields.get('years'));
+    const entered = ownershipFields.filter((name) => inputValue(name) !== '');
+    const years = Number(inputValue('years'));
     const calculateOwnership = (side: string, annual: number) =>
       ownershipCost(
         annual,
         years,
-        Number(fields.get(side + '-purchase')),
-        Number(fields.get(side + '-resale')),
+        Number(inputValue(side + '-purchase')),
+        Number(inputValue(side + '-resale')),
       );
     const first =
       entered.length === ownershipFields.length
@@ -315,6 +330,8 @@ const fields = [
           : ` רכב ${first.total < second.total ? 'א׳' : 'ב׳'} זול יותר ב־${money.format(gap)} לאורך התקופה.`;
     }
   });
+  form.hidden = false;
+  document.querySelector<HTMLElement>('#vehicle-cost-inactive')!.hidden = true;
 </script>
 
 <style>

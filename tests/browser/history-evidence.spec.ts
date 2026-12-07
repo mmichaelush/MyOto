@@ -33,3 +33,66 @@ test('synthetic history separates date evidence and works on mobile', async ({
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375);
 });
+
+test('joint timeline distinguishes evidence types and filters the new records', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto('/MyOto/lab/history/');
+  const timeline = page.getByRole('list', { name: 'ראיות לפי מועד תצפית' });
+  const rows = timeline.getByRole('listitem');
+  await expect(rows).toHaveCount(6);
+  const conflict = rows.filter({ hasText: 'קריאת מד־אוץ בסתירה' });
+  await expect(
+    conflict.getByText('תצפיות סותרות', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    conflict.getByText('86,400 ק״מ ו־72,000 ק״מ', { exact: false }),
+  ).toBeVisible();
+  const testDocument = rows.filter({ hasText: 'קריאה ממבחן רישוי' });
+  await expect(
+    testDocument.getByText('מדידה מתועדת במבחן', { exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole('radio', { name: 'בעלות', exact: true }).check();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.getByText('תקופת בעלות במקור')).toBeVisible();
+  await expect(rows.getByText('2026-Q2 (רבעון)')).toBeVisible();
+  await expect(rows.getByText('2026-06-22 (יום)')).toBeVisible();
+  await expect(rows.getByText('מועד מדידה')).toHaveCount(0);
+  await expect(page.getByRole('status')).toHaveText('רשומה אחת מוצגת');
+
+  await page.getByRole('radio', { name: 'רישוי', exact: true }).check();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().getByRole('heading')).toHaveText(
+    'שינוי אפשרי בלוחית ובסיווג',
+  );
+  await expect(
+    rows.first().getByText('אינם מוכיחים שינוי רישוי רשמי', { exact: false }),
+  ).toBeVisible();
+  await page.getByRole('radio', { name: 'הכול', exact: true }).check();
+  await expect(page.getByRole('status')).toHaveText('6 רשומות מוצגות');
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+});
+
+test.describe('without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+  test('shows all synthetic evidence even without filters', async ({
+    page,
+  }) => {
+    await page.goto('/MyOto/lab/history/');
+    await expect(
+      page.getByRole('group', { name: 'סינון לפי סוג ראיה' }),
+    ).toBeHidden();
+    await expect(
+      page
+        .getByRole('list', { name: 'ראיות לפי מועד תצפית' })
+        .getByRole('listitem'),
+    ).toHaveCount(6);
+    await expect(
+      page.getByText('כל הרשומות בעמוד סינתטיות.', { exact: true }),
+    ).toBeVisible();
+  });
+});

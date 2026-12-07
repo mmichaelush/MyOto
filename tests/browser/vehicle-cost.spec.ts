@@ -38,22 +38,22 @@ test('includes purchase and resale in ownership cost with an electric prefill', 
   page,
 }) => {
   await page.goto('/MyOto/vehicle-cost/?unit=electric');
-  await expect(page.locator('[name=a-unit]')).toHaveValue('electric');
-  await page.locator('[name=distance]').fill('10000');
-  await page.locator('[name=a-consumption]').fill('18');
-  await page.locator('[name=a-unitPrice]').fill('1');
-  await page.locator('[name=b-consumption]').fill('7');
-  await page.locator('[name=b-unitPrice]').fill('7');
+  await expect(page.locator('[data-value-key=a-unit]')).toHaveValue('electric');
+  await page.locator('[data-value-key=distance]').fill('10000');
+  await page.locator('[data-value-key=a-consumption]').fill('18');
+  await page.locator('[data-value-key=a-unitPrice]').fill('1');
+  await page.locator('[data-value-key=b-consumption]').fill('7');
+  await page.locator('[data-value-key=b-unitPrice]').fill('7');
   await page
     .getByText('השוואה כולל מחיר רכישה ושווי מכירה', { exact: true })
     .click();
-  await page.locator('[name=years]').fill('3');
-  await page.locator('[name=a-purchase]').fill('120000');
-  await page.locator('[name=a-resale]').fill('80000');
-  await page.locator('[name=b-purchase]').fill('100000');
+  await page.locator('[data-value-key=years]').fill('3');
+  await page.locator('[data-value-key=a-purchase]').fill('120000');
+  await page.locator('[data-value-key=a-resale]').fill('80000');
+  await page.locator('[data-value-key=b-purchase]').fill('100000');
   await page.getByRole('button', { name: 'חישוב והשוואה' }).click();
   await expect(page.getByRole('status')).toContainText('מלאו את התקופה');
-  await page.locator('[name=b-resale]').fill('70000');
+  await page.locator('[data-value-key=b-resale]').fill('70000');
   await page.getByRole('button', { name: 'חישוב והשוואה' }).click();
   const total = page.getByRole('row', { name: /עלות החזקה כוללת ל־3 שנים/ });
   await expect(total).toContainText('45,400');
