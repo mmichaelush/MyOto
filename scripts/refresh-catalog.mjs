@@ -11,6 +11,8 @@ const cache = new URL('../.astro/catalog-cache/', import.meta.url);
 const endpoint = 'https://data.gov.il/api/3/action/';
 const limit = 5000;
 const catalogSchema = 3;
+// Rebuild on source projection changes without bumping the consumer schema.
+const catalogProjection = 1;
 const keyFields = ['sug_degem', 'tozeret_cd', 'degem_cd', 'shnat_yitzur'];
 const projections = {
   modelCounts: [
@@ -38,6 +40,9 @@ const projections = {
     'ramat_eivzur_betihuty',
     'kvuzat_agra_cd',
     'tozeret_eretz_nm',
+    'sug_tkina_cd',
+    'sug_tkina_nm',
+    'CO2_WLTP',
   ],
 };
 // Aliases are for navigation. Both discovery and counts come from the registry.
@@ -109,6 +114,7 @@ if (process.argv.includes('--skip-unchanged')) {
   });
   if (
     existing?.catalogSchema === catalogSchema &&
+    existing.catalogProjection === catalogProjection &&
     JSON.stringify(existing.generation) === JSON.stringify(generation)
   ) {
     console.log('Catalog source revisions are unchanged');
@@ -197,6 +203,19 @@ const specs = new Map();
 for await (const row of scan('modelDetails')) {
   const id = key(row);
   const variants = specs.get(id) ?? new Map();
+  const approvalCode = row.sug_tkina_cd;
+  const approvalLabel = clean(row.sug_tkina_nm);
+  const typeApproval =
+    Number.isSafeInteger(approvalCode) &&
+    approvalCode > 0 &&
+    approvalLabel &&
+    !/^(?:לא ידוע|unknown)(?:\s|$)/iu.test(approvalLabel)
+      ? approvalLabel
+      : undefined;
+  const wltpCo2 =
+    Number.isFinite(row.CO2_WLTP) && row.CO2_WLTP > 0
+      ? row.CO2_WLTP
+      : undefined;
   const extra = Object.fromEntries(
     Object.entries({
       drive: clean(row.hanaa_nm),
@@ -209,6 +228,8 @@ for await (const row of scan('modelDetails')) {
       safety: row.ramat_eivzur_betihuty,
       feeGroup: row.kvuzat_agra_cd,
       country: clean(row.tozeret_eretz_nm),
+      typeApproval,
+      wltpCo2,
     }).filter(
       ([, value]) => value !== undefined && value !== null && value !== '',
     ),
@@ -290,6 +311,7 @@ if (JSON.stringify(await metadata()) !== JSON.stringify(generation))
   throw new Error('Source changed during the refresh');
 const snapshot = {
   catalogSchema,
+  catalogProjection,
   fetchedAt: new Date().toISOString(),
   updatedAt: generation.modelCounts,
   generation,
