@@ -49,6 +49,7 @@ jobs:
           "$duckdb_dir/duckdb" -version
           echo "MYOTO_DUCKDB=$duckdb_dir/duckdb" >> "$GITHUB_ENV"
       - run: npm run verify
+      - run: node scripts/check-pages-artifact.mjs
       - run: node scripts/check-storage-budget.mjs
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:e2e
