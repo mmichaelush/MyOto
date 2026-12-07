@@ -2,6 +2,8 @@
 
 Use [master plan §14](master-plan.md), the [research and comparator evidence in #20](research/statistics-product.md), and [current source coverage](source-coverage.md). Feature numbers and scenario numbers below refer to #20. That report remains the reference for competitor observations, test fixtures and benchmark citations. This backlog maps them to work and defines release gates.
 
+For the follow-up on safety and transmission by year, model registration trends, joint fleet breakdowns and field-level catalog coverage, see the [7 December checkpoint](statistics-coverage-checkpoint.md).
+
 ## Verified delivery baseline
 
 Reviewed against [main at `63db21f`](https://github.com/mmichaelush/MyOto/commit/63db21fb1c63cc694e2e91861362156b0d517cfa) on 6 December 2026 UTC. The [last successful Pages deployment](https://github.com/mmichaelush/MyOto/actions/runs/47185082836) shipped `c2363f6`; the [later verification run](https://github.com/mmichaelush/MyOto/actions/runs/47236032948) ran only `smoke-live` and skipped build and deploy. “Production baseline” below refers to source at that deployed commit, not a claim that each feature was retested live. “Main” includes merged changes not in that deployed source.
