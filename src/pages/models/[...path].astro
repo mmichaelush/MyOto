@@ -40,7 +40,26 @@ export function getStaticPaths() {
 const { make, model, year } = Astro.props;
 const base = import.meta.env.BASE_URL + 'models/';
 const makeUrl = `${base}${make.id}/`;
-const modelUrl = model ? makeUrl + model.id + '/' : '';
+// These links only connect canonical catalog directories. Compare decoded
+// safe slugs, but leave the public absolute path as the fallback.
+const fromModel = [make.id, model?.id, year].filter(Boolean).map(String);
+const safeSegment = /^[a-z0-9][a-z0-9-]*$/;
+function modelNavigation(...parts: (string | number)[]) {
+  const target = parts.map(String);
+  const absolute = base + target.join('/') + '/';
+  if (![...fromModel, ...target].every((part) => safeSegment.test(part)))
+    return absolute;
+  let shared = 0;
+  while (shared < fromModel.length && fromModel[shared] === target[shared])
+    shared++;
+  const tail = target.slice(shared);
+  const relative =
+    '../'.repeat(fromModel.length - shared) +
+    (tail.length ? tail.join('/') + '/' : '');
+  const link = relative || './';
+  return link.length < absolute.length ? link : absolute;
+}
+
 const all = model?.records ?? make.models.flatMap((entry) => entry.records);
 const rows = year ? all.filter((row) => row.year === year) : all;
 const sum = totals(rows);
@@ -106,9 +125,9 @@ const hasApprovalOrWltp = rows.some((row) =>
 <Site title={title}>
   <nav aria-label="מיקום בקטלוג" class="breadcrumbs">
     <a href={base}>יצרנים ודגמים</a>
-    {model && <a href={makeUrl}>{make.name}</a>}
+    {model && <a href={modelNavigation(make.id)}>{make.name}</a>}
     {year && model && (
-      <a href={modelUrl}>
+      <a href={modelNavigation(make.id, model.id)}>
         <bdi>{model.name}</bdi>
       </a>
     )}
@@ -198,11 +217,15 @@ const hasApprovalOrWltp = rows.some((row) =>
         קריאות שירות לפי דגם
       </a>
     )}
-    {year && (
+    {model && year && (
       <nav class="catalog-year-links" aria-label="שנתונים של הדגם">
-        {newer && <a href={modelUrl + newer + '/'}>שנתון {newer}</a>}
-        {older && <a href={modelUrl + older + '/'}>שנתון {older}</a>}
-        <a href={modelUrl}>כל השנתונים</a>
+        {newer && (
+          <a href={modelNavigation(make.id, model.id, newer)}>שנתון {newer}</a>
+        )}
+        {older && (
+          <a href={modelNavigation(make.id, model.id, older)}>שנתון {older}</a>
+        )}
+        <a href={modelNavigation(make.id, model.id)}>כל השנתונים</a>
       </nav>
     )}
   </section>
@@ -251,7 +274,9 @@ const hasApprovalOrWltp = rows.some((row) =>
               <tr>
                 <th scope="row">
                   {model ? (
-                    <a href={`${modelUrl}${row.year}/`}>{row.year}</a>
+                    <a href={modelNavigation(make.id, model.id, row.year)}>
+                      {row.year}
+                    </a>
                   ) : (
                     row.year
                   )}
@@ -372,7 +397,9 @@ const hasApprovalOrWltp = rows.some((row) =>
               .map((row) => (
                 <tr class:list={[{ different: year === row.year }]}>
                   <th scope="row">
-                    <a href={`${modelUrl}${row.year}/`}>{row.year}</a>
+                    <a href={modelNavigation(make.id, model.id, row.year)}>
+                      {row.year}
+                    </a>
                   </th>
                   <td>{count.format(row.active)}</td>
                   <td>{count.format(row.inactive)}</td>
@@ -391,12 +418,12 @@ const hasApprovalOrWltp = rows.some((row) =>
           .filter((item) => item.id !== model.id)
           .slice(0, 6)
           .map((item) => (
-            <a class="model-card" href={makeUrl + item.id + '/'}>
+            <a class="model-card" href={modelNavigation(make.id, item.id)}>
               <bdi>{item.name}</bdi>
             </a>
           ))}
       </div>
-      <a href={makeUrl}>כל דגמי {make.name}</a>
+      <a href={modelNavigation(make.id)}>כל דגמי {make.name}</a>
     </section>
   )}
   {model && !year && <ModelRegistrations path={make.id + '/' + model.id} />}
