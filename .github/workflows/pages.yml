@@ -112,6 +112,30 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Recheck current main before publishing
+        env:
+          MYOTO_RELEASE_MODE: ${{ inputs.approval }}
+          MYOTO_APPROVED_SHA: ${{ inputs.approved_sha }}
+        shell: bash
+        run: |
+          if [[ "$MYOTO_RELEASE_MODE" != 'deploy-production' || "$GITHUB_REF" != 'refs/heads/main' ]]; then
+            echo 'Freshness verification requires a production dispatch on main.' >&2
+            exit 1
+          fi
+          if [[ ! "$MYOTO_APPROVED_SHA" =~ ^[a-f0-9]{40}$ || "$MYOTO_APPROVED_SHA" != "$GITHUB_SHA" ]]; then
+            echo 'The dispatch SHA must match the full reviewed commit.' >&2
+            exit 1
+          fi
+          # Public MyOto repository: an anonymous Git read requires no token.
+          if ! current=$(GIT_TERMINAL_PROMPT=0 timeout 30s git -c credential.helper= ls-remote --exit-code --refs \
+            "https://github.com/${GITHUB_REPOSITORY}.git" 'refs/heads/main'); then
+            echo 'Could not verify current main; refusing to publish.' >&2
+            exit 1
+          fi
+          if [[ "$current" != "$MYOTO_APPROVED_SHA"$'\trefs/heads/main' ]]; then
+            echo 'Current main does not match the reviewed commit; refusing to publish.' >&2
+            exit 1
+          fi
       - name: Deploy the approved build
         id: deployment
         uses: actions/deploy-pages@v4
