@@ -1,6 +1,7 @@
 import { buyerChecks } from '../domain/buyer-checks';
 import { dateOrder, displayValue } from '../domain/format';
 import type { Report } from '../domain/report';
+import { reportedOwnershipHistory } from '../domain/ownership-history';
 import { statusLabels } from '../presentation/vehicle-view-model';
 import { element, link } from './dom';
 import { mark } from './icons';
@@ -37,16 +38,18 @@ export function renderBuyerChecks(report: Report) {
       (value) => /^\d+$/.test(String(value)) && Number(value) > 0,
     ),
   );
-  const ownership = report.ownership;
+  const ownership = reportedOwnershipHistory(report);
+  const suspect = ownership.some((event) => event.chronologySuspect);
   const priorUse = new Set(
     ownership
-      .map(({ baalut }) => String(baalut ?? '').trim())
+      .filter(({ chronologySuspect }) => !chronologySuspect)
+      .map(({ type }) => type)
       .filter((label) => /ליסינג|השכרה|החכר/.test(label)),
   );
   add(
     'בעלות לפי לוחית',
     ownership.length
-      ? `${ownership.length} רישומים במקור${priorUse.size ? ' · בין סוגי הבעלות שנצפו: ' + [...priorUse].join(', ') : ''}`
+      ? `${ownership.length} רישומים במקור${priorUse.size ? ' · בין סוגי הבעלות שנצפו: ' + [...priorUse].join(', ') : ''}${suspect ? ' · רישומים חשודים אינם כלולים בסוגי הבעלות שסוכמו' : ''}`
       : 'אין רישומים זמינים בדוח',
   );
   const structure = report.fields.shinui_mivne_ind;

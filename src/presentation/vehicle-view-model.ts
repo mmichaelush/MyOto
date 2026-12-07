@@ -9,7 +9,7 @@ import {
 import { annualBaseFee, effectiveFeeSchedule } from '../domain/licensing-fees';
 import {
   ownershipGap,
-  ownershipHistory,
+  reportedOwnershipHistory,
   ownershipOverlap,
   ownershipPeriodLabel,
 } from '../domain/ownership-history';
@@ -807,11 +807,15 @@ export function vehicleViewModel(report: Report, today = new Date()) {
   if (report.sources.anchors?.rows.length)
     alerts.push('הלוחית מופיעה במאגר חובת התקנת נקודות עיגון.');
   const tables: DataTable[] = [];
-  const ownership = ownershipHistory(report.ownership, today);
+  const ownership = reportedOwnershipHistory(report, today);
+  const ownershipSuspect = ownership.some((event) => event.chronologySuspect);
   const ownershipPartial = Boolean(report.sources.history_2?.issue);
   const dealerPeriods = new Set(
     ownership
-      .filter(({ period, future, dealer }) => period.valid && !future && dealer)
+      .filter(
+        ({ period, future, dealer, chronologySuspect }) =>
+          period.valid && !future && dealer && !chronologySuspect,
+      )
       .map(({ period }) => ownershipPeriodLabel(period)),
   ).size;
   if (dealerPeriods >= 3)
@@ -819,15 +823,17 @@ export function vehicleViewModel(report: Report, today = new Date()) {
       `ברישומי הלוחית מופיעה בעלות מסוג סוחר ב־${dealerPeriods} תקופות שונות. כדאי לעיין בהיסטוריית הבעלויות ולבקש תיעוד.`,
     );
   const owners = ownership.filter(
-    ({ type, dealer, future, period }) =>
-      type && !dealer && !future && period.valid,
+    ({ type, dealer, future, period, chronologySuspect }) =>
+      type && !dealer && !future && period.valid && !chronologySuspect,
   );
   if (owners.length && !ownershipPartial)
     highlights.push({
       id: 'ownership-count',
       label: 'רישומי בעלות שאינם סוחר',
       text: String(owners.length),
-      help: 'רישומים לפי לוחית, לא מספר בעלים ייחודיים.',
+      help: ownershipSuspect
+        ? 'רישומים לפי לוחית ללא הרישומים החשודים, לא מספר בעלים ייחודיים.'
+        : 'רישומים לפי לוחית, לא מספר בעלים ייחודיים.',
       icon: 'users',
     });
   if (ownership.length) {
@@ -846,6 +852,8 @@ export function vehicleViewModel(report: Report, today = new Date()) {
         ownershipPeriodLabel(event.period),
         event.type || 'לא זמין',
         ownershipPartial ||
+        event.chronologySuspect ||
+        ownership[index - 1]?.chronologySuspect ||
         periodsOverlap[index] ||
         (index > 0 && periodsOverlap[index - 1])
           ? '—'
@@ -853,6 +861,9 @@ export function vehicleViewModel(report: Report, today = new Date()) {
         [
           event.dealer ? 'רישום סוחר' : '',
           event.future ? 'מועד עתידי במקור' : '',
+          event.chronologySuspect
+            ? 'חשד לסתירה בתאריכים או בזהות: לפני הרישום הראשון והעלייה לכביש'
+            : '',
           periodsOverlap[index] ? 'סדר בתוך התקופה לא ידוע' : '',
         ]
           .filter(Boolean)
@@ -862,6 +873,9 @@ export function vehicleViewModel(report: Report, today = new Date()) {
         'לפי מספר רישוי בלבד, ללא אימות שלדה. משרד התחבורה מפרסם תאריכי בעלות ברמת רבעון, לא חודש או יום.',
         'הטווח הוא בין הרישומים ואינו משך בעלות מוכח.',
         ownershipPartial ? 'היסטוריית הבעלויות חלקית.' : '',
+        ownershipSuspect
+          ? 'רישומים חשודים מוצגים כראיות מקור ולא שימשו לקביעת הבעלות המוקדמת.'
+          : '',
       ]
         .filter(Boolean)
         .join(' '),
@@ -928,6 +942,7 @@ export function vehicleViewModel(report: Report, today = new Date()) {
   const earliestOwnership = ownership.at(-1);
   const firstOwner =
     !ownershipPartial &&
+    !ownershipSuspect &&
     report.identity === 'private_cars_1' &&
     report.status === 'listed' &&
     !report.separated.includes('private_cars_1') &&

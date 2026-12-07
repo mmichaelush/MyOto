@@ -334,7 +334,7 @@ function renderActions(report: Report) {
       );
       exportJson(`car-${report.plate}.json`, {
         ...data,
-        ownershipPeriods: exportOwnershipPeriods(report.ownership),
+        ownershipPeriods: exportOwnershipPeriods(report),
         sourceStatus,
         schema: 2,
       });
