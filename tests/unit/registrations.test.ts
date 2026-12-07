@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import {
   registrationModelIndex,
   registrationComparison,
+  registrationCoverage,
   registrationMatchedMonths,
   registrationTotal,
   type RegistrationMonth,
@@ -73,4 +74,31 @@ test('retains observed zero totals in matched months without dividing by zero', 
       change: null,
     },
   ]);
+});
+
+test('calendar coverage counts observed zeros and excludes missing and duplicate months', () => {
+  const rows: RegistrationMonth[] = [
+    [202501, 0, 0],
+    [202502, 10, 11],
+    [202503, 6, 0],
+    [202503, 6, 0],
+    [202503, 6, 0],
+    [202601, 0, 0],
+    [202602, 12, 1],
+    [202602, 12, 1],
+    [202603, 5, 0],
+    [202604, 8, null],
+    [202613, 9, 9],
+  ];
+  expect(registrationCoverage(rows, 2026)).toEqual({
+    months: 2,
+    missing: [2, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    total: 5,
+  });
+  expect(registrationComparison(rows, 2026)).toEqual({
+    months: 1,
+    currentTotal: 0,
+    previousTotal: 0,
+    change: null,
+  });
 });

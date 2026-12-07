@@ -121,6 +121,46 @@ function coverageOf(data, id, requested) {
   };
 }
 
+function expectedPackageSlug(rawUrl, id) {
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return undefined;
+  }
+  if (
+    url.origin !== 'https://data.gov.il' ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    return undefined;
+  const parts =
+    /^\/he\/datasets\/ministry_of_transport\/([a-z0-9_-]+)\/([0-9a-f-]{36})$/.exec(
+      url.pathname,
+    );
+  return parts?.[2] === id ? parts[1] : undefined;
+}
+
+function packageEvidence(slug, id, meta, packageId, pack) {
+  if (!slug) return 'invalid-configured-source-url';
+  if (meta.outcome !== 'ok') return 'resource-metadata-unavailable';
+  if (!packageId) return 'resource-package-link-missing';
+  if (pack?.outcome !== 'ok' || !pack.result)
+    return 'package-metadata-unavailable';
+  if (pack.result.id !== packageId || pack.result.name !== slug)
+    return 'unexpected-package';
+  if (!Array.isArray(pack.result.resources))
+    return 'package-membership-unavailable';
+  const members = pack.result.resources.filter((member) => member?.id === id);
+  if (!members.length) return 'resource-not-in-package';
+  if (members.length !== 1) return 'duplicate-package-membership';
+  if (members[0].package_id != null && members[0].package_id !== packageId)
+    return 'contradictory-package-membership';
+  return 'verified';
+}
+
 export async function auditRegistry({
   keys = Object.keys(registry),
   showTotals = false,
@@ -135,6 +175,7 @@ export async function auditRegistry({
     if (!Object.hasOwn(registry, key))
       throw new Error('Use a resource key from src/data/resources.json.');
     const { id, url } = registry[key];
+    const expectedSlug = expectedPackageSlug(url, id);
     const meta = await client.probe('resource_show', { id });
     const packageId =
       meta.result?.id === id && typeof meta.result.package_id === 'string'
@@ -146,12 +187,8 @@ export async function auditRegistry({
         await client.probe('package_show', { id: packageId }),
       );
     const pack = packages.get(packageId);
-    const metaStatus =
-      meta.outcome === 'ok' &&
-      pack?.outcome === 'ok' &&
-      pack.result?.id === packageId
-        ? 'ok'
-        : 'partial';
+    const membership = packageEvidence(expectedSlug, id, meta, packageId, pack);
+    const metaStatus = membership === 'verified' ? 'ok' : 'partial';
     const data = await client.probe('datastore_search', {
       resource_id: id,
       limit: '0',
@@ -186,12 +223,15 @@ export async function auditRegistry({
       status: complete ? 'ok' : 'partial',
       metadata: {
         status: metaStatus,
+        expectedPackageSlug: expectedSlug,
+        membership,
         resource: statusOf(meta),
         package: pack && statusOf(pack),
         packageId,
         metadataModified: meta.result?.metadata_modified,
         lastModified: meta.result?.last_modified,
-        license: pack?.result?.license_id,
+        license:
+          membership === 'verified' ? pack?.result?.license_id : undefined,
       },
       fieldContract: fields,
       values: { status: 'not-checked' },

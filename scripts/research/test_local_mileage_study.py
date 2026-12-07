@@ -1,4 +1,5 @@
 import io
+import json
 import importlib.util
 from pathlib import Path
 import sqlite3
@@ -131,6 +132,45 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(followup['november_december_pair']['changed'], 1)
         self.assertIn('"first_road_field_lineage": "rishum_rishon_dt"', out.getvalue())
         self.assertIn('"measurement_date": null', out.getvalue())
+
+        # A third positive observation with a repeated value still participates
+        # in identity assessment, even though it adds no distinct value.
+        phase.execute(
+            "INSERT INTO odometer_history VALUES "
+            "(10,NULL,200,'2026-07-20','2026-07-29','mileage',?,'2017-01-01')",
+            (study.MINISTRY,),
+        )
+        for july_km, observations, identity in (
+            (200, 3, "plate_only"),
+            (0, 2, "registry_corroborated"),
+        ):
+            with self.subTest(july_km=july_km):
+                phase.execute(
+                    "UPDATE odometer_history SET odometer_km=? WHERE observation_date='2026-07-29'",
+                    (july_km,),
+                )
+                out = io.StringIO()
+                result = study.study(legacy, phase, out)
+                cohort = result["cohorts"]["older_road_repeated_plate_join"]
+                self.assertEqual(cohort["plates"], 1)
+                self.assertEqual(cohort["repeated_unambiguous_dates"], 1)
+                self.assertEqual(result["observations_per_repeat_plate"], {observations: 1})
+                self.assertEqual(result["different_values_per_repeat_plate"], {2: 1})
+                self.assertEqual(cohort.get("identity_plate_only", 0), int(july_km > 0))
+                self.assertEqual(
+                    cohort.get("identity_registry_corroborated", 0), int(july_km == 0)
+                )
+                self.assertEqual(result["confirmed_measurement_dates"], 0)
+                records = [json.loads(line) for line in out.getvalue().splitlines()]
+                evidence = [row for row in records if row["kind"] == "odometer_observation"]
+                self.assertEqual(len(evidence), 3)
+                self.assertTrue(all(row["measurement_date"] is None for row in evidence))
+                july = next(row for row in evidence if row["observation_day"] == "2026-07-29")
+                self.assertEqual(july["reported_measurement_date_candidate"], "2026-07-20")
+                self.assertEqual(july["first_registration_date"], "2017-01-01")
+                self.assertIsNone(july["first_road_interval"])
+                assessment = next(row for row in records if row["kind"] == "plate_assessment")
+                self.assertEqual(assessment["identity"], identity)
 
 
 if __name__ == "__main__":

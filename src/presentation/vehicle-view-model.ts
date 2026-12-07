@@ -1,4 +1,4 @@
-import { modelFilter, resources } from '../data/sources';
+import { chassisFieldKeys, modelFilter, resources } from '../data/sources';
 import type { Reply, Row, Scalar } from '../data/types';
 import {
   dateOrder,
@@ -621,6 +621,7 @@ function supplement(
       .map((row) =>
         Object.entries(row)
           .flatMap(([key, value]) => {
+            if (id === 'busFleet' && chassisFieldKeys.includes(key)) return [];
             const label =
               map[key] ?? (allowMapped ? fieldLabels[key]?.label : undefined);
             return label && value !== null && value !== ''
@@ -672,7 +673,7 @@ const supplements = [
   ],
   [
     'busFleet',
-    'מפרט צי אוטובוסים',
+    'מפרט צי אוטובוסים לפי לוחית',
     'bus-front',
     {
       bus_license_id: 'מספר רישוי',

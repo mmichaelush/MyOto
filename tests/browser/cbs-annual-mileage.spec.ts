@@ -77,3 +77,50 @@ test('hub and mileage link both ways and publish source rates in a no-JS CSV', a
   await page.getByRole('link', { name: 'מרכז סטטיסטיקות הרכב בישראל' }).click();
   await expect(page).toHaveURL(/\/MyOto\/statistics\/$/);
 });
+
+test('annual mileage shares use the published annual national denominator', async ({
+  page,
+}) => {
+  await page.goto('/MyOto/fleet/mileage/');
+  const shares = page.getByRole('table', {
+    name: 'נתח מסך הנסועה בישראל לפי סוג רכב',
+  });
+  await expect(shares.locator('tbody tr')).toHaveCount(7);
+  await expect(page.getByText(/ולא סכום הקטגוריות/)).toContainText(
+    'סכומם לא בהכרח שווה ל־100%',
+  );
+  const csv = await page.request.get('/MyOto/fleet/mileage/annual-mileage.csv');
+  expect(csv.ok()).toBe(true);
+  const rows = (await csv.text())
+    .trim()
+    .split(/\r?\n/)
+    .slice(1)
+    .map((line) => line.match(/^"([^"]+)",(\d{4}),(\d+),/));
+  const totals = rows.filter((row) => row?.[1] === 'כלל כלי הרכב');
+  expect(totals.map((row) => Number(row?.[3]))).toEqual([65945, 67538, 69314]);
+
+  for (const total of totals) {
+    if (!total) throw new Error('Missing national total');
+    const year = total[2];
+    const column = Number(year) - 2023;
+    for (const row of rows) {
+      if (!row || row[1] === 'כלל כלי הרכב' || row[2] !== year) continue;
+      const type = shares.getByRole('row').filter({
+        has: page.getByRole('rowheader', { name: row[1], exact: true }),
+      });
+      const percentage = ((Number(row[3]) / Number(total[3])) * 100).toFixed(1);
+      await expect(type.getByRole('cell').nth(column)).toHaveText(
+        percentage + '%',
+      );
+    }
+  }
+  await expect(
+    shares
+      .getByRole('row', { name: /רכב פרטי/ })
+      .getByRole('cell')
+      .nth(2),
+  ).toHaveText('80.5%');
+  await expect(
+    shares.getByRole('row', { name: /משאית/ }).getByRole('cell').nth(2),
+  ).toHaveText('12.3%');
+});
