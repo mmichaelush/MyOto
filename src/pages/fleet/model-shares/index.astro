@@ -1,0 +1,134 @@
+---
+import Site from '../../../layouts/Site.astro';
+import { count } from '../../../data/catalog';
+import {
+  modelShares,
+  modelShareSource,
+} from '../../../data/fleet-model-shares';
+import {
+  modelShareLimit,
+  modelShareMinimumCell,
+  modelShareMinimumDenominator,
+} from '../../../domain/fleet-model-shares';
+import '../../../styles/catalog.css';
+
+const base = import.meta.env.BASE_URL;
+const percent = new Intl.NumberFormat('he-IL', {
+  style: 'percent',
+  maximumFractionDigits: 2,
+});
+---
+
+<Site
+  title="הדגמים הנפוצים בצי הפעיל"
+  description="נתח הדגמים הפעילים בקטלוג משרד התחבורה, בנפרד לרכב פרטי ולרכב מסחרי."
+>
+  <section class="panel catalog-heading">
+    <h1>הדגמים הנפוצים בצי הפעיל</h1>
+    <p>
+      עד {modelShareLimit} דגמים בכל קבוצה, בנפרד לרכב פרטי ולרכב מסחרי. המכנה
+      הוא כלל כלי הרכב הפעילים מהסוג המתאים שנכללו בצילום מצב זה, כולל יתר
+      הדגמים.
+    </p>
+    <p>
+      זו מצבת פעילות במקור, לא ספירת רישומים חדשים ולא מפקד ארצי. הכיסוי מחוץ
+      למקור אינו ידוע.
+    </p>
+    <dl>
+      <dt>מקור</dt>
+      <dd>
+        <a href={modelShareSource.url}>מאגר כמויות כלי רכב לפי דגם ושנתון</a>
+      </dd>
+      <dt>גרסת מקור</dt>
+      <dd data-model-share-revision={modelShareSource.revision}>
+        <bdi>{modelShareSource.revision || 'לא נמסרה'}</bdi>
+      </dd>
+      <dt>צילום מצב</dt>
+      <dd>
+        <bdi>{modelShareSource.capture || 'לא נמסר'}</bdi>
+      </dd>
+      <dt>שורות מקור שהוחרגו בעת הכנת הקטלוג</dt>
+      <dd>
+        {modelShareSource.excluded === null
+          ? 'לא דווח'
+          : count.format(modelShareSource.excluded)}
+      </dd>
+    </dl>
+    <p class="muted">
+      תאים עם פחות מ־{modelShareMinimumCell} כלי רכב אינם מוצגים בנפרד. נתח מוצג
+      רק כאשר המכנה כולל לפחות {modelShareMinimumDenominator} כלי רכב.
+    </p>
+    <p>
+      <a
+        href={base + 'fleet/model-shares/counts.csv'}
+        download="myoto-fleet-model-shares.csv"
+      >
+        הורדת הטבלאות כ־CSV
+      </a>
+    </p>
+  </section>
+  {modelShares.map((group) => (
+    <section
+      class="panel catalog-data"
+      aria-labelledby={`model-share-${group.type}`}
+    >
+      <h2 id={`model-share-${group.type}`}>
+        {group.label} · {group.type}
+      </h2>
+      {group.denominator === null ? (
+        <p>אין די כלי רכב בצילום זה להצגת נתוני הקבוצה.</p>
+      ) : (
+        <>
+          <p>
+            כלי רכב פעילים במקור (מכנה):{' '}
+            <data
+              data-model-share-denominator={group.type}
+              value={group.denominator}
+            >
+              {count.format(group.denominator)}
+            </data>
+          </p>
+          <div
+            class="table-scroll"
+            role="region"
+            aria-label={`נתחי דגמים: ${group.label}`}
+            tabindex="0"
+          >
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">דגם</th>
+                  <th scope="col">פעילים</th>
+                  <th scope="col">נתח במקור</th>
+                </tr>
+              </thead>
+              <tbody>
+                {group.rows.map((row) => (
+                  <tr
+                    data-type={group.type}
+                    data-kind={row.kind}
+                    data-model={row.key}
+                  >
+                    <th scope="row">{row.label}</th>
+                    <td>
+                      <data value={row.active}>{count.format(row.active)}</data>
+                    </td>
+                    <td>
+                      {row.share === null ? (
+                        'לא זמין'
+                      ) : (
+                        <data value={row.share}>
+                          <bdi>{percent.format(row.share)}</bdi>
+                        </data>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  ))}
+</Site>
