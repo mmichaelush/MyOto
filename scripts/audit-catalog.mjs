@@ -84,6 +84,22 @@ for (const make of catalog.makes) {
           Array.isArray(record.variants),
         `Invalid count record: ${record.id} (${path})`,
       );
+      for (const specification of record.variants) {
+        const details = specification[4];
+        if (details?.typeApproval !== undefined)
+          assert(
+            name(details.typeApproval) &&
+              !/^(?:לא ידוע|unknown)(?:\s|$)/iu.test(
+                details.typeApproval.trim(),
+              ),
+            `Invalid model type approval: ${record.id}`,
+          );
+        if (details?.wltpCo2 !== undefined)
+          assert(
+            Number.isFinite(details.wltpCo2) && details.wltpCo2 > 0,
+            `Invalid model WLTP CO2: ${record.id}`,
+          );
+      }
       assert(!variants.has(record.id), `Duplicate source key: ${record.id}`);
       variants.set(record.id, `${path}/${year}`);
     }

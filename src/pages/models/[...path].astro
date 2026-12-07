@@ -96,6 +96,11 @@ const specDetails = (spec: ModelSpecifications) =>
   ]
     .filter(Boolean)
     .join(' · ');
+const hasApprovalOrWltp = rows.some((row) =>
+  row.variants.some(
+    ([, , , , spec]) => spec?.typeApproval || spec?.wltpCo2 != null,
+  ),
+);
 ---
 
 <Site title={title}>
@@ -272,6 +277,11 @@ const specDetails = (spec: ModelSpecifications) =>
   {year && (
     <section class="panel catalog-data">
       <h2>גרסאות וקודי דגם</h2>
+      {hasApprovalOrWltp && (
+        <p>
+          הערכים מבוססים על מפרט הדגם הרשמי, ולא על מדידה או אימות לרכב מסוים.
+        </p>
+      )}
       <div
         class="table-scroll"
         role="region"
@@ -306,9 +316,21 @@ const specDetails = (spec: ModelSpecifications) =>
                             {fuel ?? 'דלק לא ידוע'}
                             {cc ? ` · ${cc} סמ״ק` : ''}
                             {Number(automatic) === 1 ? ' · גיר אוטומטי' : ''}
-                            {extra && (
+                            {extra && specDetails(extra) && (
                               <small class="model-spec-details">
                                 {specDetails(extra)}
+                              </small>
+                            )}
+                            {extra?.typeApproval && (
+                              <small class="model-spec-details">
+                                סוג תקינה <bdi>{extra.typeApproval}</bdi>
+                              </small>
+                            )}
+                            {extra?.wltpCo2 != null && (
+                              <small class="model-spec-details">
+                                פליטת CO₂ לפי WLTP{' '}
+                                <bdi>{count.format(extra.wltpCo2)}</bdi> גרם
+                                לק״מ
                               </small>
                             )}
                           </li>
