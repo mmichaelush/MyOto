@@ -161,6 +161,32 @@ const evidence: HistoryEvidence[] = [
             )}
             {entry === taxiVignette && (
               <section aria-label="דוגמאות בדויות למונית לשעבר">
+                <section aria-labelledby="taxi-verification-limits">
+                  <h3 id="taxi-verification-limits">
+                    מה חסר כדי לאמת מעבר ישיר
+                  </h3>
+                  <ul>
+                    <li>
+                      מספר שלדה תקין שהותאם במקורות נפרדים; סמל בדוי אינו אימות.
+                    </li>
+                    <li>
+                      ראיה לביטול ההקצאה הקודמת וראיה נפרדת להקצאת הלוחית הבאה.
+                      עותקים של אותה רשומה אינם ראיות נפרדות.
+                    </li>
+                    <li>
+                      גבולות התוקף של ההקצאות; תאריך רשומה או צילום אינו תאריך
+                      כניסה לתוקף.
+                    </li>
+                    <li>
+                      ראיה שההקצאות אינן חופפות ושאין לוחית ממשיכה חלופית שלא
+                      הוכרעה.
+                    </li>
+                  </ul>
+                  <p>
+                    בדוגמה בדויה, אם גם לוחית ב׳ וגם לוחית ג׳ אפשריות אחרי לוחית
+                    א׳, שתיהן נשארות השערות. אין לבחור אחת לפי סדר הצילומים.
+                  </p>
+                </section>
                 {taxiComparisons.map((example) => (
                   <section aria-label={example.label}>
                     <h3>{example.label}</h3>

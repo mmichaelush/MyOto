@@ -40,7 +40,7 @@ test('joint timeline distinguishes evidence types and filters the new records', 
   await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('/MyOto/lab/history/');
   const timeline = page.getByRole('list', { name: 'ראיות לפי מועד תצפית' });
-  const rows = timeline.getByRole('listitem');
+  const rows = timeline.locator(':scope > li:visible');
   await expect(rows).toHaveCount(6);
   const conflict = rows.filter({ hasText: 'קריאת מד־אוץ בסתירה' });
   await expect(
@@ -100,7 +100,7 @@ test.describe('without JavaScript', () => {
     await expect(
       page
         .getByRole('list', { name: 'ראיות לפי מועד תצפית' })
-        .getByRole('listitem'),
+        .locator(':scope > li:visible'),
     ).toHaveCount(6);
     await expect(
       page.getByText('כל הרשומות בעמוד סינתטיות.', { exact: true }),
@@ -108,6 +108,18 @@ test.describe('without JavaScript', () => {
     const taxi = page.getByRole('region', {
       name: 'דוגמאות בדויות למונית לשעבר',
     });
+    const limits = taxi.getByRole('region', {
+      name: 'מה חסר כדי לאמת מעבר ישיר',
+    });
+    await expect(limits.getByRole('listitem')).toHaveText([
+      /מספר שלדה תקין שהותאם במקורות נפרדים/,
+      /ביטול ההקצאה הקודמת וראיה נפרדת להקצאת הלוחית הבאה/,
+      /תאריך רשומה או צילום אינו תאריך כניסה לתוקף/,
+      /ההקצאות אינן חופפות ושאין לוחית ממשיכה חלופית שלא הוכרעה/,
+    ]);
+    await expect(limits.getByText(/לוחית ב׳ וגם לוחית ג׳/)).toContainText(
+      'שתיהן נשארות השערות. אין לבחור אחת לפי סדר הצילומים.',
+    );
     const candidate = taxi.getByRole('region', {
       name: 'מועמד לקשר בין רישומים',
     });
