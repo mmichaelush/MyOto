@@ -675,15 +675,30 @@ main:has(.lookup-hero) {
     border-inline-start: 0;
   }
 }
+.report-print-only {
+  display: none;
+}
+@page vehicle-report {
+  size: A4;
+  margin: 12mm;
+}
 @media print {
+  .report-print-only {
+    display: block;
+  }
+  .report-print-note {
+    font-size: 0.81rem;
+  }
   body:has(.lookup-hero) {
     background: white;
   }
   .vehicle-report {
+    page: vehicle-report;
     padding: 0;
     border: 0;
     box-shadow: none;
   }
+  .vehicle-report :is(button, .field-disclosure, .source-list),
   .report-nav,
   .recall-reminder,
   .section-order,
@@ -700,6 +715,19 @@ main:has(.lookup-hero) {
   }
   .report-sections {
     display: block;
+  }
+  .vehicle-report .table-scroll {
+    overflow: visible;
+    border-radius: 0;
+  }
+  .vehicle-report thead {
+    display: table-header-group;
+  }
+  .vehicle-report tr {
+    break-inside: avoid;
+  }
+  .vehicle-report :is(th, td) {
+    overflow-wrap: anywhere;
   }
   .report-sections .data-section {
     margin-block: 0.5rem;

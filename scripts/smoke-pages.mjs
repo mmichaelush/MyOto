@@ -42,6 +42,24 @@ async function go(page, path) {
   assert(response?.ok(), `Failed to open ${path || '/'}`);
 }
 
+async function withSyntheticPage(probe, options = {}) {
+  const context = await browser.newContext({
+    viewport: { width: 320, height: 800 },
+    ...options,
+  });
+  try {
+    const page = await context.newPage();
+    await page.route('**/*', (route) =>
+      new URL(route.request().url()).origin === base.origin
+        ? route.continue()
+        : route.abort(),
+    );
+    await probe(page);
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
   // Only strict, non-local release checks may query a real vehicle source.
@@ -376,6 +394,234 @@ try {
       await expect(page.getByText('לא אומת', { exact: true })).toBeVisible();
       await page.getByRole('radio', { name: 'מד־אוץ', exact: true }).check();
       await expect(page.getByRole('status')).toHaveText('2 רשומות מוצגות');
+    },
+  );
+  await checkCandidate(
+    'statistics hub, sourced annual mileage and CSV without JavaScript',
+    async () => {
+      await withSyntheticPage(
+        async (page) => {
+          await go(page, 'statistics/');
+          await page
+            .getByRole('link', { name: 'נסועה שנתית בישראל לפי סוג רכב' })
+            .click();
+          await expect(page).toHaveURL(new URL('fleet/mileage/', base).href);
+          await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+          assert(
+            (await page.evaluate(() => document.documentElement.scrollWidth)) <=
+              320,
+          );
+          const overall = page
+            .getByRole('table', { name: 'סך הנסועה (מיליוני ק״מ)' })
+            .getByRole('row')
+            .filter({ hasText: 'כלל כלי הרכב' });
+          await expect(overall.getByRole('cell').nth(2)).toHaveText('69,314');
+          const exportLink = page.getByRole('link', {
+            name: 'הורדת נתוני הנסועה כ־CSV',
+          });
+          await expect(exportLink).toHaveAttribute('download', '');
+          const href = await exportLink.getAttribute('href');
+          assert(href, 'Expected a public annual mileage CSV link.');
+          assert.equal(
+            new URL(href, base).href,
+            new URL('fleet/mileage/annual-mileage.csv', base).href,
+          );
+          const response = await page.request.get(new URL(href, base).href, {
+            timeout: 5000,
+          });
+          assert(response.ok());
+          const rows = (await response.text()).trim().split(/\r?\n/);
+          assert.equal(rows.length, 25);
+          assert(rows[0].includes('total_million_km_rounded'));
+          assert(
+            rows[0].includes('published_average_change_percent_2025_vs_2024'),
+          );
+          assert(
+            rows.some((row) =>
+              row.startsWith('"רכב פרטי",2025,55776,14.7,2.9,-0.6,'),
+            ),
+          );
+          assert(rows[1].includes('27_26_330b.pdf#page=5'));
+          await page
+            .getByRole('link', { name: 'מרכז סטטיסטיקות הרכב בישראל' })
+            .click();
+          await expect(page).toHaveURL(new URL('statistics/', base).href);
+        },
+        { javaScriptEnabled: false },
+      );
+    },
+  );
+  await checkCandidate(
+    'purchase and annual-cost calculators keep synthetic inputs local',
+    async () => {
+      await withSyntheticPage(async (page) => {
+        await go(page, 'purchase-budget/');
+        const budget = page.getByLabel('תקציב כולל לקנייה בש״ח');
+        await budget.fill('.5');
+        await budget.press('Enter');
+        await expect(page.getByRole('status')).toContainText('0.50');
+
+        await go(page, 'vehicle-cost/');
+        await page.getByLabel('נסועה שנתית בק״מ').fill('12000');
+        for (const name of ['רכב א׳', 'רכב ב׳']) {
+          const car = page.getByRole('group', { name });
+          await car.getByLabel('צריכת דלק בליטרים ל־100 ק״מ').fill('7.5');
+          await car.getByLabel('מחיר לליטר בש״ח').fill('7.5');
+        }
+        await page.getByRole('button', { name: 'חישוב והשוואה' }).click();
+        const result = page.locator('#vehicle-cost-result');
+        const exportButton = page.getByRole('button', {
+          name: 'הורדת השוואת עלויות כ־CSV',
+        });
+        await expect(result).toContainText('6,750');
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 5000 }),
+          exportButton.click(),
+        ]);
+        assert.equal(download.suggestedFilename(), 'myoto-vehicle-cost.csv');
+        const stream = await download.createReadStream();
+        stream.setEncoding('utf8');
+        let csv = '';
+        for await (const chunk of stream) csv += chunk;
+        assert(csv.startsWith('\ufeff'));
+        assert(csv.includes('"סה״כ לשנה","ש״ח",6750,6750'));
+        await page
+          .getByRole('group', { name: 'רכב א׳' })
+          .getByLabel('יחידת צריכה')
+          .selectOption('electric');
+        await expect(result).toBeHidden();
+        await expect(exportButton).toBeHidden();
+      });
+      await withSyntheticPage(
+        async (page) => {
+          for (const [path, selector] of [
+            ['purchase-budget/', '#purchase-budget'],
+            ['vehicle-cost/', '#vehicle-cost-form'],
+          ]) {
+            await go(page, path);
+            const form = page.locator(selector);
+            await expect(form).toBeHidden();
+            const request = page.waitForRequest(
+              (request) =>
+                request.isNavigationRequest() &&
+                new URL(request.url()).pathname ===
+                  new URL(path, base).pathname,
+              { timeout: 5000 },
+            );
+            await form.evaluate((node) => {
+              for (const field of node.querySelectorAll('input'))
+                field.value = '51341';
+              HTMLFormElement.prototype.submit.call(node);
+            });
+            const submission = await request;
+            assert.equal(new URL(submission.url()).search, '');
+            assert.equal(submission.postData(), null);
+            await page.waitForLoadState('domcontentloaded');
+          }
+        },
+        { javaScriptEnabled: false },
+      );
+    },
+  );
+  await checkCandidate(
+    'synthetic vehicle print keeps conflicts, not raw disclosures, on A4',
+    async () => {
+      await withSyntheticPage(async (page) => {
+        const ownership = Array.from({ length: 80 }, (_, index) => ({
+          baalut_dt: (2000 + Math.floor(index / 4)) * 100 + 1 + (index % 4) * 3,
+          baalut: 'SMOKEPRINT' + index,
+        }));
+        const canary = 'synthetic-smoke-print-raw-canary';
+        await page.route(
+          'https://data.gov.il/api/3/action/datastore_search?**',
+          async (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            const source = params.get('resource_id');
+            const limit = Number(params.get('limit') ?? 100);
+            const offset = Number(params.get('offset') ?? 0);
+            const filters = JSON.parse(params.get('filters') ?? '{}');
+            const identity = {
+              ...filters,
+              tozeret_cd: 722,
+              degem_cd: 171,
+              sug_degem: 'P',
+              tozeret_nm: 'יצרן בדיקה',
+            };
+            const records =
+              source === registry.private_cars_1.id
+                ? [
+                    {
+                      ...identity,
+                      tzeva_rechev: 'לבן',
+                      upstream_debug_marker: canary,
+                    },
+                  ]
+                : source === registry.private_cars_2.id
+                  ? [{ ...identity, tzeva_rechev: 'אפור' }]
+                  : source === registry.history_2.id
+                    ? ownership.map((row) => ({ ...filters, ...row }))
+                    : [];
+            await route.fulfill({
+              headers: { 'access-control-allow-origin': '*' },
+              json: {
+                success: true,
+                result: {
+                  records: records.slice(offset, offset + limit),
+                  total: records.length,
+                },
+              },
+            });
+          },
+        );
+        await go(page, '');
+        await page.getByLabel('מספר רישוי או צמ״ה').fill('0123456');
+        await page.getByRole('button', { name: 'חיפוש רכב' }).click();
+        await page
+          .getByRole('navigation', { name: 'ניווט בתוך הדוח' })
+          .getByRole('link', { name: 'מקורות המידע' })
+          .click();
+        const sources = page.locator('#report-sources');
+        await sources
+          .locator('.raw-source > summary')
+          .filter({ hasText: registry.private_cars_1.label })
+          .click();
+        const raw = sources.locator('pre');
+        await expect(raw).toBeVisible();
+        await expect(raw).toContainText(canary);
+        const warning = page
+          .locator('[data-field=tzeva_rechev]')
+          .getByText('ערכים שונים דווחו במקורות.');
+        await expect(warning).toBeHidden();
+        const history = page.getByRole('region', { name: 'היסטוריית בעלויות' });
+        await expect(history.locator('tbody tr')).toHaveCount(80);
+        await page.emulateMedia({ media: 'print' });
+        await expect(warning).toBeVisible();
+        await expect(raw).toBeHidden();
+        await expect(history.locator('thead')).toHaveCSS(
+          'display',
+          'table-header-group',
+        );
+        await expect(page.locator('.report-source-note')).toHaveText(
+          /מאגרי משרד התחבורה.*(?:נשלף|עודכן)/,
+        );
+        await expect(
+          page.locator('.vehicle-report button:visible'),
+        ).toHaveCount(0);
+        const pdf = (await page.pdf({ preferCSSPageSize: true })).toString(
+          'latin1',
+        );
+        const paper = /\/MediaBox\s*\[0\s+0\s+([\d.]+)\s+([\d.]+)/.exec(pdf);
+        assert(
+          paper &&
+            Math.abs(Number(paper[1]) - 595) < 2 &&
+            Math.abs(Number(paper[2]) - 842) < 2,
+          'Expected an A4 PDF page.',
+        );
+        assert(
+          (pdf.match(/\/Type\s*\/Page\b/g)?.length ?? 0) > 1,
+          'Expected a multipage report.',
+        );
+      });
     },
   );
   await check(

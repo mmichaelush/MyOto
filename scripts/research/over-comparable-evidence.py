@@ -112,8 +112,19 @@ def analyze(connection, emit):
     ).fetchall()
     if tables != [("BASE TABLE",)]:
         raise ValueError("expected physical comparable_fact table")
+    # Check every row, including unchanged pairs omitted by QUERY. This
+    # comparison uses exact source keys without normalizing padded aliases.
+    source_rows, source_exact_plate_keys = connection.execute(
+        "SELECT COUNT(*), COUNT(DISTINCT plate) FROM comparable_fact"
+    ).fetchone()
+    if source_rows != source_exact_plate_keys:
+        raise ValueError("expected non-null unique exact plate keys in comparable_fact")
     cursor = connection.execute(QUERY)
-    summary = Counter()
+    summary = Counter(
+        source_rows=source_rows,
+        source_exact_plate_keys=source_exact_plate_keys,
+        candidate_rows=0,
+    )
     while batch := cursor.fetchmany(8_192):
         for row in batch:
             evidence = normalized_pair(row)

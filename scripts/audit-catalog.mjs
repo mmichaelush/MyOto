@@ -1,3 +1,7 @@
+import {
+  isKnownTypeApprovalLabel,
+  classifyWltpCo2,
+} from './catalog-approval-and-wltp.mjs';
 import { specialtySources } from '../src/domain/specialty-catalog.ts';
 import { parseTireSize } from '../src/domain/tires.ts';
 import { engineSlug, normalizeEngineCode } from '../src/domain/engine-code.ts';
@@ -88,15 +92,12 @@ for (const make of catalog.makes) {
         const details = specification[4];
         if (details?.typeApproval !== undefined)
           assert(
-            name(details.typeApproval) &&
-              !/^(?:לא ידוע|unknown)(?:\s|$)/iu.test(
-                details.typeApproval.trim(),
-              ),
+            isKnownTypeApprovalLabel(details.typeApproval),
             `Invalid model type approval: ${record.id}`,
           );
         if (details?.wltpCo2 !== undefined)
           assert(
-            Number.isFinite(details.wltpCo2) && details.wltpCo2 > 0,
+            classifyWltpCo2(details.wltpCo2).status === 'reported',
             `Invalid model WLTP CO2: ${record.id}`,
           );
       }

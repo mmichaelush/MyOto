@@ -149,5 +149,10 @@ Later registry VIN corroboration from November–December is a separate assessme
 not in the comparable input, and is not retroactively assigned to July.
 The extract retains decreases, contradictory deltas and conflicting registration
 or serial evidence as review flags. None asserts a rollback or a replacement.
+Before filtering or emitting candidates, the full table must have one row per
+non-null exact plate key. Any duplicate, even an identical or unchanged row,
+stops the audit or extract without modifying the DuckDB input. Padded aliases
+are not merged. The summary separates full source rows and exact plate keys
+from candidate rows; none of these counts proves distinct vehicle identities.
 Unchanged pairs are skipped unless the source delta contradicts the values.
 The test data for this adapter is synthetic; no real records accompany the code.

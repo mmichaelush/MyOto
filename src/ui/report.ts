@@ -27,6 +27,14 @@ function dataRow(data: DataRow, highlight = false) {
   value.append(element('bdi', data.text));
   if (data.warning)
     value.append(element('small', data.warning, 'field-warning'));
+  if (data.differences?.length)
+    value.append(
+      element(
+        'small',
+        'ערכים שונים דווחו במקורות.',
+        'field-warning report-print-only',
+      ),
+    );
   if (data.help || data.differences?.length) {
     const details = element('details', undefined, 'field-disclosure');
     const summary = element('summary', undefined, 'with-icon');
@@ -220,7 +228,14 @@ export function renderReport(report: Report, checked?: SourceReplies) {
     footnote.append(
       view.updated ? ' · עודכן ' + view.updated : ' · נשלף ' + view.retrieved,
     );
-  summary.append(footnote);
+  summary.append(
+    footnote,
+    element(
+      'p',
+      'הדוח המודפס כולל שדות מזהים שמופיעים בדוח. רשומות המקור הגולמיות אינן מודפסות.',
+      'report-print-only report-print-note muted',
+    ),
+  );
   article.append(summary);
   if (!report.complete) return article;
 

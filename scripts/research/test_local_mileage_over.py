@@ -116,7 +116,14 @@ class OverEvidenceTest(unittest.TestCase):
                 conn.execute(insert, contradictory)
             baseline = db.read_bytes()
             summary = study.over_comparable(db, None, [])
-            self.assertEqual(summary, {"candidate_rows": 2, "increases": 1, "zero": 1, "source_delta_conflict": 1})
+            self.assertEqual(summary, {
+                "source_rows": 3,
+                "source_exact_plate_keys": 3,
+                "candidate_rows": 2,
+                "increases": 1,
+                "zero": 1,
+                "source_delta_conflict": 1,
+            })
             self.assertEqual(list(root.glob("*.jsonl")), [])
             self.assertNotIn("00001001", str(summary))
             self.assertEqual(study.over_comparable(db, root, []), summary)
@@ -134,6 +141,60 @@ class OverEvidenceTest(unittest.TestCase):
             scratch.mkdir()
             with self.assertRaises(ValueError):
                 study.over_comparable(db, None, [scratch / ".."])
+
+    def test_rejects_duplicate_plate_keys_before_emitting_even_when_rows_are_filtered(self):
+        original = pair()
+        contradictory = pair()
+        contradictory[11:13] = [90, -10]
+        unchanged = pair()
+        unchanged[11:13] = [100, 0]
+        for case, duplicate in (
+            ("identical changed", original),
+            ("conflicting changed", contradictory),
+            ("changed plus unchanged", unchanged),
+        ):
+            with self.subTest(case=case), duckdb.connect() as conn:
+                conn.execute(f"CREATE TABLE comparable_fact ({COLUMNS})")
+                insert = "INSERT INTO comparable_fact VALUES (" + ",".join(["?"] * 17) + ")"
+                conn.executemany(insert, [pair("00001002"), original, duplicate])
+                emitted = []
+                with self.assertRaisesRegex(ValueError, "unique exact plate keys"):
+                    adapter.analyze(conn, emitted.append)
+                self.assertEqual(emitted, [])
+
+    def test_rejected_comparable_table_keeps_input_and_does_not_write_extract(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            db = root / "fixture.duckdb"
+            output = root / "extracts"
+            output.mkdir()
+            unchanged = pair()
+            unchanged[11:13] = [100, 0]
+            with duckdb.connect(str(db)) as conn:
+                conn.execute(f"CREATE TABLE comparable_fact ({COLUMNS})")
+                insert = "INSERT INTO comparable_fact VALUES (" + ",".join(["?"] * 17) + ")"
+                conn.executemany(insert, [pair(), unchanged])
+            baseline = db.read_bytes()
+            for destination in (None, output):
+                with self.assertRaisesRegex(ValueError, "unique exact plate keys"):
+                    study.over_comparable(db, destination, [])
+            self.assertEqual(list(output.iterdir()), [])
+            self.assertEqual(db.read_bytes(), baseline)
+
+    def test_retains_two_exact_plate_keys_without_inferred_aliases(self):
+        with duckdb.connect() as conn:
+            conn.execute(f"CREATE TABLE comparable_fact ({COLUMNS})")
+            insert = "INSERT INTO comparable_fact VALUES (" + ",".join(["?"] * 17) + ")"
+            conn.executemany(insert, [pair("00001001"), pair("1001")])
+            emitted = []
+            self.assertEqual(adapter.analyze(conn, emitted.append), {
+                "source_rows": 2,
+                "source_exact_plate_keys": 2,
+                "candidate_rows": 2,
+                "increases": 2,
+            })
+            self.assertEqual({row["plate"] for row in emitted}, {"00001001", "1001"})
+            self.assertTrue(all(row["identity"]["observation_pair"] == "plate_only" for row in emitted))
 
     def test_views_are_not_read_as_input(self):
         with duckdb.connect() as conn:

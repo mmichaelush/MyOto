@@ -331,7 +331,9 @@ test('shows the estimated licensing fee in the vehicle report', async ({
   );
   await expect(page.locator('.report-summary')).toContainText('1,833');
   await page.getByRole('link', { name: 'מחשבון עלות שנתית' }).click();
-  await expect(page.locator('[name="a-licensing"]')).toHaveValue('1833');
+  await expect(page.locator('[data-value-key="a-licensing"]')).toHaveValue(
+    '1833',
+  );
 });
 
 test('exposes source diagnostics and a redacted download only in debug mode', async ({
