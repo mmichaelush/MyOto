@@ -26,7 +26,11 @@ const snapshots = paths.map((path) => {
     const matches = reportExport
       ? [query.get(Number(plate))].filter(Boolean)
       : query.all(Number(plate));
-    return { capture, row: matches[0], ambiguous: matches.length > 1 };
+    return {
+      capture,
+      row: matches.length === 1 ? matches[0] : undefined,
+      ambiguous: matches.length > 1,
+    };
   } finally {
     db.close();
   }
@@ -47,7 +51,7 @@ const chronology = rows.sort(
 let lastEngine;
 let lastReading;
 const readings = [];
-const engineChanges = [];
+const legacyEngineChanges = [];
 for (const row of chronology) {
   if (
     Number.isSafeInteger(row.odometer) &&
@@ -63,9 +67,9 @@ for (const row of chronology) {
     });
     lastReading = row;
   }
-  if (row.engine) {
+  if (reportExport && row.engine) {
     if (lastEngine && row.engine !== lastEngine.engine)
-      engineChanges.push({
+      legacyEngineChanges.push({
         from: lastEngine.observedAt,
         to: row.observedAt,
         previousModel: lastEngine.engineModel,
@@ -115,7 +119,7 @@ function classifyEngineWindow(slots) {
   return 'two-observed-changes';
 }
 
-function localEngineEvidence(supplied) {
+function orderedEngineSlots(supplied) {
   const times = supplied.map(({ capture }) =>
     captureInstant(capture.observedAt),
   );
@@ -123,13 +127,46 @@ function localEngineEvidence(supplied) {
     times.some((time) => time === null) ||
     new Set(times).size !== times.length
   )
-    return { schema: 1, status: 'invalid-snapshot-chronology', windows: [] };
-  if (supplied.length < 3)
-    return { schema: 1, status: 'insufficient-snapshots', windows: [] };
-  const ordered = [...supplied].sort(
+    return null;
+  return [...supplied].sort(
     (a, b) =>
       Date.parse(a.capture.observedAt) - Date.parse(b.capture.observedAt),
   );
+}
+
+function localEngineChanges(ordered) {
+  if (!ordered) return [];
+  return ordered.flatMap(({ row, capture }, index) => {
+    const previous = ordered[index - 1];
+    const prior = previous?.row;
+    const format = engineFormat(prior?.engine);
+    if (
+      !prior ||
+      !row ||
+      !prior.vin ||
+      standardVin(prior.vin) !== prior.vin ||
+      row.vin !== prior.vin ||
+      !format ||
+      engineFormat(row.engine) !== format ||
+      row.engine === prior.engine
+    )
+      return [];
+    return [
+      {
+        from: previous.capture.observedAt,
+        to: capture.observedAt,
+        previousModel: prior.engineModel,
+        currentModel: row.engineModel,
+      },
+    ];
+  });
+}
+
+function localEngineEvidence(ordered) {
+  if (!ordered)
+    return { schema: 1, status: 'invalid-snapshot-chronology', windows: [] };
+  if (ordered.length < 3)
+    return { schema: 1, status: 'insufficient-snapshots', windows: [] };
   return {
     schema: 1,
     status: 'evaluated',
@@ -144,6 +181,7 @@ function localEngineEvidence(supplied) {
 }
 
 const latest = chronology.at(-1);
+const ordered = reportExport ? null : orderedEngineSlots(snapshots);
 console.log(
   JSON.stringify(
     {
@@ -155,8 +193,10 @@ console.log(
         }),
       vehicle: latest ? { maker: latest.maker, model: latest.model } : null,
       readings,
-      engineChanges,
-      ...(!reportExport && { engineEvidence: localEngineEvidence(snapshots) }),
+      engineChanges: reportExport
+        ? legacyEngineChanges
+        : localEngineChanges(ordered),
+      ...(!reportExport && { engineEvidence: localEngineEvidence(ordered) }),
     },
     null,
     2,

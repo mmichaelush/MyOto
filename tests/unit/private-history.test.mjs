@@ -144,7 +144,17 @@ test('qualifies consecutive local engine windows without altering the report exp
     ]) {
       const paths = values.map((value, slot) => capture(dates[slot], [value]));
       const raw = inspect(paths.toReversed());
-      expect(JSON.parse(raw).engineEvidence).toEqual({
+      const local = JSON.parse(raw);
+      expect(local.engineChanges).toHaveLength(
+        {
+          stable: 0,
+          'one-observed-change': 1,
+          'returned-earlier-value': 2,
+          'two-observed-changes': 2,
+          insufficient: 0,
+        }[pattern],
+      );
+      expect(local.engineEvidence).toEqual({
         schema: 1,
         status: 'evaluated',
         windows: [{ observedAt: dates.slice(0, 3), pattern }],
@@ -174,23 +184,52 @@ test('qualifies consecutive local engine windows without altering the report exp
         (item) => item.pattern,
       ),
     ).toEqual(['insufficient', 'insufficient']);
+    expect(JSON.parse(inspect([d, b, a, c])).engineChanges).toEqual([
+      {
+        from: dates[2],
+        to: dates[3],
+        previousModel: 'MODEL-A',
+        currentModel: 'MODEL-A',
+      },
+    ]);
+    expect(JSON.parse(inspect([d, b, a])).engineChanges).toEqual([]);
+    expect(JSON.parse(inspect([d, b, a], ['--report'])).engineChanges).toEqual([
+      {
+        from: dates[0],
+        to: dates[3],
+        previousModel: 'MODEL-A',
+        currentModel: 'MODEL-A',
+      },
+    ]);
+
     const duplicate = capture(dates[0].replace('Z', '.000Z'), []);
-    expect(JSON.parse(inspect([a, duplicate, c])).engineEvidence).toEqual({
+    const invalid = JSON.parse(inspect([a, duplicate, d]));
+    expect(invalid.engineEvidence).toEqual({
       schema: 1,
       status: 'invalid-snapshot-chronology',
       windows: [],
     });
-    const ambiguous = capture(dates[1], [first, second]);
+    expect(invalid.engineChanges).toEqual([]);
+
+    const ambiguous = capture(dates[1], [second, first]);
+    const conflicted = JSON.parse(inspect([a, ambiguous, c]));
+    expect(conflicted.engineEvidence.windows[0].pattern).toBe('insufficient');
+    expect(conflicted.engineChanges).toEqual([]);
+    expect(JSON.parse(inspect([ambiguous]))).toMatchObject({
+      vehicle: null,
+      readings: [],
+      engineChanges: [],
+    });
     expect(
-      JSON.parse(inspect([a, ambiguous, c])).engineEvidence.windows[0].pattern,
-    ).toBe('insufficient');
+      JSON.parse(inspect([a, ambiguous, c], ['--report'])).engineChanges,
+    ).toHaveLength(2);
 
     const unknown = dates
       .slice(0, 3)
-      .map((date) => capture(date, [first], 'UNKNOWN'));
-    expect(JSON.parse(inspect(unknown)).engineEvidence.windows[0].pattern).toBe(
-      'insufficient',
-    );
+      .map((date, i) => capture(date, [i === 1 ? second : first], 'UNKNOWN'));
+    const unqualified = JSON.parse(inspect(unknown));
+    expect(unqualified.engineEvidence.windows[0].pattern).toBe('insufficient');
+    expect(unqualified.engineChanges).toEqual([]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
