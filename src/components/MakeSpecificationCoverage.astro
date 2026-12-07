@@ -1,0 +1,92 @@
+---
+import { count, type Make } from '../data/catalog';
+import { coverageSource } from '../data/specification-coverage';
+import { specificationCoverage } from '../domain/catalog-specification-coverage';
+
+interface Props {
+  make: Make;
+}
+const { make } = Astro.props;
+const { groups, total } = specificationCoverage([make]);
+const typeName = (type: string) =>
+  type === 'P' ? 'פרטי' : type === 'M' ? 'מסחרי' : type;
+const showDate = (value: string) => value.slice(0, 16).replace('T', ' ');
+---
+
+<section
+  class="panel catalog-data"
+  aria-labelledby="make-specification-coverage"
+>
+  <h2 id="make-specification-coverage">כיסוי מפרט לפי שנת ייצור וסוג רכב</h2>
+  <p>
+    היצרן: <bdi>{make.name}</bdi>. המכנה בכל שורה הוא מספר גרסאות המפרט של היצרן
+    באותה שנה ובאותו סוג רכב, לא מספר כלי רכב בצי.
+  </p>
+  {groups.length ? (
+    <details>
+      <summary>הצגת כיסוי בטיחות ותיבות הילוכים</summary>
+      <p>
+        <bdi>{count.format(total.tuples)}</bdi> גרסאות מפרט בכל השנתונים הזמינים
+        ליצרן. בטיחות חסרה אינה רמה 0; דגל ללא תיבה אוטומטית אינו בהכרח תיבה
+        ידנית.
+      </p>
+      <div
+        class="table-scroll"
+        role="region"
+        aria-label="כיסוי מפרט ליצרן"
+        tabindex="0"
+      >
+        <table aria-labelledby="make-specification-coverage">
+          <thead>
+            <tr>
+              <th scope="col">שנת ייצור</th>
+              <th scope="col">סוג רכב</th>
+              <th scope="col">גרסאות מפרט</th>
+              <th scope="col">בטיחות ידועה</th>
+              <th scope="col">בטיחות חסרה</th>
+              <th scope="col">אוטומטית</th>
+              <th scope="col">דגל ללא תיבה אוטומטית</th>
+              <th scope="col">תיבה חסרה</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((row) => (
+              <tr id={`make-spec-${row.year}-${row.type}`}>
+                <th scope="row">{row.year}</th>
+                <td>{typeName(row.type)}</td>
+                {[
+                  row.tuples,
+                  row.safetyKnown,
+                  row.safetyMissing,
+                  row.automatic,
+                  row.nonAutomatic,
+                  row.transmissionMissing,
+                ].map((value) => (
+                  <td>
+                    <bdi>{count.format(value)}</bdi>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  ) : (
+    <p>אין גרסאות מפרט משויכות ליצרן בצילום זה. אי אפשר לחשב כיסוי.</p>
+  )}
+  <p class="muted">
+    <a href={coverageSource.url}>מקור שדות המפרט</a>:
+    <bdi dir="ltr">{showDate(coverageSource.updatedAt) || 'לא זמין'}</bdi> ·
+    <a href={coverageSource.countsUrl}>מקור מפתחות דגם ושנת ייצור</a>:
+    <bdi dir="ltr">{showDate(coverageSource.countsUpdatedAt) || 'לא זמין'}</bdi>{' '}
+    · מועד משיכת הצילום, לא מדידה:
+    <time datetime={coverageSource.fetchedAt}>
+      <bdi dir="ltr">{showDate(coverageSource.fetchedAt)}</bdi>
+    </time>
+    .
+  </p>
+  <a href={import.meta.env.BASE_URL + 'fleet/specification-coverage/'}>
+    לכיסוי המפרט בכל הקטלוג
+  </a>
+</section>
