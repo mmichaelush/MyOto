@@ -215,6 +215,26 @@ class OverEvidenceTest(unittest.TestCase):
                     adapter.analyze(conn, emitted.append)
                 self.assertEqual(emitted, [])
 
+    def test_rejects_asserted_upgrades_even_on_unchanged_pairs(self):
+        for index, value in (
+            (6, date(2024, 1, 1)),
+            (7, date(2024, 1, 1)),
+            (8, "SYNTHETIC"),
+            (9, "registry_corroborated"),
+            (9, None),
+        ):
+            with self.subTest(index=index, value=value), duckdb.connect() as conn:
+                conn.execute(f"CREATE TABLE comparable_fact ({COLUMNS})")
+                insert = "INSERT INTO comparable_fact VALUES (" + ",".join(["?"] * 17) + ")"
+                unchanged = pair("00001002")
+                unchanged[11:13] = [100, 0]
+                unchanged[index] = value
+                conn.executemany(insert, [pair(), unchanged])
+                emitted = []
+                with self.assertRaisesRegex(ValueError, "not a verified VIN or measurement-date source"):
+                    adapter.analyze(conn, emitted.append)
+                self.assertEqual(emitted, [])
+
     def test_rejected_comparable_table_keeps_input_and_does_not_write_extract(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)

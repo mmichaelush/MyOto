@@ -152,11 +152,22 @@ def analyze(connection, emit):
         raise ValueError("expected physical comparable_fact table")
     # Check every row, including unchanged pairs omitted by QUERY. This
     # comparison uses exact source keys without normalizing padded aliases.
-    source_rows, source_exact_plate_keys = connection.execute(
-        "SELECT COUNT(*), COUNT(DISTINCT plate) FROM comparable_fact"
+    source_rows, source_exact_plate_keys, asserted_upgrades = connection.execute(
+        """
+        SELECT COUNT(*), COUNT(DISTINCT plate),
+               COUNT(*) FILTER (
+                   WHERE july_verified_measurement_date IS NOT NULL
+                      OR december_verified_measurement_date IS NOT NULL
+                      OR verified_vin IS NOT NULL
+                      OR identity_basis IS DISTINCT FROM 'plate_only'
+               )
+        FROM comparable_fact
+        """
     ).fetchone()
     if source_rows != source_exact_plate_keys:
         raise ValueError("expected non-null unique exact plate keys in comparable_fact")
+    if asserted_upgrades:
+        raise ValueError("the comparable table is not a verified VIN or measurement-date source")
     cursor = connection.execute(QUERY)
     summary = Counter(dict.fromkeys(COUNTER_KEYS, 0))
     summary.update(
