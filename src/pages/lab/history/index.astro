@@ -1,11 +1,72 @@
 ---
 import Site from '../../../layouts/Site.astro';
 import {
+  classifyTaxiLabComparison,
   dateLabel,
   kinds,
   typeLabels,
   type HistoryEvidence,
+  type TaxiLabComparison,
+  type TaxiLabRecord,
 } from '../../../domain/history-evidence';
+
+const fictionalModel = { year: 2012, maker: 'יצרן בדוי', name: 'דגם בדוי' };
+const taxi: TaxiLabRecord = {
+  plateLabel: 'לוחית בדויה א׳',
+  category: 'taxi',
+  day: '2026-07-22',
+  basis: 'cancellation_record',
+  source: 'רשומת ביטול בדויה',
+  identity: 'fictional-a',
+  model: fictionalModel,
+};
+const privateVehicle: TaxiLabRecord = {
+  plateLabel: 'לוחית בדויה ב׳',
+  category: 'private',
+  day: '2026-10-08',
+  basis: 'registry_snapshot',
+  source: 'צילום מרשם בדוי',
+  identity: 'fictional-a',
+  model: fictionalModel,
+};
+const taxiComparisons: TaxiLabComparison[] = [
+  { label: 'מועמד לקשר בין רישומים', taxi, privateVehicle },
+  {
+    label: 'שיוך לא מוכרע',
+    taxi: { ...taxi, identity: 'unusable' },
+    privateVehicle: { ...privateVehicle, identity: null },
+  },
+  {
+    label: 'ראיות סותרות',
+    taxi,
+    privateVehicle: {
+      ...privateVehicle,
+      identity: 'fictional-b',
+      day: '2026-06-01',
+    },
+  },
+];
+const taxiOutcomes = {
+  candidate:
+    'סמל הזהות הבדוי ושלוש בקרות הדגם תואמים; הרישומים תומכים בקשר אפשרי בלבד.',
+  unresolved: 'זהות חסרה או בלתי שמישה. דמיון בפרטי הדגם לבדו אינו מוכיח קשר.',
+  conflict:
+    'נמצאה סתירה בזהות, בבקרות או בסדר התאריכים. שני הרישומים מוצגים ללא הכרעה.',
+};
+const taxiIdentityLabels = {
+  'fictional-a': 'סמל בדוי א׳ (מוסווה)',
+  'fictional-b': 'סמל בדוי ב׳ (מוסווה)',
+  unusable: 'לא שמיש',
+};
+const taxiVignette: HistoryEvidence = {
+  kind: 'registration',
+  title: 'שינוי אפשרי בלוחית ובסיווג',
+  detail: 'הרישומים בדוגמאות אינם מוכיחים שינוי רישוי רשמי או את מועד ההסבה.',
+  observed: { value: '2026-10-08', precision: 'day' },
+  source: 'השוואת מקורות סינתטיים',
+  identity: 'מצב הזהות משתנה לפי הדוגמה',
+  type: 'registry_snapshot',
+};
 
 // Fictional fixtures, newest observation first. Precision belongs to each date.
 const evidence: HistoryEvidence[] = [
@@ -19,16 +80,7 @@ const evidence: HistoryEvidence[] = [
     type: 'source_conflict',
     conflict: true,
   },
-  {
-    kind: 'registration',
-    title: 'שינוי אפשרי בלוחית ובסיווג',
-    detail:
-      'בצילום מוקדם מופיעה לוחית א׳ בסיווג מונית, ובצילום מאוחר לוחית ב׳ בסיווג פרטי. הרישומים תומכים בקשר אך אינם מוכיחים שינוי רישוי רשמי.',
-    observed: { value: '2026-10-08', precision: 'day' },
-    source: 'השוואת צילומי מרשם סינתטיים',
-    identity: 'התאמת זהות נתמכת במרשם נוסף',
-    type: 'registry_snapshot',
-  },
+  taxiVignette,
   {
     kind: 'engine',
     title: 'מספר מנוע שונה בצילום נוסף',
@@ -106,6 +158,64 @@ const evidence: HistoryEvidence[] = [
               <p>
                 <strong>ערכים סותרים מחייבים בירור.</strong>
               </p>
+            )}
+            {entry === taxiVignette && (
+              <section aria-label="דוגמאות בדויות למונית לשעבר">
+                {taxiComparisons.map((example) => (
+                  <section aria-label={example.label}>
+                    <h3>{example.label}</h3>
+                    <p>{taxiOutcomes[classifyTaxiLabComparison(example)]}</p>
+                    <div class="taxi-sources">
+                      {[example.taxi, example.privateVehicle].map((record) => (
+                        <dl>
+                          <div>
+                            <dt>מקור</dt>
+                            <dd>{record.source}</dd>
+                          </div>
+                          <div>
+                            <dt>לוחית</dt>
+                            <dd>{record.plateLabel}</dd>
+                          </div>
+                          <div>
+                            <dt>סיווג במקור</dt>
+                            <dd>
+                              {record.category === 'taxi'
+                                ? 'מונית'
+                                : 'רכב פרטי'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>
+                              {record.basis === 'cancellation_record'
+                                ? 'תאריך ברשומת הביטול'
+                                : 'תאריך צילום המרשם'}
+                            </dt>
+                            <dd>
+                              <bdi>{record.day}</bdi>
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>ראיית זהות</dt>
+                            <dd>
+                              {record.identity
+                                ? taxiIdentityLabels[record.identity]
+                                : 'חסרה'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>שנתון, יצרן ודגם</dt>
+                            <dd>
+                              {record.model
+                                ? `${record.model.year} · ${record.model.maker} · ${record.model.name}`
+                                : 'חסרים'}
+                            </dd>
+                          </div>
+                        </dl>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </section>
             )}
             <dl>
               <div>
@@ -233,6 +343,17 @@ const evidence: HistoryEvidence[] = [
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
     gap: 0.65rem;
+  }
+  .taxi-sources {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 0.6rem;
+  }
+  .taxi-sources dl {
+    border: 1px solid currentColor;
+    border-radius: 0.5rem;
+    padding: 0.6rem;
+    margin: 0;
   }
   dt {
     font-weight: 700;

@@ -64,7 +64,7 @@ test('joint timeline distinguishes evidence types and filters the new records', 
 
   await page.getByRole('radio', { name: 'רישוי', exact: true }).check();
   await expect(rows).toHaveCount(2);
-  await expect(rows.first().getByRole('heading')).toHaveText(
+  await expect(rows.first().getByRole('heading', { level: 2 })).toHaveText(
     'שינוי אפשרי בלוחית ובסיווג',
   );
   await expect(
@@ -81,7 +81,18 @@ test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
   test('shows all synthetic evidence even without filters', async ({
     page,
+    baseURL,
   }) => {
+    await page.setViewportSize({ width: 320, height: 760 });
+    if (!baseURL) throw new Error('Expected a configured preview URL');
+    const siteOrigin = new URL(baseURL).origin;
+    const external: string[] = [];
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === siteOrigin) return route.continue();
+      external.push(url.hostname);
+      return route.abort();
+    });
     await page.goto('/MyOto/lab/history/');
     await expect(
       page.getByRole('group', { name: 'סינון לפי סוג ראיה' }),
@@ -94,5 +105,39 @@ test.describe('without JavaScript', () => {
     await expect(
       page.getByText('כל הרשומות בעמוד סינתטיות.', { exact: true }),
     ).toBeVisible();
+    const taxi = page.getByRole('region', {
+      name: 'דוגמאות בדויות למונית לשעבר',
+    });
+    const candidate = taxi.getByRole('region', {
+      name: 'מועמד לקשר בין רישומים',
+    });
+    await expect(
+      candidate.getByText('רשומת ביטול בדויה', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      candidate.getByText('צילום מרשם בדוי', { exact: true }),
+    ).toBeVisible();
+    await expect(candidate.getByText('תאריך ברשומת הביטול')).toBeVisible();
+    await expect(candidate.getByText('תאריך צילום המרשם')).toBeVisible();
+    await expect(candidate.getByText('סמל בדוי א׳ (מוסווה)')).toHaveCount(2);
+    await expect(
+      taxi
+        .getByRole('region', { name: 'שיוך לא מוכרע' })
+        .getByText('לא שמיש', { exact: true }),
+    ).toBeVisible();
+    const conflict = taxi.getByRole('region', { name: 'ראיות סותרות' });
+    await expect(
+      conflict.getByText('2026-07-22', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      conflict.getByText('2026-06-01', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      conflict.getByText('ללא הכרעה', { exact: false }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    expect(external).toEqual([]);
   });
 });
