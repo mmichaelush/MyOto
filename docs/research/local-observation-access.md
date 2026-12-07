@@ -31,3 +31,9 @@ A trusted local caller can pass the returned lookup object to `localObservationR
 Recommendation: keep the local tools separate first, then consider the last integration pattern only after source rights, privacy review, authentication and redacted operations, plus measured performance and a restore drill. No host, costs, procurement, deployment or data publishing is approved by this design.
 
 Synthetic verification: `node --test scripts/warehouse/test-observation-access.synthetic.mjs scripts/warehouse/test-observation-report.synthetic.mjs`. No actual private data or web output was used.
+
+## Private screen rendering
+
+A trusted local UI can pass the result from its existing, explicitly consented lookup to `formatLocalObservationScreen` in `scripts/warehouse/observation-screen.mjs`. It returns only screen text and does not accept a VIN, open a database, write to a terminal or file, or export data. The UI must keep the input and output in the same approved local process. The two headings distinguish observation dates from verified measurements; a reported test date is not the reading date. Zero, missing, and conflicting readings remain visible, and values over one million kilometers receive a review label, not a correction. A plate-only July capture does not qualify for this lookup.
+
+Run the fixture-only check: `node --test scripts/warehouse/test-observation-screen.synthetic.mjs`. An independently approved sealed v4 warehouse and consent for each lookup are still required for real operation.
