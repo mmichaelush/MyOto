@@ -1,0 +1,122 @@
+---
+import Site from '../../../layouts/Site.astro';
+import {
+  annualMileageByType,
+  annualMileageSource,
+  annualMileageYears,
+} from '../../../data/cbs-annual-mileage';
+
+const base = import.meta.env.BASE_URL;
+const integer = new Intl.NumberFormat('he-IL');
+const decimal = new Intl.NumberFormat('he-IL', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const change = new Intl.NumberFormat('en', {
+  style: 'percent',
+  signDisplay: 'always',
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const tables = [
+  {
+    metric: 'totalMillionKm',
+    title: 'סך הנסועה (מיליוני ק״מ)',
+    format: integer,
+  },
+  {
+    metric: 'averageThousandKm',
+    title: 'נסועה ממוצעת לרכב (אלפי ק״מ)',
+    format: decimal,
+  },
+] as const;
+---
+
+<Site
+  title="נסועה שנתית בישראל לפי סוג רכב"
+  description="סך הנסועה השנתית והממוצע לרכב לפי סוג, בשנים 2023–2025, על בסיס פרסום הלמ״ס."
+>
+  <section class="panel">
+    <nav aria-label="ניווט סטטיסטיקות">
+      <a href={base + 'statistics/'}>מרכז סטטיסטיקות הרכב בישראל</a>·{' '}
+      <a href={base + 'fleet/'}>סטטיסטיקת כלי רכב</a>
+    </nav>
+    <h1>נסועה שנתית בישראל לפי סוג רכב</h1>
+    <p>
+      מדדים מצרפיים לשנים <bdi dir="ltr">2023–2025</bdi>. הנתונים אינם קריאות
+      מד־אוץ, מועדי מבחן רישוי או היסטוריית נסיעות של רכב מסוים.
+    </p>
+    <p>
+      מספר כלי הרכב לחישוב הממוצע משוקלל לפי מספר ימי הרישיון בתוקף בתקופה, ולא
+      לפי מצבת כלי הרכב בסוף השנה.
+      <a href={annualMileageSource.methodology}>מתודולוגיה והגדרת האוכלוסייה</a>
+      .
+    </p>
+    <p>
+      מקור: הלשכה המרכזית לסטטיסטיקה,
+      <a href={annualMileageSource.tables}>
+        לוחות ב׳ וג׳ בפרסום נסועה בשנת 2025
+      </a>
+      (הודעה <bdi>{annualMileageSource.id}</bdi> מ־
+      <time datetime={annualMileageSource.published}>18 באוקטובר 2026</time>).
+      הערכים בטבלאות מעוגלים. אחוזי השינוי מתייחסים ל־2025 לעומת 2024 ומובאים
+      כפי שחושבו במקור, על סמך הערכים לפני עיגול.
+    </p>
+    <a href={base + 'fleet/mileage/annual-mileage.csv'} download>
+      הורדת נתוני הנסועה כ־CSV
+    </a>
+  </section>
+  {tables.map(({ metric, title, format }) => (
+    <section class="panel" aria-labelledby={metric}>
+      <h2 id={metric}>{title}</h2>
+      <div
+        class="table-scroll"
+        role="region"
+        aria-labelledby={metric}
+        tabindex="0"
+      >
+        <table aria-labelledby={metric}>
+          <thead>
+            <tr>
+              <th scope="col">סוג רכב</th>
+              {annualMileageYears.map((year) => (
+                <th scope="col">{year}</th>
+              ))}
+              <th scope="col">
+                שינוי
+                <br />
+                <bdi dir="ltr">2025/2024</bdi>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {annualMileageByType.map((row) => {
+              const [year2023, year2024, year2025, publishedChange] =
+                row[metric];
+              return (
+                <tr>
+                  <th scope="row">{row.type}</th>
+                  {[year2023, year2024, year2025].map((value) => (
+                    <td>
+                      <bdi dir="ltr">{format.format(value)}</bdi>
+                    </td>
+                  ))}
+                  <td>
+                    <bdi dir="ltr">{change.format(publishedChange / 100)}</bdi>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  ))}
+</Site>
+
+<style>
+  .table-scroll:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+  }
+</style>

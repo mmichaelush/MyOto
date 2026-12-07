@@ -67,6 +67,31 @@ class OverEvidenceTest(unittest.TestCase):
         self.assertTrue(all(x["verified_measurement_date"] is None for x in result["observations"]))
         self.assertEqual(result["computed_delta_km"], 10)
 
+    def test_lower_value_label_requires_an_established_observation_order(self):
+        for december, expected in (
+            (date(2025, 12, 1), "lower_later_value_requires_review"),
+            (date(2025, 7, 29), "lower_comparison_value_with_unresolved_order"),
+            (date(2025, 7, 28), "lower_comparison_value_with_unresolved_order"),
+        ):
+            with self.subTest(december=december):
+                row = pair()
+                row[2] = december
+                row[11:13] = [99, -1]
+                result = adapter.normalized_pair(row)
+                self.assertEqual(result["computed_delta_km"], -1)
+                self.assertEqual(
+                    [obs["reported_latest_test_km"] for obs in result["observations"]],
+                    [100, 99],
+                )
+                flags = result["quality_flags"]
+                self.assertIn(expected, flags)
+                if december <= row[1]:
+                    self.assertIn("observation_order_not_established", flags)
+                    self.assertNotIn("lower_later_value_requires_review", flags)
+                else:
+                    self.assertNotIn("observation_order_not_established", flags)
+                    self.assertNotIn("lower_comparison_value_with_unresolved_order", flags)
+
     def test_unlinked_upgrades_fail_closed(self):
         for index, value in ((6, date(2024, 1, 1)), (8, "SYNTHETIC"), (9, "registry_corroborated")):
             with self.subTest(index=index):

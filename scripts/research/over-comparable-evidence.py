@@ -51,12 +51,16 @@ def normalized_pair(row):
     july_iso, december_iso = exact_day(july), exact_day(december)
     delta = km_december - km_july
     flags = []
-    if july >= december:
+    ordered = july < december
+    if not ordered:
         flags.append("observation_order_not_established")
     if type(source_delta) is not int or delta != source_delta:
         flags.append("source_delta_conflict")
     if delta < 0:
-        flags.append("lower_later_value_requires_review")
+        flags.append(
+            "lower_later_value_requires_review" if ordered
+            else "lower_comparison_value_with_unresolved_order"
+        )
     if engine == "different_reported_nonblank_serial":
         flags.append("reported_serial_conflict")
     if registration == "different" or (

@@ -1,0 +1,126 @@
+---
+import Site from '../../layouts/Site.astro';
+const base = import.meta.env.BASE_URL;
+const groups = [
+  {
+    id: 'fleet-overview',
+    title: 'הצי בישראל',
+    links: [
+      [
+        'fleet/',
+        'כלי רכב פעילים ולא פעילים',
+        'פילוח לפי סטטוס, יצרן וגיל בקטלוג משרד התחבורה.',
+      ],
+      [
+        'fleet/mileage/',
+        'נסועה שנתית בישראל לפי סוג רכב',
+        'סך הנסועה והממוצע לרכב לפי הלמ״ס בשנים 2023–2025.',
+      ],
+      [
+        'models/',
+        'יצרנים, דגמים ושנתונים',
+        'קטלוג דגמים ומידע לפי יצרן ושנת ייצור.',
+      ],
+    ],
+  },
+  {
+    id: 'flows',
+    title: 'רישומים ויבוא',
+    links: [
+      [
+        'registrations/',
+        'רישומים ומגמות',
+        'סדרות חודשיות לפי נתוני משרד התחבורה. רישומים אינם מכירות.',
+      ],
+      [
+        'vehicle-catalogs/personalImport/',
+        'יבוא אישי',
+        'כלי רכב בצילום מאגר היבוא האישי, לא אומדן מכלל צי הרכב.',
+      ],
+    ],
+  },
+  {
+    id: 'technology',
+    title: 'חשמליות ורכב כבד',
+    links: [
+      [
+        'electric/',
+        'מצבת חשמליות לפי אזור',
+        'פילוח אזורי וסוג בעלות בעותק מאגר כלי הרכב החשמליים.',
+      ],
+      [
+        'vehicle-catalogs/heavy/',
+        'קטלוג כלי רכב כבדים',
+        'דגמים ויצרנים בעותק מאגר הרכב הכבד.',
+      ],
+    ],
+  },
+];
+---
+
+<Site title="מרכז סטטיסטיקות הרכב בישראל">
+  <section class="panel stats-hero">
+    <h1>מרכז סטטיסטיקות הרכב בישראל</h1>
+    <p>
+      השוואות מצרפיות על כלי רכב בישראל. לכל נושא מצוין מה נספר, לאיזה מועד
+      ומאיזה מקור.
+    </p>
+    <p>
+      <a href={base + 'source-coverage/'}>מקורות מידע ועדכניות</a>
+    </p>
+    <nav aria-label="נושאים במרכז הסטטיסטיקה">
+      {groups.map(({ id, title }) => (
+        <a href={'#' + id}>{title}</a>
+      ))}
+    </nav>
+  </section>
+
+  {groups.map(({ id, title, links }) => (
+    <section class="panel" id={id} aria-labelledby={id + '-title'}>
+      <h2 id={id + '-title'}>{title}</h2>
+      <ul class="topic-grid">
+        {links.map(([path, label, description]) => (
+          <li>
+            <h3>
+              <a href={base + path}>{label}</a>
+            </h3>
+            <p>{description}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ))}
+</Site>
+
+<style>
+  .stats-hero {
+    border-block-start: 4px solid var(--blue);
+  }
+  .stats-hero nav {
+    display: flex;
+    gap: 0.5rem 1rem;
+    flex-wrap: wrap;
+  }
+  .topic-grid {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: 0.75rem;
+  }
+  .topic-grid li {
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    padding: 0.75rem;
+  }
+  .topic-grid h3 {
+    margin-block: 0 0.35rem;
+  }
+  .topic-grid p {
+    margin-block: 0;
+  }
+  h2 {
+    scroll-margin-block-start: 1rem;
+  }
+</style>
