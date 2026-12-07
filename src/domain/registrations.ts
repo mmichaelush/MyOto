@@ -8,33 +8,72 @@ export function registrationTotal([, coded, uncoded]: RegistrationMonth) {
   return coded === null || uncoded === null ? null : coded + uncoded;
 }
 
+export function registrationYearRows(
+  rows: readonly RegistrationMonth[],
+  year: number,
+) {
+  const months = new Map<number, RegistrationMonth>();
+  for (const row of rows) {
+    const [month] = row;
+    if (
+      !Number.isInteger(month) ||
+      Math.floor(month / 100) !== year ||
+      month % 100 < 1 ||
+      month % 100 > 12
+    )
+      continue;
+    // Any duplicate makes that month ambiguous, including repeated identical rows.
+    months.set(month, months.has(month) ? [month, null, null] : row);
+  }
+  return [...months.values()].sort((a, b) => a[0] - b[0]);
+}
+
+export function registrationCoverage(
+  rows: readonly RegistrationMonth[],
+  year: number,
+) {
+  const totals = new Map(
+    registrationYearRows(rows, year).map((row) => [
+      row[0],
+      registrationTotal(row),
+    ]),
+  );
+  const missing: number[] = [];
+  let total = 0;
+  for (let month = 1; month <= 12; month++) {
+    const value = totals.get(year * 100 + month);
+    if (value == null) missing.push(month);
+    else total += value;
+  }
+  return { months: 12 - missing.length, missing, total };
+}
+
 export function registrationMatchedMonths(
-  rows: RegistrationMonth[],
+  rows: readonly RegistrationMonth[],
   year: number,
 ) {
   const previous = new Map(
-    rows
-      .filter(([month]) => Math.floor(month / 100) === year - 1)
-      .map((row) => [row[0] % 100, registrationTotal(row)]),
+    registrationYearRows(rows, year - 1).map((row) => [
+      row[0],
+      registrationTotal(row),
+    ]),
   );
-  return rows
-    .filter(([month]) => Math.floor(month / 100) === year)
-    .flatMap((row) => {
-      const month = row[0];
-      const current = registrationTotal(row);
-      const prior = previous.get(month % 100);
-      if (current === null || prior == null) return [];
-      return [
-        {
-          month,
-          previousMonth: (year - 1) * 100 + (month % 100),
-          current,
-          previous: prior,
-          change: prior ? current / prior - 1 : null,
-        },
-      ];
-    })
-    .sort((a, b) => a.month - b.month);
+  return registrationYearRows(rows, year).flatMap((row) => {
+    const month = row[0];
+    const previousMonth = month - 100;
+    const current = registrationTotal(row);
+    const prior = previous.get(previousMonth);
+    if (current === null || prior == null) return [];
+    return [
+      {
+        month,
+        previousMonth,
+        current,
+        previous: prior,
+        change: prior ? current / prior - 1 : null,
+      },
+    ];
+  });
 }
 
 export function registrationComparison(

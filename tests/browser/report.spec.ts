@@ -206,6 +206,32 @@ test('replaces an in-flight lookup and keeps the new result and URL', async ({
   await expect(page.getByRole('button', { name: 'שיתוף קישור' })).toBeVisible();
 });
 
+test('clears invalid lookup state when browser history restores the empty form', async ({
+  page,
+}) => {
+  await page.goto('/MyOto/');
+  const input = page.getByLabel('מספר רישוי או צמ״ה');
+  const ownership = page.getByRole('heading', { name: 'היסטוריית בעלויות' });
+  await input.fill('0123456');
+  await input.press('Enter');
+  await expect(ownership).toBeVisible();
+
+  await input.fill('1');
+  await input.press('Enter');
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+
+  await page.goBack();
+  await expect(page).toHaveURL('/MyOto/');
+  await expect(input).toHaveValue('');
+  await expect(page.locator('#report')).toBeEmpty();
+  await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+
+  await page.goForward();
+  await expect(page).toHaveURL('/MyOto/?search=0123456');
+  await expect(ownership).toBeVisible();
+  await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+});
+
 test('prints and downloads the report image', async ({ page }) => {
   await page.goto('/MyOto/?search=0123456');
   await page.getByText('עוד פעולות', { exact: true }).click();

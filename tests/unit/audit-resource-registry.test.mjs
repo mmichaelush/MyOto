@@ -21,18 +21,36 @@ const key = 'private_cars_1';
 const id = registry[key].id;
 const packageId = 'test-package';
 
-function replies(key, fields, { origin = allowed, total = 10 } = {}) {
+function replies(
+  key,
+  fields,
+  {
+    origin = allowed,
+    total = 10,
+    packageOverride = {},
+    packageToken = packageId,
+  } = {},
+) {
   const { id } = registry[key];
   return [
     ok(
       {
         id,
-        package_id: packageId,
+        package_id: packageToken,
         url: 'https://data.gov.il/public.csv?test=example',
       },
       '',
     ),
-    ok({ id: packageId, license_id: 'cc-by' }, ''),
+    ok(
+      {
+        id: packageToken,
+        name: new URL(registry[key].url).pathname.split('/').at(-2),
+        resources: [{ id, package_id: packageToken }],
+        license_id: 'cc-by',
+        ...packageOverride,
+      },
+      '',
+    ),
     ok(
       {
         resource_id: id,
@@ -110,6 +128,110 @@ describe('registry audit evidence', () => {
     expect(JSON.stringify(row)).not.toContain('record not emitted');
   });
 
+  it.each([
+    [{ name: 'synthetic-different-dataset' }, 'unexpected-package'],
+    [{ id: 'synthetic-different-package' }, 'unexpected-package'],
+    [{ resources: null }, 'package-membership-unavailable'],
+    [{ resources: [] }, 'resource-not-in-package'],
+    [{ resources: [{ id }, { id }] }, 'duplicate-package-membership'],
+    [
+      { resources: [{ id, package_id: 'synthetic-different-package' }] },
+      'contradictory-package-membership',
+    ],
+  ])(
+    'fails closed on wrong package lineage without altering schema QA',
+    async (packageOverride, membership) => {
+      const { exit, row, fetcher } = await run(
+        key,
+        replies(key, fieldsFor(key), { packageOverride }),
+      );
+      expect(exit).toBe(1);
+      expect(row.metadata).toMatchObject({ status: 'partial', membership });
+      expect(row.metadata.license).toBeUndefined();
+      expect(row.fieldContract.status).toBe('ok');
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      expect(JSON.stringify(row)).not.toContain('synthetic-different');
+    },
+  );
+
+  it('verifies exact memberships for two configured siblings using one cached package probe', async () => {
+    const sibling = 'private_cars_2';
+    const a = replies(key, fieldsFor(key), {
+      packageOverride: { resources: [{ id }, { id: registry[sibling].id }] },
+    });
+    const other = replies(sibling, fieldsFor(sibling));
+    const fetcher = vi.fn();
+    for (const r of [...a, other[0], other[2]])
+      fetcher.mockResolvedValueOnce(r);
+    const rows = [];
+    expect(
+      await auditRegistry({
+        keys: [key, sibling],
+        client: createSourceClient({ fetcher }),
+        emit: (row) => rows.push(row),
+      }),
+    ).toBe(0);
+    expect(rows.map((row) => row.metadata.membership)).toEqual([
+      'verified',
+      'verified',
+    ]);
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(
+      fetcher.mock.calls.filter(([url]) =>
+        url.pathname.endsWith('/package_show'),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('does not reuse a verified sibling license when cached membership omits the next resource', async () => {
+    const sibling = 'private_cars_2';
+    const first = replies(key, fieldsFor(key));
+    const second = replies(sibling, fieldsFor(sibling));
+    const fetcher = vi.fn();
+    for (const response of [...first, second[0], second[2]])
+      fetcher.mockResolvedValueOnce(response);
+    const rows = [];
+    expect(
+      await auditRegistry({
+        keys: [key, sibling],
+        client: createSourceClient({ fetcher, wait: vi.fn() }),
+        emit: (row) => rows.push(row),
+      }),
+    ).toBe(1);
+    expect(
+      fetcher.mock.calls.filter(([url]) =>
+        url.pathname.endsWith('/package_show'),
+      ),
+    ).toHaveLength(1);
+    expect(rows[0].metadata).toMatchObject({
+      membership: 'verified',
+      license: 'cc-by',
+    });
+    expect(rows[1].metadata).toMatchObject({
+      status: 'partial',
+      membership: 'resource-not-in-package',
+    });
+    expect(rows[1].metadata.license).toBeUndefined();
+    expect(rows[1].fieldContract.status).toBe('ok');
+  });
+
+  it('uses a canonical configured resource URL for every registry entry', () => {
+    const resources = Object.values(registry);
+    expect(resources.length).toBe(30);
+    expect(new Set(resources.map(({ id }) => id)).size).toBe(30);
+    for (const { id, url } of resources) {
+      const parsed = new URL(url);
+      expect(parsed.origin).toBe('https://data.gov.il');
+      expect(parsed.pathname).toMatch(
+        /^\/he\/datasets\/ministry_of_transport\/[a-z0-9_-]+\/[0-9a-f-]{36}$/,
+      );
+      expect(parsed.pathname.split('/').at(-1)).toBe(id);
+      expect(
+        parsed.search + parsed.hash + parsed.username + parsed.password,
+      ).toBe('');
+    }
+  });
+
   it('marks missing CORS partial only on browser-facing datastore contracts', async () => {
     const blocked = await run(
       key,
@@ -161,9 +283,9 @@ describe('registry audit evidence', () => {
     const fetcher = vi.fn();
     for (const response of [
       ...replies(key, [null], { total: null }),
-      ...replies('electric', fieldsFor('electric')).filter(
-        (_, index) => index !== 1,
-      ),
+      ...replies('electric', fieldsFor('electric'), {
+        packageToken: 'synthetic-electric-package',
+      }),
     ])
       fetcher.mockResolvedValueOnce(response);
     const client = createSourceClient({ fetcher, wait: vi.fn() });
@@ -182,7 +304,7 @@ describe('registry audit evidence', () => {
       coverage: { status: 'unavailable' },
     });
     expect(rows[1]).toMatchObject({ key: 'electric', status: 'ok' });
-    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(fetcher).toHaveBeenCalledTimes(6);
   });
 
   it('never probes an external advertised download', async () => {

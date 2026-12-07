@@ -3,6 +3,7 @@ import Site from '../../layouts/Site.astro';
 import CatalogSource from '../../components/CatalogSource.astro';
 import Cohort from '../../components/Cohort.astro';
 import MakeModels from '../../components/MakeModels.astro';
+import MakeSpecificationCoverage from '../../components/MakeSpecificationCoverage.astro';
 import ManufacturerPhoto from '../../components/ManufacturerPhoto.astro';
 import ModelStatistics from '../../components/ModelStatistics.astro';
 import ModelRegistrations from '../../components/ModelRegistrations.astro';
@@ -232,6 +233,7 @@ const hasApprovalOrWltp = rows.some((row) =>
   {model && year && <Cohort id={`${make.id}/${model.id}/${year}`} />}
   {model && <ModelOwnership {model} path={`${make.id}/${model.id}`} {year} />}
   {!model && <MakeModels {make} {makeUrl} />}
+  {!model && <MakeSpecificationCoverage {make} />}
   {engineCodes.length > 0 && (
     <section class="panel catalog-data">
       <h2>קודי מנוע שנצפו</h2>

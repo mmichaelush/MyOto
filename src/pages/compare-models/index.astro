@@ -92,6 +92,7 @@ import { catalog } from '../../data/catalog';
     country: string[];
     feeGroup: string[];
     safety: string[];
+    safetyCoverage?: { known: number; total: number };
     engines: {
       code: string;
       observed: number;
@@ -285,9 +286,17 @@ import { catalog } from '../../data/catalog';
             engine ? '' : data.feeGroup.join(' · '),
         ],
         [
-          'רמת אבזור בטיחותי במפרט',
-          ({ data, engine }: (typeof sides)[number]) =>
-            engine ? '' : data.safety.join(' · '),
+          'רמות אבזור בטיחותי במפרטי השנתון',
+          ({ data, engine }: (typeof sides)[number]) => {
+            if (engine) return 'אין נתון לקוד המנוע שנבחר';
+            const coverage = data.safetyCoverage;
+            if (!coverage || !coverage.total) return 'אין נתוני כיסוי';
+            const { known, total } = coverage;
+            const observed = known
+              ? `רמות שנצפו: ${data.safety.join(' · ')}`
+              : 'לא נמצאה רמה במפרטים';
+            return `${observed} (${number.format(known)} מתוך ${number.format(total)} מפרטים)`;
+          },
         ],
         [
           'דלק',
