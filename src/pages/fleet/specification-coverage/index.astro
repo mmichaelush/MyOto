@@ -1,0 +1,185 @@
+---
+import Site from '../../../layouts/Site.astro';
+import { safetyLevels } from '../../../domain/catalog-specification-coverage';
+import {
+  catalogCoverage,
+  coverageSource,
+} from '../../../data/specification-coverage';
+
+const base = import.meta.env.BASE_URL;
+const { total, groups } = catalogCoverage;
+const count = new Intl.NumberFormat('he-IL');
+const percent = new Intl.NumberFormat('he-IL', {
+  style: 'percent',
+  maximumFractionDigits: 1,
+});
+const typeName = (type: string) =>
+  type === 'P' ? 'פרטי' : type === 'M' ? 'מסחרי' : type;
+const summaries = [
+  {
+    title: 'כיסוי רמת אבזור בטיחותי',
+    known: total.safetyKnown,
+    missing: total.safetyMissing,
+  },
+  {
+    title: 'כיסוי דגל תיבה אוטומטית',
+    known: total.automatic + total.nonAutomatic,
+    missing: total.transmissionMissing,
+  },
+];
+---
+
+<Site
+  title="כיסוי מפרטי רכב: בטיחות ותיבות הילוכים"
+  description="כיסוי רמת אבזור בטיחותי ודגל תיבה אוטומטית בקטלוג גרסאות המפרט, לפי שנת ייצור וסוג רכב."
+>
+  <section class="panel">
+    <nav aria-label="ניווט סטטיסטיקות">
+      <a href={base + 'statistics/'}>מרכז סטטיסטיקות הרכב בישראל</a> ·
+      <a href={base + 'fleet/'}>סטטיסטיקת כלי רכב</a>
+    </nav>
+    <h1>כיסוי מפרטי רכב: בטיחות ותיבות הילוכים</h1>
+    <p>
+      האוכלוסייה כוללת <strong>{count.format(total.tuples)}</strong> גרסאות מפרט
+      מקטלוג משרד התחבורה. כל גרסת מפרט נספרת פעם אחת. אלה אינם מספרי רכבים,
+      שיעורי צי או דירוגי מבחני ריסוק.
+    </p>
+    <p>
+      <a href={coverageSource.url}>
+        מקור שדות המפרט: תוצרים ודגמים של כלי רכב WLTP
+      </a>{' '}
+      · צילום MyOto מ־
+      <time datetime={coverageSource.fetchedAt}>
+        <bdi dir="ltr">{coverageSource.fetchedAt.slice(0, 10)}</bdi>
+      </time>{' '}
+      · עדכון מקור המפרטים{' '}
+      <bdi dir="ltr">{coverageSource.updatedAt.slice(0, 10) || 'לא זמין'}</bdi>.
+    </p>
+    <p>
+      בסיס זיהוי גרסאות:{' '}
+      <a href={coverageSource.countsUrl}>מקור כמויות לפי שנת ייצור וקוד דגם</a>
+      (עדכון <bdi dir="ltr">{coverageSource.countsUpdatedAt.slice(0, 10)}</bdi>
+      ). תאריך הצילום הוא מועד משיכה, לא תאריך מדידה של כלי רכב.
+    </p>
+    <p>
+      רמת אבזור בטיחותי תקינה היא מספר שלם מ־0 עד 8; ערך חסר אינו רמה 0. דגל
+      ״ללא תיבה אוטומטית״ אינו מעיד בהכרח על תיבה ידנית. ערכים חסרים או מחוץ
+      לחוזה המקור אינם מושלמים בהשערה.
+    </p>
+    <a href={base + 'fleet/specification-coverage/counts.csv'} download>
+      הורדת פילוח הכיסוי כ־CSV
+    </a>
+  </section>
+  <section class="panel" aria-labelledby="overview">
+    <h2 id="overview">כיסוי בכלל גרסאות המפרט בצילום</h2>
+    {summaries.map(({ title, known, missing }) => (
+      <div class="coverage-meter">
+        <label>
+          <strong>{title}</strong>
+          <meter min="0" max={Math.max(total.tuples, 1)} value={known}>
+            {count.format(known)}
+          </meter>
+        </label>
+        <p>
+          <bdi>{count.format(known)}</bdi> ידועות מתוך{' '}
+          <bdi>{count.format(total.tuples)}</bdi>
+          {total.tuples
+            ? ` (${percent.format(known / total.tuples)})`
+            : ''}; <bdi>{count.format(missing)}</bdi> חסרות.
+        </p>
+      </div>
+    ))}
+  </section>
+  <section class="panel" aria-labelledby="groups">
+    <h2 id="groups">פילוח לפי שנת ייצור וסוג רכב</h2>
+    <p>בכל שורה המכנה הוא מספר גרסאות המפרט באותו פילוח.</p>
+    <div
+      class="table-scroll"
+      role="region"
+      aria-labelledby="groups"
+      tabindex="0"
+    >
+      <table aria-labelledby="groups">
+        <thead>
+          <tr>
+            <th scope="col">שנת ייצור</th>
+            <th scope="col">סוג רכב</th>
+            <th scope="col">גרסאות מפרט</th>
+            <th scope="col">בטיחות ידועה</th>
+            <th scope="col">בטיחות חסרה</th>
+            <th scope="col">אוטומטית</th>
+            <th scope="col">דגל ללא תיבה אוטומטית</th>
+            <th scope="col">תיבה חסרה</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((row) => (
+            <tr>
+              <th scope="row">{row.year}</th>
+              <td>{typeName(row.type)}</td>
+              {[
+                row.tuples,
+                row.safetyKnown,
+                row.safetyMissing,
+                row.automatic,
+                row.nonAutomatic,
+                row.transmissionMissing,
+              ].map((value) => (
+                <td>
+                  <bdi>{count.format(value)}</bdi>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <details>
+      <summary>הצגת ספירות לפי רמת אבזור בטיחותי</summary>
+      <div
+        class="table-scroll"
+        role="region"
+        aria-label="ספירות לפי רמת אבזור"
+        tabindex="0"
+      >
+        <table>
+          <caption>ספירות לפי רמת אבזור, שנת ייצור וסוג רכב</caption>
+          <thead>
+            <tr>
+              <th scope="col">שנת ייצור</th>
+              <th scope="col">סוג רכב</th>
+              {safetyLevels.map((level) => (
+                <th scope="col">רמה {level}</th>
+              ))}
+              <th scope="col">חסרה</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((row) => (
+              <tr>
+                <th scope="row">{row.year}</th>
+                <td>{typeName(row.type)}</td>
+                {[...row.safetyLevels, row.safetyMissing].map((value) => (
+                  <td>
+                    <bdi>{count.format(value)}</bdi>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+</Site>
+
+<style>
+  .coverage-meter {
+    margin-block: 1rem;
+  }
+  .coverage-meter meter {
+    display: block;
+    width: min(100%, 28rem);
+    margin-top: 0.4rem;
+  }
+</style>

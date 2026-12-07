@@ -1,0 +1,31 @@
+import {
+  catalogCoverage,
+  coverageSource,
+} from '../../../data/specification-coverage';
+import { coverageHeader } from '../../../domain/catalog-specification-coverage';
+import { csvBlob } from '../../../ui/csv';
+
+export function GET() {
+  return new Response(
+    csvBlob([
+      coverageHeader,
+      ...catalogCoverage.groups.map((row) => [
+        row.year,
+        row.type,
+        row.tuples,
+        row.safetyKnown,
+        row.safetyMissing,
+        ...row.safetyLevels,
+        row.automatic,
+        row.nonAutomatic,
+        row.transmissionMissing,
+        coverageSource.fetchedAt,
+        coverageSource.updatedAt,
+        coverageSource.url,
+        coverageSource.countsUpdatedAt,
+        coverageSource.countsUrl,
+      ]),
+    ]),
+    { headers: { 'Content-Type': 'text/csv; charset=utf-8' } },
+  );
+}

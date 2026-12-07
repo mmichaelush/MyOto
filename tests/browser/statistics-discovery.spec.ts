@@ -33,6 +33,7 @@ test('the statistics directory can be discovered and navigated at 320px without 
       '/MyOto/fleet/composition/',
       '/MyOto/fleet/mileage/',
       '/MyOto/models/',
+      '/MyOto/fleet/specification-coverage/',
       '/MyOto/registrations/',
       '/MyOto/vehicle-catalogs/personalImport/',
       '/MyOto/electric/',
