@@ -52,6 +52,7 @@ test('accepts only the reviewed 13-column electric metadata layout', async () =>
 test.each([
   ['raw-data/source.html', '<p>synthetic</p>', /restricted artifact path/i],
   ['private.parquet', 'mock', /unexpected artifact path or type/i],
+  ['fleet/mileage/other.csv', 'total', /unexpected artifact path or type/i],
   ['electric/other.csv', 'total', /unexpected artifact path or type/i],
   [
     'engines/kia.json',
@@ -91,3 +92,17 @@ test.skipIf(process.platform === 'win32')(
     expect(checked.stderr).toMatch(/unexpected artifact path or type/i);
   },
 );
+
+test('accepts only the reviewed annual mileage aggregate layout', async () => {
+  const name = 'fleet/mileage/annual-mileage.csv';
+  const header =
+    '"vehicle_type","calendar_year","total_million_km_rounded","average_thousand_km_per_vehicle_rounded","published_total_change_percent_2025_vs_2024","published_average_change_percent_2025_vs_2024","source_tables","source_methodology"';
+  await put(name, header);
+  expect(verify().status).toBe(0);
+  await put(name, header + ',"other"');
+  expect(verify().stderr).toMatch(
+    /unexpected annual mileage aggregate columns/i,
+  );
+  await put(name, header + ',"VIN"');
+  expect(verify().stderr).toMatch(/identifier field/i);
+});
