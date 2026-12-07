@@ -6,8 +6,10 @@ import { registrations, registrationYears } from '../data/registrations';
 import { resources } from '../data/sources';
 import {
   registrationComparison,
+  registrationCoverage,
   registrationMatchedMonths,
   registrationTotal,
+  registrationYearRows,
 } from '../domain/registrations';
 import '../styles/catalog.css';
 
@@ -16,9 +18,8 @@ interface Props {
 }
 const { year } = Astro.props;
 const base = import.meta.env.BASE_URL + 'registrations/';
-const rows = registrations.months.filter(
-  ([month]) => Math.floor(month / 100) === year,
-);
+const rows = registrationYearRows(registrations.months, year);
+const coverage = registrationCoverage(registrations.months, year);
 const peak = Math.max(1, ...rows.map((row) => registrationTotal(row) ?? 0));
 const comparison = registrationComparison(registrations.months, year);
 const trend = registrationMatchedMonths(registrations.months, year);
@@ -35,6 +36,9 @@ const date = new Intl.DateTimeFormat('he-IL', {
   month: 'long',
   timeZone: 'UTC',
 });
+const missingLabels = new Intl.ListFormat('he-IL').format(
+  coverage.missing.map((month) => date.format(Date.UTC(year, month - 1))),
+);
 const number = (value: number | null) =>
   value === null ? 'לא זמין' : count.format(value);
 ---
@@ -67,6 +71,33 @@ const number = (value: number | null) =>
       <a href={resources.monthly.url}>מאגר עם קוד דגם</a> ·
       <a href={resources.monthlyNoModel.url}>מאגר ללא קוד דגם</a>
     </p>
+  </section>
+  <section
+    class="panel catalog-data"
+    aria-labelledby="registration-coverage-title"
+  >
+    <h2 id="registration-coverage-title">כיסוי מקורות לפי חודש</h2>
+    <p>
+      בעותק השמור יש ספירה משני המקורות ב־<bdi>{coverage.months}</bdi>
+      {' מתוך 12 חודשי השנה.'}
+    </p>
+    {coverage.months === 12 ? (
+      <p>
+        סך הרישומים בשנה המלאה: <bdi>{count.format(coverage.total)}</bdi>.
+      </p>
+    ) : (
+      <>
+        <p>חודשים ללא כיסוי מלא: {missingLabels}.</p>
+        {coverage.months > 0 && (
+          <p>
+            סך הרישומים בחודשים המכוסים:{' '}
+            <bdi>{count.format(coverage.total)}</bdi>. זה אינו סך הרישומים לשנה
+            המלאה.
+          </p>
+        )}
+      </>
+    )}
+    <p class="muted">חודש חסר אינו אפס רישומים.</p>
   </section>
   <section class="panel catalog-data">
     <h2>ספירות לפי חודש</h2>
