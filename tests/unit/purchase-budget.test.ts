@@ -7,9 +7,21 @@ import {
 describe('purchase budget', () => {
   it('parses decimal inputs exactly to integer agorot', () => {
     expect(purchaseAmount('0.01')).toBe(1);
+    expect(purchaseAmount('.5')).toBe(50);
+    expect(purchaseAmount('.05')).toBe(5);
     expect(purchaseAmount('70.1')).toBe(7010);
     expect(purchaseAmount('10000000')).toBe(1000000000);
-    for (const invalid of ['', '-2', '1e2', '1.001', '10000000.01'])
+    for (const invalid of [
+      '',
+      '.',
+      '-2',
+      '-.2',
+      '1e2',
+      '.5e1',
+      '.001',
+      '1.001',
+      '10000000.01',
+    ])
       expect(purchaseAmount(invalid)).toBeNull();
   });
 

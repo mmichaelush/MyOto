@@ -154,3 +154,20 @@ test('has no WCAG A or AA violations in the purchase form and calculated state',
     .analyze();
   expect(report.violations.map((entry) => entry.id)).toEqual([]);
 });
+
+test('accepts fractional shekels typed without a leading zero', async ({
+  page,
+}) => {
+  await page.goto('/MyOto/purchase-budget/');
+  const budget = page.getByLabel('תקציב כולל לקנייה בש״ח');
+  await budget.fill('.5');
+  await expect(budget).toHaveValue('.5');
+  expect(
+    await budget.evaluate((node) => (node as HTMLInputElement).checkValidity()),
+  ).toBe(true);
+  await budget.press('Enter');
+  await expect(page.locator('#purchase-results')).toBeVisible({
+    timeout: 2000,
+  });
+  await expect(page.getByRole('status')).toContainText('0.50');
+});

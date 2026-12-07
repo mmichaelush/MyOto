@@ -3,7 +3,7 @@ export const maxPurchaseAmount = 10_000_000;
 // Parse amounts entered in shekels to integer agorot. Don't accept exponents
 // or round input with sub-agora precision.
 export function purchaseAmount(input: string): number | null {
-  if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(input)) return null;
+  if (!/^(?:\d{1,8}(?:\.\d{1,2})?|\.\d{1,2})$/.test(input)) return null;
   const [whole, fractional = ''] = input.split('.');
   const amount = Number(whole) * 100 + Number(fractional.padEnd(2, '0'));
   return amount <= maxPurchaseAmount * 100 ? amount : null;
