@@ -4,11 +4,15 @@ on:
   pull_request:
     paths:
       - 'scripts/research/*mileage*.py'
+      - 'scripts/research/over-comparable-evidence.py'
+      - 'scripts/archive-audit/requirements.txt'
       - '.github/workflows/local-mileage.yml'
   push:
     branches: [main]
     paths:
       - 'scripts/research/*mileage*.py'
+      - 'scripts/research/over-comparable-evidence.py'
+      - 'scripts/archive-audit/requirements.txt'
       - '.github/workflows/local-mileage.yml'
 
 permissions:
@@ -25,5 +29,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
+          architecture: x64
+      - name: Install pinned DuckDB wheel
+        run: >-
+          python -m pip install --require-hashes --only-binary=:all:
+          -r scripts/archive-audit/requirements.txt
       - run: python -m unittest discover -s scripts/research -p "test_local_mileage*.py" -v

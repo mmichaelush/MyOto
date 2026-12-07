@@ -564,9 +564,19 @@ def over_comparable(input_file, output_directory, roots):
     if source.with_name(source.name + ".wal").exists():
         raise ValueError("close the DuckDB database before reading it")
     directory = private_path(output_directory) if output_directory else None
-    options = {"enable_external_access": "false", "threads": "2", "temp_directory": ""}
+    if duckdb.__version__ != "1.4.4":
+        raise ValueError("the OVER adapter requires pinned DuckDB 1.4.4")
+    options = {
+        "threads": "2", "temp_directory": "", "autoload_known_extensions": "false",
+        "autoinstall_known_extensions": "false", "allow_unsigned_extensions": "false",
+    }
     try:
         with duckdb.connect(str(source), read_only=True, config=options) as connection:
+            # Open only the approved database, then lock down external access
+            # before inspecting its schema. Starting with external access off
+            # can prevent opening that file on Windows.
+            connection.execute("SET enable_external_access = false")
+            connection.execute("SET lock_configuration = true")
             if directory is None:
                 return adapter.analyze(connection, lambda _row: None)
             output = directory / "over-comparable-evidence-v1.jsonl"
