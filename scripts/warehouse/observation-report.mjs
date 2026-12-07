@@ -68,12 +68,7 @@ export function localObservationReport(result) {
     const identity = n ? 'qualified-vin-linkage' : 'not-found';
     if (result.identity !== identity || result.observationCount !== n)
       throw refuse();
-    const snapshots = count(result.snapshotCount, n);
-    if (n && !snapshots) throw refuse();
-    const conflictingSnapshots = count(
-      result.conflictingSnapshotCount,
-      Math.min(snapshots, n - snapshots),
-    );
+    const groups = [];
     const observations = Array.from(result.observations, (row) => {
       if (
         row.verifiedMeasurement !== null ||
@@ -86,22 +81,35 @@ export function localObservationReport(result) {
           row.chronologyReviewFlags.length
       )
         throw refuse();
+      const snapshotOrdinal = count(row.snapshotOrdinal, n);
+      if (snapshotOrdinal < 1 || snapshotOrdinal < groups.length)
+        throw refuse();
+      const dates = Object.fromEntries(
+        dateRoles.map(([key, role]) => [key, projectDate(row[key], role)]),
+      );
+      if (snapshotOrdinal === groups.length + 1) {
+        groups.push({ observed: dates.observed.value, readings: new Set() });
+      }
+      const group = groups[snapshotOrdinal - 1];
+      if (!group || group.observed !== dates.observed.value) throw refuse();
+      const kilometers =
+        row.kilometers === null
+          ? null
+          : count(row.kilometers, Number.MAX_SAFE_INTEGER);
+      if (kilometers !== null) group.readings.add(kilometers);
       return {
         source: 'sealed-warehouse-snapshot',
-        kilometers:
-          row.kilometers === null
-            ? null
-            : count(row.kilometers, Number.MAX_SAFE_INTEGER),
-        dates: Object.fromEntries(
-          dateRoles.map(([key, role]) => [key, projectDate(row[key], role)]),
-        ),
+        snapshotOrdinal,
+        kilometers,
+        dates,
         chronologyReviewFlags: [...row.chronologyReviewFlags],
       };
     });
     const summary = {
       observations: n,
-      snapshots,
-      conflictingSnapshots,
+      snapshots: groups.length,
+      conflictingSnapshots: groups.filter(({ readings }) => readings.size > 1)
+        .length,
       missingOdometer: observations.filter((row) => row.kilometers === null)
         .length,
       unreviewedMeasurementClaims: observations.filter(
@@ -113,6 +121,8 @@ export function localObservationReport(result) {
       verifiedMeasurements: 0,
     };
     if (
+      summary.snapshots !== result.snapshotCount ||
+      summary.conflictingSnapshots !== result.conflictingSnapshotCount ||
       summary.missingOdometer !== result.missingOdometerCount ||
       summary.unreviewedMeasurementClaims !==
         result.unreviewedMeasurementClaimCount ||
@@ -126,7 +136,10 @@ export function localObservationReport(result) {
       identity,
       scope: 'source-observations-not-test-history',
       summary,
-      observations,
+      observations: observations.map((row) => ({
+        ...row,
+        snapshotConflict: groups[row.snapshotOrdinal - 1].readings.size > 1,
+      })),
     };
   } catch {
     throw refuse();

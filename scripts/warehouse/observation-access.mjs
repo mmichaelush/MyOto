@@ -116,6 +116,7 @@ function stamp(kind, value) {
 }
 
 function project(rows) {
+  const byWindow = new Map();
   const observations = rows.map((row) => {
     if (!alias.test(row.source) || !revisions.test(row.revision))
       throw fixedError();
@@ -127,7 +128,15 @@ function project(rows) {
       (!Number.isSafeInteger(row.odometer) || row.odometer < 0)
     )
       throw fixedError();
+    if (!byWindow.has(row.snapshot))
+      byWindow.set(row.snapshot, {
+        ordinal: byWindow.size + 1,
+        readings: new Set(),
+      });
+    const window = byWindow.get(row.snapshot);
+    if (row.odometer !== null) window.readings.add(row.odometer);
     return {
+      snapshotOrdinal: window.ordinal,
       source: row.source,
       revision: row.revision,
       observed: stamp('snapshot-observation', row.observedAt),
@@ -148,19 +157,13 @@ function project(rows) {
       kilometers: row.odometer,
     };
   });
-  const byWindow = new Map();
-  for (const [i, row] of rows.entries()) {
-    if (!byWindow.has(row.snapshot)) byWindow.set(row.snapshot, []);
-    if (observations[i].kilometers !== null)
-      byWindow.get(row.snapshot).push(observations[i].kilometers);
-  }
   return {
     schemaVersion: 'myoto-local-observations/1',
     identity: rows.length ? 'qualified-vin-linkage' : 'not-found',
     observationCount: rows.length,
     snapshotCount: byWindow.size,
     conflictingSnapshotCount: [...byWindow.values()].filter(
-      (v) => new Set(v).size > 1,
+      ({ readings }) => readings.size > 1,
     ).length,
     missingOdometerCount: observations.filter((o) => o.kilometers === null)
       .length,
