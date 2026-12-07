@@ -48,8 +48,9 @@ describe('synthetic former-taxi comparison', () => {
     { identity: 'fictional-b' },
     { model: { ...model, name: 'other-fictional-model' } },
     { day: '2026-07-21' },
-    { day: '2026-07-22' },
     { plateLabel: 'fictional-plate-a' },
+    { plateLabel: ' fictional-plate-a ' },
+    { identity: 'fictional-b', plateLabel: '' },
   ] as const)(
     'flags a known contradiction without rewriting evidence (%j)',
     (change) => {
@@ -64,11 +65,12 @@ describe('synthetic former-taxi comparison', () => {
   );
 
   it.each([
+    { day: '2026-07-22' },
     { day: '2026-09-31' },
     { basis: 'cancellation_record' },
     { model: null },
   ] as const)(
-    'keeps unsupported date or model evidence unresolved (%j)',
+    'keeps unordered or unsupported evidence unresolved (%j)',
     (change) => {
       expect(
         classifyTaxiLabComparison({
@@ -76,6 +78,28 @@ describe('synthetic former-taxi comparison', () => {
           privateVehicle: { ...pair.privateVehicle, ...change },
         }),
       ).toBe('unresolved');
+    },
+  );
+
+  it.each(['', ' \t '] as const)(
+    'does not infer a plate change from a missing label (%j)',
+    (plateLabel) => {
+      for (const [taxiLabel, privateLabel] of [
+        [plateLabel, pair.privateVehicle.plateLabel],
+        [pair.taxi.plateLabel, plateLabel],
+        [plateLabel, plateLabel],
+      ]) {
+        expect(
+          classifyTaxiLabComparison({
+            ...pair,
+            taxi: { ...pair.taxi, plateLabel: taxiLabel },
+            privateVehicle: {
+              ...pair.privateVehicle,
+              plateLabel: privateLabel,
+            },
+          }),
+        ).toBe('unresolved');
+      }
     },
   );
 });

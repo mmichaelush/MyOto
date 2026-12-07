@@ -78,6 +78,9 @@ export function classifyTaxiLabComparison({
     identityUsable(taxi.identity) && identityUsable(privateVehicle.identity);
   const dated = isDay(taxi.day) && isDay(privateVehicle.day);
   const models = taxi.model && privateVehicle.model;
+  const taxiPlateLabel = taxi.plateLabel.trim();
+  const privatePlateLabel = privateVehicle.plateLabel.trim();
+  const havePlateLabels = taxiPlateLabel !== '' && privatePlateLabel !== '';
   if (
     (qualified && taxi.identity !== privateVehicle.identity) ||
     (taxi.model &&
@@ -85,13 +88,16 @@ export function classifyTaxiLabComparison({
       (taxi.model.year !== privateVehicle.model.year ||
         taxi.model.maker !== privateVehicle.model.maker ||
         taxi.model.name !== privateVehicle.model.name)) ||
-    (dated && taxi.day >= privateVehicle.day) ||
-    taxi.plateLabel === privateVehicle.plateLabel
+    (dated && taxi.day > privateVehicle.day) ||
+    (havePlateLabels && taxiPlateLabel === privatePlateLabel)
   )
     return 'conflict';
 
   return qualified &&
     dated &&
+    // Same-day records do not establish order at day precision.
+    taxi.day < privateVehicle.day &&
+    havePlateLabels &&
     models &&
     taxi.category === 'taxi' &&
     taxi.basis === 'cancellation_record' &&
