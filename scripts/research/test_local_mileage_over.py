@@ -105,6 +105,11 @@ class OverEvidenceTest(unittest.TestCase):
                 study.over_comparable(db, None, [root])
             self.assertEqual(db.read_bytes(), baseline)
 
+            scratch = root / "nested"
+            scratch.mkdir()
+            with self.assertRaises(ValueError):
+                study.over_comparable(db, None, [scratch / ".."])
+
     def test_views_are_not_read_as_input(self):
         with duckdb.connect() as conn:
             conn.execute("CREATE VIEW comparable_fact AS SELECT 1 AS plate")

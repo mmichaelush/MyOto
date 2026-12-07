@@ -553,10 +553,11 @@ def over_comparable(input_file, output_directory, roots):
     import duckdb
 
     adapter = import_module("over-comparable-evidence")
+    canonical_roots = [Path(root).resolve() for root in roots]
 
     def private_path(candidate):
         path = candidate.resolve(strict=True)
-        if any(path.is_relative_to(root) for root in roots):
+        if any(path.is_relative_to(root) for root in canonical_roots):
             raise ValueError("select an existing private path outside MyOto worktrees")
         return path
 
