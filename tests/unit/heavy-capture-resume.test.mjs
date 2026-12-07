@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import {
   mkdtemp,
   mkdir,
+  opendir,
   readFile,
   readdir,
   rm,
@@ -905,6 +906,150 @@ test('second runner cannot call either collector while a root is leased', async 
   expect(entered).toBe(2);
 });
 
+test.each(['capture', 'restore'])(
+  'fails closed on a stale %s entry with a valid baseline',
+  async (kind) => {
+    await writePlan({ checkpointPerGeneration: true });
+    const options = durable({ crypt: fixtureCrypt });
+    const baseline = await runDurableCollection(options);
+    const file = join(
+      kind === 'capture' ? primary : backup,
+      kind + '-staging-private-fixture',
+    );
+    await writeFile(file, 'protected fixture');
+    const pointer = join(primary, 'latest-complete.json');
+    const before = await readFile(pointer);
+    let captures = 0,
+      crypto = 0;
+    const failure = await runDurableCollection({
+      ...options,
+      async captureHeavy() {
+        captures++;
+      },
+      async crypt() {
+        crypto++;
+      },
+    }).catch((error) => error);
+    expect(failure.code).toBe('MYOTO_STALE_STAGING');
+    expect(collectionFailureMessage(failure)).not.toContain('private-fixture');
+    expect([captures, crypto]).toEqual([0, 0]);
+    expect(await readFile(file, 'utf8')).toBe('protected fixture');
+    expect(await readFile(pointer)).toEqual(before);
+    expect((await readLatestComplete(primary)).id).toBe(baseline.manifest);
+    for (const root of [primary, backup])
+      expect(await readdir(root)).not.toContain('collection-run.lock');
+  },
+);
+
+test('stops before capture if it cannot inspect the backup staging root', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  const options = durable({ crypt: fixtureCrypt });
+  const baseline = await runDurableCollection(options);
+  const inaccessible = new Error('synthetic restricted local path');
+  let captures = 0,
+    crypto = 0;
+  const failure = await runDurableCollection({
+    ...options,
+    openStagingRoot: (root) =>
+      root === backup ? Promise.reject(inaccessible) : opendir(root),
+    async captureHeavy() {
+      captures++;
+    },
+    async crypt() {
+      crypto++;
+    },
+  }).catch((error) => error);
+  expect(failure).toMatchObject({
+    code: 'MYOTO_STALE_STAGING',
+    cause: inaccessible,
+  });
+  expect(collectionFailureMessage(failure)).not.toContain(
+    'restricted local path',
+  );
+  expect([captures, crypto]).toEqual([0, 0]);
+  expect((await readLatestComplete(primary)).id).toBe(baseline.manifest);
+  for (const root of [primary, backup])
+    expect(await readdir(root)).not.toContain('collection-run.lock');
+});
+
+test('abort during staging inspection keeps cancellation and releases both leases', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  const stop = new AbortController(),
+    abort = new Error('Cancelled staging inspection');
+  let closed = false,
+    captures = 0;
+  await expect(
+    runDurableCollection({
+      ...durable({ crypt: fixtureCrypt }),
+      signal: stop.signal,
+      async openStagingRoot() {
+        return {
+          async *[Symbol.asyncIterator]() {
+            try {
+              stop.abort(abort);
+              yield { name: 'operator-notes' };
+            } finally {
+              closed = true;
+            }
+          },
+        };
+      },
+      async captureHeavy() {
+        captures++;
+      },
+    }),
+  ).rejects.toBe(abort);
+  expect(closed).toBe(true);
+  expect(captures).toBe(0);
+  for (const root of [primary, backup])
+    expect(await readdir(root)).not.toContain('collection-run.lock');
+});
+
+test('storage inspection is bounded and does not treat unrelated files as staging', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  await writeFile(join(primary, 'capture-notes.txt'), 'operators notes');
+  await writeFile(
+    join(backup, 'restore-staging-notes.txt.bak.unrelated'),
+    'unresolved',
+  );
+  // A reserved prefix is reserved even for regular files, irrespective of suffix.
+  const bad = join(backup, 'restore-staging-notes.txt.bak.unrelated');
+  await expect(
+    runDurableCollection(durable({ crypt: fixtureCrypt })),
+  ).rejects.toMatchObject({ code: 'MYOTO_STALE_STAGING' });
+  await unlink(bad);
+  const options = durable({ crypt: fixtureCrypt });
+  await expect(runDurableCollection(options)).resolves.toMatchObject({
+    status: 'complete',
+  });
+  let examined = 0,
+    closed = false,
+    captures = 0;
+  await expect(
+    runDurableCollection({
+      ...options,
+      async openStagingRoot() {
+        return {
+          async *[Symbol.asyncIterator]() {
+            try {
+              for (let i = 0; i < 4100; i++) {
+                examined++;
+                yield { name: 'normal-file-' + i };
+              }
+            } finally {
+              closed = true;
+            }
+          },
+        };
+      },
+      async captureHeavy() {
+        captures++;
+      },
+    }),
+  ).rejects.toMatchObject({ code: 'MYOTO_STALE_STAGING' });
+  expect([examined, closed, captures]).toEqual([4097, true, 0]);
+});
+
 test('an abandoned lease is not stolen and only operator removal permits recovery', async () => {
   await writePlan({ checkpointPerGeneration: true });
   await runDurableCollection(durable({ crypt: fixtureCrypt }));
@@ -993,6 +1138,21 @@ test.skipIf(process.platform === 'win32')(
     for (const directory of [primary, backup]) {
       await unlink(join(directory, 'collection-run.lock'));
     }
+    await expect(
+      runDurableCollection({
+        ...options,
+        async captureHeavy() {
+          started = true;
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'MYOTO_STALE_STAGING' });
+    expect(started).toBe(false);
+    expect((await readLatestComplete(primary)).id).toBe(baseline.manifest);
+    const abandoned = (await readdir(primary)).filter((name) =>
+      name.startsWith('capture-staging-'),
+    );
+    expect(abandoned).toHaveLength(1);
+    await rm(join(primary, abandoned[0]), { recursive: true });
     await expect(
       runDurableCollection({
         ...options,

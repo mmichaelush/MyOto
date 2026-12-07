@@ -163,6 +163,30 @@ async function requirePristineArchive(primary, backup, signal) {
   }
 }
 
+async function requireNoStaleStaging(roots, signal, openStagingRoot) {
+  for (const root of roots) {
+    signal?.throwIfAborted();
+    try {
+      const directory = await openStagingRoot(root);
+      let seen = 0;
+      // Directory iteration closes on exit. Never inspect or follow a child entry.
+      for await (const { name } of directory) {
+        signal?.throwIfAborted();
+        if (++seen > 4096 || /^(?:capture|restore)-staging-/i.test(name))
+          throw new Error(
+            'Protected staging is present or inspection is incomplete.',
+          );
+      }
+      signal?.throwIfAborted();
+    } catch (cause) {
+      signal?.throwIfAborted();
+      throw Object.assign(new Error(staleStagingWarning, { cause }), {
+        code: 'MYOTO_STALE_STAGING',
+      });
+    }
+  }
+}
+
 export async function runDurableCollection({
   fleet,
   planPath,
@@ -172,6 +196,7 @@ export async function runDurableCollection({
   capturePrivate = capturePrivateHistory,
   promote = promoteCollection,
   crypt = gpg,
+  openStagingRoot = opendir,
   removeRestoreStaging = (path) => rm(path, { recursive: true, force: true }),
   releaseRunLease = async ({ path, handle }) => {
     await handle.close();
@@ -230,6 +255,7 @@ export async function runDurableCollection({
       locks.push({ path, handle });
     }
     signal?.throwIfAborted();
+    await requireNoStaleStaging([primary, backup], signal, openStagingRoot);
     const baseline = await readLatestComplete(primary);
     if (!baseline) await requirePristineArchive(primary, backup, signal);
     const expectedKeys =
@@ -365,7 +391,11 @@ export async function runDurableCollection({
 const restoreStagingWarning =
   'Independent restore staging could not be removed. Stop and inspect the protected backup staging before retrying.';
 
+const staleStagingWarning =
+  'Protected collection staging remains or could not be verified. Collection stopped before accessing the source. Inspect both approved storage roots before retrying.';
+
 export function collectionFailureMessage(error) {
+  if (error?.code === 'MYOTO_STALE_STAGING') return staleStagingWarning;
   if (error?.code === 'MYOTO_RESTORE_STAGING_CLEANUP')
     return 'The pointer did not advance. ' + restoreStagingWarning;
   return error?.code === 'MYOTO_COMMIT_UNCERTAIN'
