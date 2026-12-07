@@ -106,3 +106,31 @@ test('accepts only the reviewed annual mileage aggregate layout', async () => {
   await put(name, header + ',"VIN"');
   expect(verify().stderr).toMatch(/identifier field/i);
 });
+
+test('accepts only the exact model shares aggregate export and columns', async () => {
+  const name = 'fleet/model-shares/counts.csv';
+  const header = [
+    'סוג במקור',
+    'קבוצה',
+    'מזהה דגם',
+    'שם',
+    'פעילים',
+    'מכנה במקור',
+    'נתח כשבר',
+    'מקור',
+    'גרסת מקור',
+    'צילום מצב',
+    'שורות מקור שהוחרגו',
+  ]
+    .map((column) => JSON.stringify(column))
+    .join(',');
+  await put(name, `\uFEFF${header}\r\n`);
+  expect(verify().status).toBe(0);
+  await put(name, `${header},"other"\r\n`);
+  expect(verify().stderr).toMatch(/unexpected model share aggregate columns/i);
+  await put(name, `${header},"VIN"\r\n`);
+  expect(verify().stderr).toMatch(/identifier field/i);
+  await put(name, header);
+  await put('fleet/model-shares/other.csv', header);
+  expect(verify().stderr).toMatch(/unexpected artifact path or type/i);
+});
