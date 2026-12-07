@@ -24,6 +24,19 @@ const textExtensions = new Set([
 ]);
 const aggregatePath =
   /^(?:(?:compare-models|engine-changes|engines|fleet|models|tires|vehicle-catalogs)\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.json|electric\/counts(?:-with-metadata)?\.csv|registrations\/20\d\d(?:-trend)?\.csv)$/;
+const annualMileageExport = 'fleet/mileage/annual-mileage.csv';
+const annualMileageHeader = [
+  'vehicle_type',
+  'calendar_year',
+  'total_million_km_rounded',
+  'average_thousand_km_per_vehicle_rounded',
+  'published_total_change_percent_2025_vs_2024',
+  'published_average_change_percent_2025_vs_2024',
+  'source_tables',
+  'source_methodology',
+]
+  .map((name) => JSON.stringify(name))
+  .join(',');
 const metadataExport = 'electric/counts-with-metadata.csv';
 const metadataHeader = [
   'מחוז',
@@ -75,6 +88,7 @@ async function walk(path = '') {
       !(
         staticExtensions.has(ext) ||
         aggregatePath.test(file) ||
+        file === annualMileageExport ||
         file === 'release.json'
       )
     ) {
@@ -108,6 +122,8 @@ async function walk(path = '') {
     ) {
       throw new Error('Vehicle identifier field in published data: ' + file);
     }
+    if (file === annualMileageExport && csvHeader !== annualMileageHeader)
+      throw new Error('Unexpected annual mileage aggregate columns.');
     if (file === metadataExport && csvHeader !== metadataHeader)
       throw new Error('Unexpected electric aggregate metadata columns.');
   }

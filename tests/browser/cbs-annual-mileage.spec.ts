@@ -46,3 +46,34 @@ test('shows sourced annual mileage tables in RTL at 320px without JavaScript', a
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(320);
 });
+
+test('hub and mileage link both ways and publish source rates in a no-JS CSV', async ({
+  page,
+}) => {
+  await page.goto('/MyOto/statistics/');
+  await page
+    .getByRole('link', { name: 'נסועה שנתית בישראל לפי סוג רכב' })
+    .click();
+  await expect(page).toHaveURL(/\/MyOto\/fleet\/mileage\/$/);
+  const csv = page.getByRole('link', { name: 'הורדת נתוני הנסועה כ־CSV' });
+  await expect(csv).toHaveAttribute('download', '');
+  const href = await csv.getAttribute('href');
+  if (!href) throw new Error('Missing CSV link');
+  const response = await page.request.get(href);
+  expect(response.ok()).toBe(true);
+  const lines = (await response.text()).trim().split(/\r?\n/);
+  expect(lines).toHaveLength(25);
+  expect(lines[0]).toContain('average_thousand_km_per_vehicle_rounded');
+  expect(lines[0]).toContain('published_average_change_percent_2025_vs_2024');
+  expect(lines[0]).toContain('total_million_km_rounded');
+  expect(lines.find((line) => line.includes('"רכב פרטי",2024,'))).toContain(
+    '"רכב פרטי",2024,54216,14.7,"","",',
+  );
+  expect(lines.find((line) => line.includes('"רכב פרטי",2025,'))).toContain(
+    '"רכב פרטי",2025,55776,14.7,2.9,-0.6,',
+  );
+  expect(lines[1]).toContain('27_26_330b.pdf#page=5');
+  expect(lines[1]).toContain('27_26_330b.pdf#page=1');
+  await page.getByRole('link', { name: 'מרכז סטטיסטיקות הרכב בישראל' }).click();
+  await expect(page).toHaveURL(/\/MyOto\/statistics\/$/);
+});

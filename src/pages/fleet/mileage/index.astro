@@ -37,7 +37,10 @@ const tables = [
   description="סך הנסועה השנתית והממוצע לרכב לפי סוג, בשנים 2023–2025, על בסיס פרסום הלמ״ס."
 >
   <section class="panel">
-    <a href={base + 'fleet/'}>חזרה לסטטיסטיקת כלי רכב</a>
+    <nav aria-label="ניווט סטטיסטיקות">
+      <a href={base + 'statistics/'}>מרכז סטטיסטיקות הרכב בישראל</a>·{' '}
+      <a href={base + 'fleet/'}>סטטיסטיקת כלי רכב</a>
+    </nav>
     <h1>נסועה שנתית בישראל לפי סוג רכב</h1>
     <p>
       מדדים מצרפיים לשנים <bdi dir="ltr">2023–2025</bdi>. הנתונים אינם קריאות
@@ -59,6 +62,9 @@ const tables = [
       הערכים בטבלאות מעוגלים. אחוזי השינוי מתייחסים ל־2025 לעומת 2024 ומובאים
       כפי שחושבו במקור, על סמך הערכים לפני עיגול.
     </p>
+    <a href={base + 'fleet/mileage/annual-mileage.csv'} download>
+      הורדת נתוני הנסועה כ־CSV
+    </a>
   </section>
   {tables.map(({ metric, title, format }) => (
     <section class="panel" aria-labelledby={metric}>

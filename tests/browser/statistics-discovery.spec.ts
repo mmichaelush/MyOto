@@ -26,7 +26,7 @@ test('the statistics directory can be discovered and navigated at 320px without 
     .evaluateAll((anchors) =>
       anchors.map((link) => (link as HTMLAnchorElement).href),
     );
-  expect(links).toHaveLength(7);
+  expect(links).toHaveLength(8);
   for (const url of links) {
     expect((await page.request.get(url)).status(), url).toBe(200);
   }
