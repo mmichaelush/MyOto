@@ -19,6 +19,7 @@ import { captureEngineObservations } from './capture-engine-observations.mjs';
 import { capturePrivateHistory } from './capture-private-history.mjs';
 import { assertOutsideGit } from './collection-journal.mjs';
 import {
+  CollectionCommitUncertainError,
   promoteCollection,
   readLatestComplete,
   verifyCollectionCopyIntegrity,
@@ -170,6 +171,10 @@ export async function runDurableCollection({
   capturePrivate = capturePrivateHistory,
   promote = promoteCollection,
   crypt = gpg,
+  releaseRunLease = async ({ path, handle }) => {
+    await handle.close();
+    await unlink(path);
+  },
   getDevice = async (path) => (await stat(path)).dev,
 }) {
   if (
@@ -208,6 +213,8 @@ export async function runDurableCollection({
   // This covers metadata checks, capture, verification and promotion together.
   const locks = [];
   let temporary;
+  let promoted = false;
+  let failed = false;
   try {
     for (const root of [primary, backup].sort()) {
       const path = join(root, 'collection-run.lock');
@@ -311,20 +318,27 @@ export async function runDurableCollection({
         }
       },
     });
+    promoted = true;
     return { status: 'complete', manifest: latest.id };
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
+    const cleanup = [];
     try {
       if (temporary) await rm(temporary, { recursive: true, force: true });
-    } finally {
-      await Promise.all(
-        locks.map(async ({ path, handle }) => {
-          try {
-            await handle.close();
-          } finally {
-            await unlink(path);
-          }
-        }),
-      );
+    } catch (error) {
+      cleanup.push(error);
+    }
+    const releases = await Promise.allSettled(
+      locks.map(async (lock) => releaseRunLease(lock)),
+    );
+    for (const release of releases)
+      if (release.status === 'rejected') cleanup.push(release.reason);
+    // Keep the original failure, including a possible visible logical commit.
+    if (!failed && cleanup.length) {
+      if (promoted) throw new CollectionCommitUncertainError(cleanup[0]);
+      throw cleanup[0];
     }
   }
 }
@@ -348,15 +362,17 @@ if (import.meta.main) {
     console.log(JSON.stringify({ status: result.status }));
   } catch (error) {
     console.error(
-      error?.code === 'MYOTO_PRIMARY_INTEGRITY'
-        ? 'Latest primary archive failed verification. Collection stopped; inspect both copies without replacing the current pointer.'
-        : error?.code === 'MYOTO_BACKUP_INTEGRITY'
-          ? 'Latest independent backup failed verification. Collection stopped; inspect the backup without replacing the current pointer.'
-          : error?.code === 'MYOTO_RECOVERY_REQUIRED'
-            ? 'The primary pointer is missing but archive history cannot be ruled out. Collection stopped; verify the backup and recover the pointer before retrying.'
-            : error?.code === 'MYOTO_SOURCE_REVISION_REGRESSED'
-              ? 'Provider revision predates the current collection. Collection stopped; verify the reported revision before retrying.'
-              : 'Durable collection stopped without promoting partial data.',
+      error?.code === 'MYOTO_COMMIT_UNCERTAIN'
+        ? 'A complete generation may already be visible. Stop and verify the pointer, both immutable copies and independent restore before retrying or handing off.'
+        : error?.code === 'MYOTO_PRIMARY_INTEGRITY'
+          ? 'Latest primary archive failed verification. Collection stopped; inspect both copies without replacing the current pointer.'
+          : error?.code === 'MYOTO_BACKUP_INTEGRITY'
+            ? 'Latest independent backup failed verification. Collection stopped; inspect the backup without replacing the current pointer.'
+            : error?.code === 'MYOTO_RECOVERY_REQUIRED'
+              ? 'The primary pointer is missing but archive history cannot be ruled out. Collection stopped; verify the backup and recover the pointer before retrying.'
+              : error?.code === 'MYOTO_SOURCE_REVISION_REGRESSED'
+                ? 'Provider revision predates the current collection. Collection stopped; verify the reported revision before retrying.'
+                : 'Durable collection stopped without promoting partial data.',
     );
     process.exitCode = stop.signal.aborted ? 130 : 1;
   } finally {

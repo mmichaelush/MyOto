@@ -1055,3 +1055,65 @@ test.skipIf(process.env.MYOTO_SYNTHETIC_STORAGE_BENCH !== '1')(
   },
   30_000,
 );
+
+test('reports uncertainty on post-commit lease cleanup and attempts both releases', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  let releases = 0;
+  await expect(
+    runDurableCollection(
+      durable({
+        crypt: fixtureCrypt,
+        async releaseRunLease({ path, handle }) {
+          releases++;
+          await handle.close();
+          if (path === join(primary, 'collection-run.lock'))
+            throw new Error('fixture lock cleanup failure');
+          await rm(path);
+        },
+      }),
+    ),
+  ).rejects.toMatchObject({ code: 'MYOTO_COMMIT_UNCERTAIN' });
+  expect(releases).toBe(2);
+  const visible = await readLatestComplete(primary);
+  for (const root of [primary, backup]) {
+    expect(await readdir(join(root, 'manifests'))).toContain(
+      visible.id + '.json',
+    );
+    expect(await readdir(join(root, 'objects'))).toContain(
+      visible.encrypted.sha256 + '.encrypted',
+    );
+  }
+  expect(await readdir(primary)).toContain('collection-run.lock');
+  expect(await readdir(backup)).not.toContain('collection-run.lock');
+  expect(
+    (await readdir(primary)).some((name) =>
+      name.startsWith('capture-staging-'),
+    ),
+  ).toBe(false);
+});
+
+test('retains the pre-commit error if a run lease also fails to clean up', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  const captureFailure = new Error('synthetic pre-commit failure');
+  let releases = 0;
+  await expect(
+    runDurableCollection(
+      durable({
+        async captureHeavy() {
+          throw captureFailure;
+        },
+        async releaseRunLease({ path, handle }) {
+          releases++;
+          await handle.close();
+          if (path === join(primary, 'collection-run.lock'))
+            throw new Error('synthetic secondary cleanup failure');
+          await rm(path);
+        },
+      }),
+    ),
+  ).rejects.toBe(captureFailure);
+  expect(releases).toBe(2);
+  expect(await readLatestComplete(primary)).toBeUndefined();
+  expect(await readdir(primary)).toContain('collection-run.lock');
+  expect(await readdir(backup)).not.toContain('collection-run.lock');
+});

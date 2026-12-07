@@ -347,3 +347,45 @@ test('refuses redirected artifact directories before creating a manifest', async
   await expect(promoteCollection(fixture)).rejects.toThrow('redirected paths');
   expect(await readLatestComplete(fixture.primary)).toBeUndefined();
 });
+
+test('distinguishes a failed pre-commit restore from a failed post-rename directory sync', async () => {
+  const fixture = await encryptedFixture();
+  const prior = await promoteCollection(fixture);
+  const capturedAt = '2026-12-04T02:00:00Z';
+  let syncs = 0;
+  const syncPublishedPointer = async () => {
+    syncs++;
+    throw new Error('fixture directory sync failure');
+  };
+  await expect(
+    promoteCollection({
+      ...fixture,
+      capturedAt,
+      syncPublishedPointer,
+      verifyRestore: async () => null,
+    }),
+  ).rejects.toThrow('plaintext checksum or schema');
+  expect(syncs).toBe(0);
+  expect(await readLatestComplete(fixture.primary)).toEqual(prior);
+  await expect(
+    promoteCollection({ ...fixture, capturedAt, syncPublishedPointer }),
+  ).rejects.toMatchObject({ code: 'MYOTO_COMMIT_UNCERTAIN' });
+  expect(syncs).toBe(1);
+  const visible = await readLatestComplete(fixture.primary);
+  expect(visible.capturedAt).toBe(capturedAt);
+  expect(visible.id).not.toBe(prior.id);
+  for (const root of [fixture.primary, fixture.backup]) {
+    expect((await readdir(join(root, 'manifests'))).sort()).toEqual(
+      [prior.id, visible.id].map((id) => id + '.json').sort(),
+    );
+    expect(await readdir(join(root, 'objects'))).toEqual([
+      visible.encrypted.sha256 + '.encrypted',
+    ]);
+  }
+  expect(
+    await verifyCollectionBackup({ ...fixture, manifestId: visible.id }),
+  ).toEqual(visible);
+  expect(await readdir(fixture.primary)).not.toContain(
+    'collection-promotion.lock',
+  );
+});

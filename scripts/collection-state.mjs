@@ -247,6 +247,17 @@ export async function inspectCollectionPlan({
   };
 }
 
+export class CollectionCommitUncertainError extends Error {
+  code = 'MYOTO_COMMIT_UNCERTAIN';
+
+  constructor(cause) {
+    super(
+      'The complete generation may be visible. Operator verification is required.',
+      { cause },
+    );
+  }
+}
+
 export async function promoteCollection({
   primary,
   backup,
@@ -260,6 +271,7 @@ export async function promoteCollection({
   signal,
   device = defaultDevice,
   capacity = defaultCapacity,
+  syncPublishedPointer = syncDirectory,
 }) {
   signal?.throwIfAborted();
   const sourcePlan = normalizedSourcePlan(receipt.sources);
@@ -296,6 +308,8 @@ export async function promoteCollection({
 
   const lockPath = join(roots[0], 'collection-promotion.lock');
   const lock = await open(lockPath, 'wx', 0o600);
+  let published = false;
+  let failed = false;
   try {
     const latest = await readLatestComplete(roots[0]);
     collectionChanges(latest, sourcePlan);
@@ -380,16 +394,27 @@ export async function promoteCollection({
       // Atomic commit point: cancellation before this check keeps the prior baseline.
       signal?.throwIfAborted();
       await rename(temporary, join(roots[0], point));
-      await syncDirectory(roots[0]);
+      published = true;
+      await syncPublishedPointer(roots[0]);
     } finally {
-      await unlink(temporary).catch((error) => {
-        if (error.code !== 'ENOENT') throw error;
-      });
+      // Before the visible commit, preserving the failure takes precedence.
+      if (!published) await unlink(temporary).catch(() => {});
     }
     return manifest;
+  } catch (error) {
+    failed = true;
+    if (published) throw new CollectionCommitUncertainError(error);
+    throw error;
   } finally {
-    await lock.close();
-    await unlink(lockPath);
+    try {
+      await lock.close();
+      await unlink(lockPath);
+    } catch (error) {
+      if (!failed) {
+        if (published) throw new CollectionCommitUncertainError(error);
+        throw error;
+      }
+    }
   }
 }
 
