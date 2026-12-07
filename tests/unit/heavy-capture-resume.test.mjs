@@ -27,7 +27,10 @@ import {
   promoteCollection,
   readLatestComplete,
 } from '../../scripts/collection-state.mjs';
-import { runDurableCollection } from '../../scripts/run-durable-collection.mjs';
+import {
+  collectionFailureMessage,
+  runDurableCollection,
+} from '../../scripts/run-durable-collection.mjs';
 import { prepareCollectionWarehouse } from '../../scripts/prepare-collection-warehouse.mjs';
 import { ingest, openWarehouse } from '../../scripts/warehouse/warehouse.mjs';
 import resources from '../../src/data/resources.json' with { type: 'json' };
@@ -704,6 +707,101 @@ test.skipIf(process.env.MYOTO_TEST_GPG !== '1')(
     const result = await runDurableCollection(durable());
     expect(result.status).toBe('complete');
     expect((await readLatestComplete(primary)).id).toBe(result.manifest);
+  },
+);
+
+test.each(['decrypt', 'validation', 'checksum', 'cleanup-only'])(
+  'keeps the prior generation when independent restore staging cleanup fails after %s',
+  async (mode) => {
+    await writePlan({ checkpointPerGeneration: true });
+    const options = durable({ crypt: fixtureCrypt });
+    await runDurableCollection(options);
+    const pointer = join(primary, 'latest-complete.json');
+    const before = await readFile(pointer);
+    const manifestsBefore = await Promise.all(
+      [primary, backup].map(async (root) =>
+        (await readdir(join(root, 'manifests'))).sort(),
+      ),
+    );
+    const decryptError = new Error('synthetic private path /restore/decrypted');
+    const cleanupError = new Error('synthetic private path /backup/cleanup');
+    const attempted = [];
+    const released = [];
+    let decrypts = 0;
+    let captures = 0;
+
+    const failure = await runDurableCollection({
+      ...options,
+      captureHeavy(args) {
+        captures++;
+        return capture(provider({ changed: true }).fetcher, args);
+      },
+      async crypt(args, passphrase) {
+        await fixtureCrypt(args, passphrase);
+        if (!args.includes('--decrypt')) return;
+        decrypts++;
+        if (mode === 'decrypt') throw decryptError;
+        if (mode === 'validation')
+          await writeFile(args[args.indexOf('--output') + 1], 'not JSON');
+        if (mode === 'checksum') {
+          const restored = args[args.indexOf('--output') + 1];
+          await writeFile(restored, (await readFile(restored, 'utf8')) + ' ');
+        }
+      },
+      async removeRestoreStaging(path) {
+        attempted.push(path);
+        throw cleanupError;
+      },
+      async releaseRunLease({ path, handle }) {
+        released.push(path);
+        await handle.close();
+        await unlink(path);
+      },
+    }).catch((error) => error);
+
+    expect(failure).toBeInstanceOf(AggregateError);
+    expect(failure.code).toBe('MYOTO_RESTORE_STAGING_CLEANUP');
+    if (mode === 'validation') {
+      expect(failure.cause).toBeInstanceOf(SyntaxError);
+      expect(failure.errors).toEqual([failure.cause, cleanupError]);
+    } else if (mode === 'checksum') {
+      expect(failure.cause.message).toBe(
+        'Restored snapshot did not match its plaintext checksum or schema.',
+      );
+      expect(failure.errors).toEqual([failure.cause, cleanupError]);
+    } else {
+      expect(failure.cause).toBe(
+        mode === 'decrypt' ? decryptError : cleanupError,
+      );
+      expect(failure.errors).toEqual(
+        mode === 'decrypt' ? [decryptError, cleanupError] : [cleanupError],
+      );
+    }
+    const message = collectionFailureMessage(failure);
+    expect(message).toContain('The pointer did not advance.');
+    expect(message).toContain(
+      'inspect the protected backup staging before retrying',
+    );
+    expect(message).not.toMatch(/synthetic private|\/backup|\/restore/);
+    expect(captures).toBe(1);
+    expect(decrypts).toBe(1);
+    expect(attempted).toHaveLength(1);
+    expect(released).toHaveLength(2);
+    expect(await readFile(pointer)).toEqual(before);
+    expect(
+      await Promise.all(
+        [primary, backup].map(async (root) =>
+          (await readdir(join(root, 'manifests'))).sort(),
+        ),
+      ),
+    ).toEqual(manifestsBefore);
+    expect(await readdir(attempted[0])).toContain('current.json');
+    expect(
+      (await readdir(primary)).filter((name) => /lock|staging/.test(name)),
+    ).toEqual([]);
+    expect((await readdir(backup)).filter((name) => /lock/.test(name))).toEqual(
+      [],
+    );
   },
 );
 

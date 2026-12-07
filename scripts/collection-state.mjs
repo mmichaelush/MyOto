@@ -194,8 +194,7 @@ export async function readLatestComplete(root) {
   return value;
 }
 
-async function validateRestore(path, manifest, verifyRestore) {
-  const verification = await verifyRestore(path, manifest);
+export function assertRestoreEvidence(verification, manifest) {
   if (
     verification?.plaintextSha256 !== manifest.plaintextSha256 ||
     verification?.schemaVersion !== manifest.schemaVersion ||
@@ -204,6 +203,10 @@ async function validateRestore(path, manifest, verifyRestore) {
     throw new Error(
       'Restored snapshot did not match its plaintext checksum or schema.',
     );
+}
+
+async function validateRestore(path, manifest, verifyRestore) {
+  assertRestoreEvidence(await verifyRestore(path, manifest), manifest);
 }
 
 async function defaultDevice(root) {

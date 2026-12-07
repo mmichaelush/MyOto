@@ -20,6 +20,7 @@ import { capturePrivateHistory } from './capture-private-history.mjs';
 import { assertOutsideGit } from './collection-journal.mjs';
 import {
   CollectionCommitUncertainError,
+  assertRestoreEvidence,
   promoteCollection,
   readLatestComplete,
   verifyCollectionCopyIntegrity,
@@ -171,6 +172,7 @@ export async function runDurableCollection({
   capturePrivate = capturePrivateHistory,
   promote = promoteCollection,
   crypt = gpg,
+  removeRestoreStaging = (path) => rm(path, { recursive: true, force: true }),
   releaseRunLease = async ({ path, handle }) => {
     await handle.close();
     await unlink(path);
@@ -303,6 +305,7 @@ export async function runDurableCollection({
       async verifyRestore(backupAsset, manifest) {
         signal?.throwIfAborted();
         const staging = await mkdtemp(join(backup, 'restore-staging-'));
+        const failures = [];
         try {
           await chmod(staging, 0o700);
           const path = join(staging, filename);
@@ -312,9 +315,25 @@ export async function runDurableCollection({
             staging,
           );
           signal?.throwIfAborted();
-          return await collectionEvidence(fleet, path, manifest);
+          const evidence = await collectionEvidence(fleet, path, manifest);
+          // Verify before cleanup so a cleanup failure cannot hide a checksum failure.
+          assertRestoreEvidence(evidence, manifest);
+          return evidence;
+        } catch (error) {
+          failures.push(error);
+          throw error;
         } finally {
-          await rm(staging, { recursive: true, force: true });
+          try {
+            await removeRestoreStaging(staging);
+          } catch (error) {
+            failures.push(error);
+            throw Object.assign(
+              new AggregateError(failures, restoreStagingWarning, {
+                cause: failures[0],
+              }),
+              { code: 'MYOTO_RESTORE_STAGING_CLEANUP' },
+            );
+          }
         }
       },
     });
@@ -343,6 +362,25 @@ export async function runDurableCollection({
   }
 }
 
+const restoreStagingWarning =
+  'Independent restore staging could not be removed. Stop and inspect the protected backup staging before retrying.';
+
+export function collectionFailureMessage(error) {
+  if (error?.code === 'MYOTO_RESTORE_STAGING_CLEANUP')
+    return 'The pointer did not advance. ' + restoreStagingWarning;
+  return error?.code === 'MYOTO_COMMIT_UNCERTAIN'
+    ? 'A complete generation may already be visible. Stop and verify the pointer, both immutable copies and independent restore before retrying or handing off.'
+    : error?.code === 'MYOTO_PRIMARY_INTEGRITY'
+      ? 'Latest primary archive failed verification. Collection stopped; inspect both copies without replacing the current pointer.'
+      : error?.code === 'MYOTO_BACKUP_INTEGRITY'
+        ? 'Latest independent backup failed verification. Collection stopped; inspect the backup without replacing the current pointer.'
+        : error?.code === 'MYOTO_RECOVERY_REQUIRED'
+          ? 'The primary pointer is missing but archive history cannot be ruled out. Collection stopped; verify the backup and recover the pointer before retrying.'
+          : error?.code === 'MYOTO_SOURCE_REVISION_REGRESSED'
+            ? 'Provider revision predates the current collection. Collection stopped; verify the reported revision before retrying.'
+            : 'Durable collection stopped without promoting partial data.';
+}
+
 if (import.meta.main) {
   const stop = new AbortController();
   const cancel = () => stop.abort(new Error('Collection interrupted.'));
@@ -361,19 +399,7 @@ if (import.meta.main) {
     // Do not publish private paths, identifiers, data or low-level provider errors.
     console.log(JSON.stringify({ status: result.status }));
   } catch (error) {
-    console.error(
-      error?.code === 'MYOTO_COMMIT_UNCERTAIN'
-        ? 'A complete generation may already be visible. Stop and verify the pointer, both immutable copies and independent restore before retrying or handing off.'
-        : error?.code === 'MYOTO_PRIMARY_INTEGRITY'
-          ? 'Latest primary archive failed verification. Collection stopped; inspect both copies without replacing the current pointer.'
-          : error?.code === 'MYOTO_BACKUP_INTEGRITY'
-            ? 'Latest independent backup failed verification. Collection stopped; inspect the backup without replacing the current pointer.'
-            : error?.code === 'MYOTO_RECOVERY_REQUIRED'
-              ? 'The primary pointer is missing but archive history cannot be ruled out. Collection stopped; verify the backup and recover the pointer before retrying.'
-              : error?.code === 'MYOTO_SOURCE_REVISION_REGRESSED'
-                ? 'Provider revision predates the current collection. Collection stopped; verify the reported revision before retrying.'
-                : 'Durable collection stopped without promoting partial data.',
-    );
+    console.error(collectionFailureMessage(error));
     process.exitCode = stop.signal.aborted ? 130 : 1;
   } finally {
     process.off('SIGINT', cancel);
