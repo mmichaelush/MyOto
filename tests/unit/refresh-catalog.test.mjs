@@ -91,10 +91,11 @@ globalThis.fetch = async (url) => {
   const params = url.searchParams;
   if (url.pathname.endsWith('/package_show')) {
     return { ok: true, json: async () => ({ success: true, result: {
-      resources: ['counts', 'details'].map((id) => ({ id, last_modified: '${revision}' }))
+      resources: ['counts', 'details'].map((id) => ({ id, last_modified: process.env.SYNTHETIC_CKAN_REVISION || '${revision}' }))
     } }) };
   }
   assert.equal(url.pathname, '/api/3/action/datastore_search');
+  assert.notEqual(process.env.SYNTHETIC_CKAN_METADATA_ONLY, '1', 'Unchanged revision fetched source rows');
   const id = params.get('resource_id');
   const fields = params.get('fields').split(',');
   const offset = Number(params.get('offset'));
@@ -126,14 +127,40 @@ globalThis.fetch = async (url) => {
 };
 `,
     );
-    const refresh = () =>
-      promisify(execFile)(process.execPath, [
-        '--import',
-        join(fixture, 'mock-ckan.mjs'),
-        join(fixture, 'scripts', 'refresh.mjs'),
-        '--skip-unchanged',
-      ]);
-    const refreshResult = await refresh();
+    const refresh = ({
+      skip = true,
+      metadataOnly = false,
+      source = revision,
+    } = {}) =>
+      promisify(execFile)(
+        process.execPath,
+        [
+          '--import',
+          join(fixture, 'mock-ckan.mjs'),
+          join(fixture, 'scripts', 'refresh.mjs'),
+          ...(skip ? ['--skip-unchanged'] : []),
+        ],
+        {
+          env: {
+            ...process.env,
+            SYNTHETIC_CKAN_REVISION: source,
+            SYNTHETIC_CKAN_METADATA_ONLY: metadataOnly ? '1' : '0',
+          },
+        },
+      );
+    const frozen = JSON.parse(await readFile(output, 'utf8'));
+    for (const marker of [undefined, 1]) {
+      const unchanged = JSON.stringify({
+        ...frozen,
+        catalogProjection: marker,
+      });
+      await writeFile(output, unchanged);
+      expect((await refresh({ metadataOnly: true })).stdout.trim()).toBe(
+        'Catalog source revisions are unchanged',
+      );
+      expect(await readFile(output, 'utf8')).toBe(unchanged);
+    }
+    const refreshResult = await refresh({ skip: false });
     expect(
       JSON.parse(refreshResult.stdout.trim().split('\n').at(-1)),
     ).toMatchObject({
@@ -146,7 +173,7 @@ globalThis.fetch = async (url) => {
       ({ id }) => id === 'P/1/0/2020',
     ).variants;
     expect(catalog.catalogSchema).toBe(3);
-    expect(catalog.catalogProjection).toBe(2);
+    expect(catalog.catalogProjection).toBe(1);
     expect(variants).toEqual([
       [
         'Confirmed',
@@ -185,9 +212,18 @@ globalThis.fetch = async (url) => {
         .find(({ name }) => name === 'Maker 1')
         .models[0].records.find(({ id }) => id === 'P/1/1/2020').variants,
     ).toEqual([['Unrelated model code', null, null, null, { wltpCo2: 103 }]]);
-    expect((await refresh()).stdout.trim()).toBe(
-      'Catalog source revisions are unchanged',
-    );
+    const changedRevision = '2025-01-02';
+    const drift = await refresh({ source: changedRevision });
+    expect(drift.stdout).toContain('Starting a new CKAN revision');
+    expect(JSON.parse(await readFile(output, 'utf8')).generation).toEqual({
+      modelCounts: changedRevision,
+      modelDetails: changedRevision,
+    });
+    expect(
+      (
+        await refresh({ source: changedRevision, metadataOnly: true })
+      ).stdout.trim(),
+    ).toBe('Catalog source revisions are unchanged');
   } finally {
     await rm(fixture, { force: true, recursive: true });
   }

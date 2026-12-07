@@ -16,8 +16,8 @@ const cache = new URL('../.astro/catalog-cache/', import.meta.url);
 const endpoint = 'https://data.gov.il/api/3/action/';
 const limit = 5000;
 const catalogSchema = 3;
-// Rebuild on source projection changes without bumping the consumer schema.
-const catalogProjection = 2;
+// Advance the projection marker only with a separately approved backfill.
+const catalogProjection = 1;
 const keyFields = ['sug_degem', 'tozeret_cd', 'degem_cd', 'shnat_yitzur'];
 const projections = {
   modelCounts: [
@@ -117,9 +117,13 @@ if (process.argv.includes('--skip-unchanged')) {
   const existing = await read(output).catch((error) => {
     if (error.code !== 'ENOENT') throw error;
   });
+  // The committed schema-3 catalog predates the projection marker. A
+  // missing marker is compatible with the deferred projection, not drift.
+  const previousProjection =
+    existing?.catalogProjection === undefined ? 1 : existing.catalogProjection;
   if (
     existing?.catalogSchema === catalogSchema &&
-    existing.catalogProjection === catalogProjection &&
+    previousProjection === catalogProjection &&
     JSON.stringify(existing.generation) === JSON.stringify(generation)
   ) {
     console.log('Catalog source revisions are unchanged');

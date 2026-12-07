@@ -1,0 +1,174 @@
+---
+import Site from '../layouts/Site.astro';
+import { maxPurchaseAmount } from '../domain/purchase-budget';
+import '../styles/catalog.css';
+const base = import.meta.env.BASE_URL;
+const expenses = [
+  ['inspection', 'בדיקה לפני הקנייה'],
+  ['transfer', 'העברת בעלות'],
+  ['repairs', 'טיפול או תיקונים מיידיים'],
+  ['other', 'הוצאות מיידיות נוספות'],
+] as const;
+---
+
+<Site title="מחשבון תקציב לקניית רכב">
+  <section class="panel catalog-heading">
+    <h1>מחשבון תקציב לקניית רכב</h1>
+    <p>
+      בדקו כמה נשאר ממסגרת התקציב למחיר הרכב אחרי הוצאות הקנייה המיידיות.
+      הסכומים בשקלים ובהתאם להזנה שלכם בלבד. אין כאן אומדן שווי לרכב או חישוב של
+      עלויות שוטפות.
+    </p>
+    <form id="purchase-budget" hidden>
+      <label class="control">
+        תקציב כולל לקנייה בש״ח
+        <input
+          class="text-input"
+          id="purchase-limit"
+          type="number"
+          inputmode="decimal"
+          min="0.01"
+          max={maxPurchaseAmount}
+          step="0.01"
+          required
+        />
+      </label>
+      <fieldset>
+        <legend>הוצאות מיידיות בש״ח</legend>
+        <p>שדה ריק נספר כאפס. הזינו רק סכומים ששייכים לתקציב הזה.</p>
+        <div class="grid-data">
+          {expenses.map(([id, label]) => (
+            <label class="control">
+              {label}
+              <input
+                class="text-input"
+                data-expense
+                id={'purchase-' + id}
+                type="number"
+                inputmode="decimal"
+                min="0"
+                max={maxPurchaseAmount}
+                step="0.01"
+              />
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <label class="control">
+        מחיר מבוקש בש״ח (לא חובה)
+        <input
+          class="text-input"
+          id="purchase-asking"
+          type="number"
+          inputmode="decimal"
+          min="0"
+          max={maxPurchaseAmount}
+          step="0.01"
+        />
+      </label>
+      <button type="submit">חישוב תקציב לקנייה</button>
+    </form>
+    <p id="purchase-inactive" class="muted">
+      לחישוב נדרש JavaScript בדפדפן.
+    </p>
+    <p id="purchase-status" role="status"></p>
+    <dl id="purchase-results" class="grid-data" hidden></dl>
+    <p>
+      הסכומים לא נשמרים באתר ולא נשלחים ממנו.
+      <a href={base + 'buying-guide/'}>רשימת בדיקות לפני הקנייה</a> ·
+      <a href={base + 'vehicle-cost/'}>השוואת עלויות שנתיות בנפרד</a>
+    </p>
+  </section>
+</Site>
+
+<script>
+  import { purchaseAmount, purchaseBudget } from '../domain/purchase-budget';
+  import { element } from '../ui/dom';
+  const form = document.querySelector<HTMLFormElement>('#purchase-budget')!;
+  const limit = document.querySelector<HTMLInputElement>('#purchase-limit')!;
+  const asking = document.querySelector<HTMLInputElement>('#purchase-asking')!;
+  const expenses = Array.from(
+    form.querySelectorAll<HTMLInputElement>('[data-expense]'),
+  );
+  const status = document.querySelector<HTMLElement>('#purchase-status')!;
+  const results =
+    document.querySelector<HTMLDListElement>('#purchase-results')!;
+  const money = new Intl.NumberFormat('he-IL', {
+    style: 'currency',
+    currency: 'ILS',
+  });
+  const format = (agorot: number) => money.format(agorot / 100);
+
+  form.addEventListener('input', () => {
+    results.hidden = true;
+    status.textContent = '';
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const budget = purchaseAmount(limit.value);
+    const enteredExtras = expenses.map((input) =>
+      purchaseAmount(input.value || '0'),
+    );
+    const price =
+      asking.value === '' ? undefined : purchaseAmount(asking.value);
+    if (
+      budget === null ||
+      budget === 0 ||
+      enteredExtras.some((amount) => amount === null) ||
+      price === null
+    ) {
+      status.textContent =
+        'הזינו סכום תקין בשקלים עם לכל היותר שתי ספרות אחרי הנקודה.';
+      results.hidden = true;
+      return;
+    }
+
+    const answer = purchaseBudget(
+      budget,
+      enteredExtras.map((amount) => amount ?? 0),
+      price,
+    );
+    const rows: [string, number][] = [
+      ['הוצאות מיידיות', answer.extra],
+      ['תקציב שנותר למחיר הרכב', answer.forCar],
+    ];
+    if (answer.includingAsking !== null) {
+      rows.push(['סך הקנייה לפי המחיר המבוקש', answer.includingAsking]);
+    }
+    results.replaceChildren(
+      ...rows.map(([label, amount]) => {
+        const row = element('div');
+        row.append(element('dt', label), element('dd', format(amount)));
+        return row;
+      }),
+    );
+    results.hidden = false;
+    status.textContent =
+      answer.balance !== null
+        ? answer.balance < 0
+          ? `חריגה מהתקציב לפי המחיר המבוקש: ${format(-answer.balance)}.`
+          : answer.balance === 0
+            ? 'המחיר המבוקש וההוצאות מנצלים בדיוק את כל התקציב.'
+            : `יתרה בתקציב לפי המחיר המבוקש: ${format(answer.balance)}.`
+        : answer.extraShortfall > 0
+          ? `ההוצאות המיידיות לבדן חורגות מהתקציב ב־${format(answer.extraShortfall)}.`
+          : `תקציב שנותר למחיר הרכב: ${format(answer.forCar)}.`;
+  });
+  form.hidden = false;
+  document.querySelector<HTMLElement>('#purchase-inactive')!.hidden = true;
+</script>
+
+<style>
+  #purchase-budget {
+    margin-block: 1rem;
+  }
+  fieldset {
+    margin-block: 1rem;
+    min-inline-size: 0;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+  }
+  button {
+    margin-block-start: 1rem;
+  }
+</style>
