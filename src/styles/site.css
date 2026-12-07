@@ -84,7 +84,11 @@ a {
   font-size: 1.55rem;
   text-decoration: none;
 }
-.brand-mark {
+/* Decorative only: the visible brand text is still the link's name. */
+.site-header .brand::before,
+.site-footer .brand::before {
+  content: '';
+  background: url('../../public/myoto.svg?no-inline') center / contain no-repeat;
   flex: none;
   inline-size: 2.1rem;
   block-size: 2.1rem;
