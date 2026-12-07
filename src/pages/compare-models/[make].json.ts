@@ -28,6 +28,15 @@ export const GET: APIRoute = ({ props }) => {
                     .map(String),
                 ),
               ].sort((a, b) => a.localeCompare(b, 'he', { numeric: true }));
+            const safety = specs
+              .map(([, , , , extra]) => extra?.safety)
+              .filter(
+                (level) =>
+                  typeof level === 'number' &&
+                  Number.isInteger(level) &&
+                  level >= 0 &&
+                  level <= 8,
+              );
             const cohort = cohorts[`${make.id}/${model.id}/${year}`];
             const sample = cohort?.mileage;
             const engineRows = new Map<
@@ -66,7 +75,8 @@ export const GET: APIRoute = ({ props }) => {
                       : undefined,
                   ),
                 ),
-                safety: labels(specs.map(([, , , , extra]) => extra?.safety)),
+                safety: labels(safety),
+                safetyCoverage: { known: safety.length, total: specs.length },
                 engines: [...engineRows]
                   .sort(([a], [b]) => a.localeCompare(b, 'en'))
                   .map(([code, entry]) => ({

@@ -18,6 +18,12 @@ const change = new Intl.NumberFormat('en', {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
 });
+const share = new Intl.NumberFormat('he-IL', {
+  style: 'percent',
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const [nationalMileage, ...mileageCategories] = annualMileageByType;
 const tables = [
   {
     metric: 'totalMillionKm',
@@ -34,7 +40,7 @@ const tables = [
 
 <Site
   title="נסועה שנתית בישראל לפי סוג רכב"
-  description="סך הנסועה השנתית והממוצע לרכב לפי סוג, בשנים 2023–2025, על בסיס פרסום הלמ״ס."
+  description="סך הנסועה השנתית, הנתח מסך הנסועה והממוצע לרכב לפי סוג, בשנים 2023–2025, על בסיס פרסום הלמ״ס."
 >
   <section class="panel">
     <nav aria-label="ניווט סטטיסטיקות">
@@ -112,6 +118,53 @@ const tables = [
       </div>
     </section>
   ))}
+  <section class="panel" aria-labelledby="mileage-share">
+    <h2 id="mileage-share">נתח מסך הנסועה בישראל לפי סוג רכב</h2>
+    <p>
+      זהו חלקו של כל סוג רכב מסך הקילומטרים בשנה, לא חלקו ממספר כלי הרכב ולא
+      הנסועה הממוצעת לרכב. המכנה הוא הסך הארצי שפרסמה הלמ״ס בלוח ג׳ לאותה שנה,
+      ולא סכום הקטגוריות. האחוזים מחושבים מנתונים מעוגלים, ולכן סכומם לא בהכרח
+      שווה ל־100%.
+    </p>
+    <p>
+      בקובץ ה־CSV אפשר לשחזר את הנתח: מחלקים את סך הנסועה של סוג הרכב בסך הנסועה
+      בשורת ״כלל כלי הרכב״ לאותה שנה ומכפילים ב־100.
+    </p>
+    <div
+      class="table-scroll"
+      role="region"
+      aria-labelledby="mileage-share"
+      tabindex="0"
+    >
+      <table aria-labelledby="mileage-share">
+        <thead>
+          <tr>
+            <th scope="col">סוג רכב</th>
+            {annualMileageYears.map((year) => (
+              <th scope="col">{year}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {mileageCategories.map(({ type, totalMillionKm }) => (
+            <tr>
+              <th scope="row">{type}</th>
+              {annualMileageYears.map((_, index) => (
+                <td>
+                  <bdi dir="ltr">
+                    {share.format(
+                      totalMillionKm[index] /
+                        nationalMileage.totalMillionKm[index],
+                    )}
+                  </bdi>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
 </Site>
 
 <style>

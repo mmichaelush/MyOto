@@ -27,6 +27,7 @@ export function ownershipCost(
   years: number,
   purchase: number,
   resale: number,
+  annualDistance: number,
 ) {
   if (
     ![annual, purchase, resale].every(
@@ -41,5 +42,13 @@ export function ownershipCost(
   const depreciation = purchase - resale;
   const total = operating + depreciation;
   if (!Number.isFinite(total)) return;
-  return { operating, depreciation, total };
+  const periodDistance = annualDistance * years;
+  const rate = periodDistance > 0 ? total / periodDistance : undefined;
+  const perKilometer =
+    Number.isFinite(periodDistance) &&
+    rate !== undefined &&
+    Number.isFinite(rate)
+      ? rate
+      : undefined;
+  return { operating, depreciation, total, perKilometer };
 }

@@ -218,3 +218,68 @@ test('changing one model year does not discard another unresolved engine', async
   expect(params.get('engine-b')).toBe('4A91');
   expect(params.get('engine-c')).toBe('G4LA');
 });
+
+test('qualifies model-year safety levels by the available specification coverage in UI and CSV', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  const comparison =
+    '/MyOto/compare-models/?a=toyota%2Fauris%2F2017&b=toyota%2Fcorolla%2F2021&c=mitsubishi%2Flancer%2F2010';
+  const label = 'רמות אבזור בטיחותי במפרטי השנתון';
+  await page.goto(comparison);
+  const safety = page.getByRole('row', { name: new RegExp(label) });
+  const expected = [
+    'רמות שנצפו: 1 (1 מתוך 5 מפרטים)',
+    'רמות שנצפו: 1 · 2 (22 מתוך 22 מפרטים)',
+    'לא נמצאה רמה במפרטים (0 מתוך 9 מפרטים)',
+  ];
+  await expect(safety.getByRole('cell')).toHaveText(expected);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'הורדת השוואה כ־CSV' }).click();
+  const stream = await (await pending).createReadStream();
+  const decoder = new TextDecoder();
+  let csv = '';
+  for await (const chunk of stream!) {
+    csv += decoder.decode(chunk, { stream: true });
+  }
+  csv += decoder.decode();
+  const safetyCsv = csv.split(/\r?\n/).find((line) => line.includes(label));
+  expect(safetyCsv).toBe(
+    [label, ...expected].map((cell) => `"${cell}"`).join(','),
+  );
+
+  await page.goto(comparison + '&engine-b=2ZR');
+  await expect(safety.getByRole('cell')).toHaveText([
+    expected[0],
+    'אין נתון לקוד המנוע שנבחר',
+    expected[2],
+  ]);
+});
+
+test('an old shard remains unqualified while an explicit level zero is displayed', async ({
+  page,
+}) => {
+  await page.route('**/compare-models/toyota.json', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    delete json.auris['2017'].safetyCoverage;
+    // The current snapshot has no level-zero examples.
+    json.corolla['2021'].safety = ['0'];
+    json.corolla['2021'].safetyCoverage = { known: 1, total: 22 };
+    await route.fulfill({ response, json });
+  });
+  await page.goto(
+    '/MyOto/compare-models/?a=toyota%2Fauris%2F2017&b=toyota%2Fcorolla%2F2021',
+  );
+  const safety = page.getByRole('row', {
+    name: /רמות אבזור בטיחותי במפרטי השנתון/,
+  });
+  await expect(safety.getByRole('cell')).toHaveText([
+    'אין נתוני כיסוי',
+    'רמות שנצפו: 0 (1 מתוך 22 מפרטים)',
+  ]);
+});

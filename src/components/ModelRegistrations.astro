@@ -1,5 +1,6 @@
 ﻿---
-import { count } from '../data/catalog';
+import { catalog, count } from '../data/catalog';
+import { modelRegistrationComparison } from '../domain/model-registration-comparison';
 import { registrations } from '../data/registrations';
 import { resources } from '../data/sources';
 
@@ -8,6 +9,31 @@ interface Props {
 }
 const { path } = Astro.props;
 const rows = registrations.modelMonths[path]?.slice().reverse();
+const comparison = modelRegistrationComparison(
+  registrations,
+  catalog.updatedAt,
+  path,
+);
+const monthName = new Intl.DateTimeFormat('he-IL', {
+  month: 'long',
+  timeZone: 'UTC',
+});
+const changeFormat = new Intl.NumberFormat('he-IL', {
+  style: 'percent',
+  maximumFractionDigits: 2,
+  signDisplay: 'exceptZero',
+});
+const snapshotDate = comparison
+  ? new Intl.DateTimeFormat('he-IL', {
+      dateStyle: 'long',
+      timeZone: 'UTC',
+    }).format(new Date(registrations.fetchedAt))
+  : null;
+function periodLabel(year: number, months: number) {
+  const january = monthName.format(Date.UTC(year, 0, 1));
+  const last = monthName.format(Date.UTC(year, months - 1, 1));
+  return (months === 1 ? january : january + '–' + last) + ' ' + year;
+}
 const date = new Intl.DateTimeFormat('he-IL', {
   month: 'long',
   year: 'numeric',
@@ -27,6 +53,40 @@ const date = new Intl.DateTimeFormat('he-IL', {
         הספירה כוללת רשומות עם קוד דגם ששויך לדגם זה ללא חפיפה בקטלוג. החודש הוא
         חודש העלייה לכביש לפי מקור הרישום.
       </p>
+      {comparison ? (
+        <section aria-labelledby="model-registration-comparison-title">
+          <h3 id="model-registration-comparison-title">
+            השוואה לאותה תקופה בשנה הקודמת
+          </h3>
+          <p>
+            {periodLabel(comparison.year, comparison.closedMonths)}:{' '}
+            <strong>
+              <bdi>{count.format(comparison.current)}</bdi>
+            </strong>
+            {' · '}
+            {periodLabel(comparison.year - 1, comparison.closedMonths)}:{' '}
+            <strong>
+              <bdi>{count.format(comparison.prior)}</bdi>
+            </strong>
+            {' · שינוי: '}
+            <strong>
+              <bdi>{changeFormat.format(comparison.change)}</bdi>
+            </strong>
+          </p>
+          <p class="muted">
+            נספרו רישומים חדשים ששויכו לדגם באמצעות קוד דגם, בחודשים סגורים עם
+            שורות לדגם בשתי התקופות. המכנה לשינוי הוא מספר הרישומים ששויכו באותה
+            תקופה בשנה הקודמת. רישומים ללא שיוך אינם כלולים; זה אינו נתון מכירות
+            או נתון על צי הרכב. צילום המקור:{' '}
+            <time datetime={registrations.fetchedAt}>{snapshotDate}</time>.
+          </p>
+        </section>
+      ) : (
+        <p class="muted">
+          לא ניתן להציג השוואה לתקופה מקבילה בלי כיסוי מלא של החודשים הסגורים
+          ולפחות 100 רישומים משויכים בכל תקופה.
+        </p>
+      )}
       <details>
         <summary>הצגת החודשים הזמינים</summary>
         <div
