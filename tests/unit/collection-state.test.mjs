@@ -117,6 +117,38 @@ test('checks the concurrent peak and keeps the headroom on both volumes', () => 
   );
 });
 
+test('a second fleet on the same physical pair must budget against fresh free space', () => {
+  const measured = {
+    primary: { volumeBytes: 100, availableBytes: 64 },
+    backup: { volumeBytes: 100, availableBytes: 62 },
+  };
+  const heavy = {
+    remainingJournalBytes: 12,
+    normalizedOutputBytes: 12,
+    encryptedOutputBytes: 10,
+    backupRestoreBytes: 20,
+  };
+  const privateFleet = {
+    remainingJournalBytes: 8,
+    normalizedOutputBytes: 8,
+    encryptedOutputBytes: 9,
+    backupRestoreBytes: 20,
+  };
+  // Independent assessments of the same initial free space both pass.
+  expect(collectionBudget({ ...measured, ...heavy }).ready).toBe(true);
+  expect(collectionBudget({ ...measured, ...privateFleet }).ready).toBe(true);
+  // The first fleet retained 10 bytes of ciphertext on each volume.
+  const afterHeavy = {
+    primary: { ...measured.primary, availableBytes: 54 },
+    backup: { ...measured.backup, availableBytes: 52 },
+  };
+  expect(collectionBudget({ ...afterHeavy, ...privateFleet })).toMatchObject({
+    ready: false,
+    primary: { peakBytes: 25, reserveBytes: 30, ready: false },
+    backup: { peakBytes: 29, reserveBytes: 30, ready: false },
+  });
+});
+
 test('the read-only plan surfaces a shared volume without writing a snapshot', async () => {
   const primary = join(directory, 'primary');
   const backup = join(directory, 'backup');

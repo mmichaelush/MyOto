@@ -59,6 +59,34 @@ The runner writes transient plaintext only under the approved encrypted volumes.
 
 Hosted scheduled and dry-run jobs only perform a bounded, read-only three-request metadata preflight. A manual capture run uses only the filesystem check in that hosted preflight so every provider attempt for the capture is instead charged by the durable runner. Durable capture requires an explicit manual capture on the default branch, both `ENGINE_CAPTURE_APPROVED` and `ENGINE_DURABLE_RUNNER_APPROVED`, and the protected `myoto-private-collection` environment and a dedicated isolated runner. Do **not** register a general-purpose or public pull-request runner for this job. Restrict runner access to this approved default-branch workflow, verify environment review/branch policies and encrypted persistent mounts, and configure the environment-level plan root and passphrase only after the owner approves the destinations. If that isolation cannot be enforced, run the collector locally and leave hosted acquisition disabled.
 
+When heavy and private roots share either physical volume, reserve applies to
+the volume, not the directory. The hosted capture matrix permits only one
+fleet job at a time; each adapter reads the actual free space again after
+metered source discovery and before opening or resuming its row journal.
+Retained files from the first fleet therefore reduce what the second can use.
+A readiness failure stops that fleet before downloading rows; metadata
+requests already made are still charged. Do not use two separate successful
+estimates taken before either job as evidence that both can fit.
+
+A failed capture job (including a reported uncertain promotion) cancels any
+queued peer in the same hosted matrix run. This is not a guarantee about
+cancellation or timeout behavior, nor a lock across later workflow runs. Do
+not rerun a failed job or dispatch another capture after an uncertain outcome
+until the operator has verified the pointer, both immutable copies and an
+independent restore, and resolved any leftover leases and staging as described
+above. Scheduled and manual dry-run preflight and synthetic PR recovery
+validation are unchanged.
+
+The matrix limit is not an inter-process or cross-repository volume lock.
+For local capture, assign one operator to the shared physical pair, run one
+fleet at a time, verify successful completion and cleanup, and remeasure
+actual free space including retained, interrupted and temporary files before
+launching the other fleet. Keep other capture, restore, warehouse import and
+compaction jobs off those volumes during the run. After a failed or uncertain
+run, resolve its pointer, staging and leases before any further work on the
+pair; do not clear space by deleting retained evidence. Separate directory
+leases cannot enforce this procedure when the directories differ.
+
 The workflow does not upload snapshots or automatically propose aggregates. Historical 80-day artifacts are not a durable baseline or an authorization to restore old data. A new independently verified snapshot can establish a baseline; any earlier artifact migration or publication is a separate reviewed operation. The existing offline comparators remain available against approved restored inputs.
 
 Routine CI uses synthetic pages, restart/limit/schema checks and authenticated encrypted restore fixtures for both heavy JSON and private SQLite. The collection-only pull-request job sets `MYOTO_TEST_GPG=1` to require a real GPG round trip for both formats with generated throwaway passphrases, with no provider data or secrets. Any host that denies the GPG agent socket cannot verify that gate locally. Production activation still requires an independent physical-storage decision, representative peak measurements (including loaded heavy JSON memory, SQLite compaction, retained generations and restore), and a successful GPG restore of a representative production-format capture on the approved host. No live capture or storage activation is implied by tests.

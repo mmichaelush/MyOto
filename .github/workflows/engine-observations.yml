@@ -39,7 +39,7 @@ jobs:
     environment: myoto-private-collection
     timeout-minutes: 120
     strategy:
-      fail-fast: false
+      fail-fast: true
       max-parallel: 1
       matrix:
         fleet: [heavy, private]
