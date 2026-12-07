@@ -74,6 +74,22 @@ const metadataHeader = [
 ]
   .map((name) => `"${name}"`)
   .join(',');
+const modelShareExport = 'fleet/model-shares/counts.csv';
+const modelShareHeader = [
+  'סוג במקור',
+  'קבוצה',
+  'מזהה דגם',
+  'שם',
+  'פעילים',
+  'מכנה במקור',
+  'נתח כשבר',
+  'מקור',
+  'גרסת מקור',
+  'צילום מצב',
+  'שורות מקור שהוחרגו',
+]
+  .map((name) => JSON.stringify(name))
+  .join(',');
 const credential =
   /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{15,}|(?:AKIA|ASIA)[A-Z0-9]{16}|sk-(?:proj-)?[A-Za-z0-9_-]{24,})\b|\bhttps?:\/\/[^\s:@/]+:[^\s@/]+@[^\s/]+/;
 const identifier =
@@ -105,6 +121,7 @@ async function walk(path = '') {
     if (
       !entry.isFile() ||
       !(
+        file === modelShareExport ||
         staticExtensions.has(ext) ||
         aggregatePath.test(file) ||
         file === annualMileageExport ||
@@ -151,6 +168,8 @@ async function walk(path = '') {
       throw new Error('Unexpected specification coverage aggregate columns.');
     if (file === metadataExport && csvHeader !== metadataHeader)
       throw new Error('Unexpected electric aggregate metadata columns.');
+    if (file === modelShareExport && csvHeader !== modelShareHeader)
+      throw new Error('Unexpected model share aggregate columns.');
   }
 }
 
