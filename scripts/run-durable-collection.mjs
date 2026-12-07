@@ -21,7 +21,7 @@ import { assertOutsideGit } from './collection-journal.mjs';
 import {
   promoteCollection,
   readLatestComplete,
-  verifyCollectionBackupIntegrity,
+  verifyCollectionCopyIntegrity,
 } from './collection-state.mjs';
 import resources from '../src/data/resources.json' with { type: 'json' };
 
@@ -233,26 +233,32 @@ export async function runDurableCollection({
         .join(',') !== expectedKeys
     )
       throw new Error('Collection roots must be dedicated to a single fleet.');
-    async function verifyPreviousBackup() {
+    async function verifyPreviousCopy(root, isPrimary) {
       try {
-        await verifyCollectionBackupIntegrity({
-          backup,
+        await verifyCollectionCopyIntegrity({
+          root,
           manifestId: baseline?.id,
           signal,
         });
       } catch (cause) {
         signal?.throwIfAborted();
+        const role = isPrimary ? 'primary' : 'independent backup';
         throw Object.assign(
-          new Error('Latest independent backup integrity check failed.', {
-            cause,
-          }),
-          { code: 'MYOTO_BACKUP_INTEGRITY' },
+          new Error(`Latest ${role} integrity check failed.`, { cause }),
+          {
+            code: isPrimary
+              ? 'MYOTO_PRIMARY_INTEGRITY'
+              : 'MYOTO_BACKUP_INTEGRITY',
+          },
         );
       }
     }
-    // Do not spend source allowance or start staging if recovery of the
-    // previous generation already fails its independent ciphertext check.
-    if (baseline) await verifyPreviousBackup();
+    // A complete pointer is not proof that two good copies still exist.
+    // Check both while holding the run locks, before staging or any source call.
+    if (baseline) {
+      await verifyPreviousCopy(primary, true);
+      await verifyPreviousCopy(backup, false);
+    }
     temporary = await mkdtemp(join(primary, 'capture-staging-'));
     await chmod(temporary, 0o700);
     const filename = fleet === 'private' ? 'current.sqlite' : 'current.json';
@@ -268,7 +274,7 @@ export async function runDurableCollection({
           });
     signal?.throwIfAborted();
     if (result.status === 'unchanged') {
-      if (!baseline) await verifyPreviousBackup();
+      if (!baseline) await verifyPreviousCopy(backup, false);
       return { status: 'unchanged' };
     }
     const handoff = JSON.parse(
@@ -342,13 +348,15 @@ if (import.meta.main) {
     console.log(JSON.stringify({ status: result.status }));
   } catch (error) {
     console.error(
-      error?.code === 'MYOTO_BACKUP_INTEGRITY'
-        ? 'Latest independent backup failed verification. Collection stopped; inspect the backup without replacing the current pointer.'
-        : error?.code === 'MYOTO_RECOVERY_REQUIRED'
-          ? 'The primary pointer is missing but archive history cannot be ruled out. Collection stopped; verify the backup and recover the pointer before retrying.'
-          : error?.code === 'MYOTO_SOURCE_REVISION_REGRESSED'
-            ? 'Provider revision predates the current collection. Collection stopped; verify the reported revision before retrying.'
-            : 'Durable collection stopped without promoting partial data.',
+      error?.code === 'MYOTO_PRIMARY_INTEGRITY'
+        ? 'Latest primary archive failed verification. Collection stopped; inspect both copies without replacing the current pointer.'
+        : error?.code === 'MYOTO_BACKUP_INTEGRITY'
+          ? 'Latest independent backup failed verification. Collection stopped; inspect the backup without replacing the current pointer.'
+          : error?.code === 'MYOTO_RECOVERY_REQUIRED'
+            ? 'The primary pointer is missing but archive history cannot be ruled out. Collection stopped; verify the backup and recover the pointer before retrying.'
+            : error?.code === 'MYOTO_SOURCE_REVISION_REGRESSED'
+              ? 'Provider revision predates the current collection. Collection stopped; verify the reported revision before retrying.'
+              : 'Durable collection stopped without promoting partial data.',
     );
     process.exitCode = stop.signal.aborted ? 130 : 1;
   } finally {

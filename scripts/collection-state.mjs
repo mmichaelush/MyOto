@@ -393,27 +393,31 @@ export async function promoteCollection({
   }
 }
 
-export async function verifyCollectionBackupIntegrity({
-  backup,
+export async function verifyCollectionCopyIntegrity({
+  root,
   manifestId,
   signal,
 }) {
   if (!hashPattern.test(manifestId))
     throw new Error('Invalid snapshot manifest ID.');
   const manifest = JSON.parse(
-    await readFile(join(backup, 'manifests', manifestId + '.json'), {
+    await readFile(join(root, 'manifests', manifestId + '.json'), {
       encoding: 'utf8',
       signal,
     }),
   );
   verifyManifest(manifest, manifestId);
-  const asset = join(
-    backup,
-    'objects',
-    manifest.encrypted.sha256 + '.encrypted',
-  );
+  const asset = join(root, 'objects', manifest.encrypted.sha256 + '.encrypted');
   await verifyFile(asset, manifest.encrypted, signal);
   return { manifest, asset };
+}
+
+export async function verifyCollectionBackupIntegrity({
+  backup,
+  manifestId,
+  signal,
+}) {
+  return verifyCollectionCopyIntegrity({ root: backup, manifestId, signal });
 }
 
 export async function verifyCollectionBackup({

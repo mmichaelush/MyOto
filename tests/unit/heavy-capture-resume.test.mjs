@@ -434,6 +434,74 @@ test('promotes encrypted fixture only after a format-verified independent restor
   expect((await readLatestComplete(primary)).id).toBe(result.manifest);
 });
 
+test.each([
+  ['manifests', '.json', 'missing'],
+  ['manifests', '.json', 'corrupted'],
+  ['objects', '.encrypted', 'missing'],
+  ['objects', '.encrypted', 'corrupted'],
+])(
+  'does not collect when the primary %s copy (%s) is %s',
+  async (folder, extension, problem) => {
+    await writePlan({ checkpointPerGeneration: true });
+    const options = durable({ crypt: fixtureCrypt });
+    await runDurableCollection(options);
+    const baseline = await readLatestComplete(primary);
+    const pointer = join(primary, 'latest-complete.json');
+    const before = await readFile(pointer);
+    const filename =
+      (folder === 'manifests' ? baseline.id : baseline.encrypted.sha256) +
+      extension;
+    const asset = join(primary, folder, filename);
+    const backupFiles = [
+      join(backup, 'manifests', baseline.id + '.json'),
+      join(backup, 'objects', baseline.encrypted.sha256 + '.encrypted'),
+    ];
+    const backupBefore = await Promise.all(
+      backupFiles.map((path) => readFile(path)),
+    );
+    const tampered = await readFile(asset);
+    if (problem === 'missing') {
+      await unlink(asset);
+    } else {
+      // A same-length corruption must be detected even when byte count agrees.
+      tampered[0] ^= 255;
+      await writeFile(asset, tampered);
+    }
+
+    const calls = [];
+    await expect(
+      runDurableCollection({
+        ...options,
+        async captureHeavy() {
+          calls.push('capture');
+          return { status: 'unchanged' };
+        },
+        async crypt() {
+          calls.push('crypt');
+        },
+        async promote() {
+          calls.push('promote');
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'MYOTO_PRIMARY_INTEGRITY' });
+    expect(calls).toEqual([]);
+    expect(await readFile(pointer)).toEqual(before);
+    expect(
+      await Promise.all(backupFiles.map((path) => readFile(path))),
+    ).toEqual(backupBefore);
+    if (problem === 'missing') {
+      await expect(readFile(asset)).rejects.toMatchObject({ code: 'ENOENT' });
+    } else {
+      expect(await readFile(asset)).toEqual(tampered);
+    }
+    for (const directory of [primary, backup]) {
+      expect(
+        (await readdir(directory)).filter((name) => /lock|staging/.test(name)),
+      ).toEqual([]);
+    }
+  },
+);
+
 test.each(['manifest missing', 'ciphertext missing', 'ciphertext corrupted'])(
   'unchanged heavy source fails closed when the independent backup is %s',
   async (problem) => {
