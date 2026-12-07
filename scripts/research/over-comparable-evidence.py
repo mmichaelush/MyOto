@@ -1,7 +1,7 @@
 """Normalize the local July–December comparable table, never a test-date feed."""
 
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 import re
 
 
@@ -18,6 +18,32 @@ FROM comparable_fact
 WHERE july_reported_latest_test_value_km IS DISTINCT FROM december_reported_latest_test_value_km
    OR value_difference_km IS DISTINCT FROM 0
 """
+
+
+QUALITY_FLAGS = (
+    "observation_order_not_established",
+    "source_delta_conflict",
+    "lower_later_value_requires_review",
+    "lower_comparison_value_with_unresolved_order",
+    "reported_serial_conflict",
+    "reported_first_registration_conflict",
+    "reported_first_registration_label_conflict",
+    "registration_after_observation",
+    "july_provider_capture_utc_day_differs",
+    "july_provider_capture_day_unavailable",
+)
+COUNTER_KEYS = ("increases", "decreases", "zero", "skipped_unchanged_rows", *QUALITY_FLAGS)
+MICROSECONDS_PER_DAY = 86_400_000_000
+UNIX_EPOCH = date(1970, 1, 1)
+
+
+def provider_utc_day(capture_us):
+    if capture_us is None:
+        return None
+    try:
+        return UNIX_EPOCH + timedelta(days=capture_us // MICROSECONDS_PER_DAY)
+    except OverflowError:
+        return None
 
 
 def exact_day(value):
@@ -63,11 +89,23 @@ def normalized_pair(row):
         )
     if engine == "different_reported_nonblank_serial":
         flags.append("reported_serial_conflict")
-    if registration == "different" or (
-        registered_july is not None and registered_december is not None
-        and registered_july != registered_december
-    ):
+    registration_days = (optional_day(registered_july), optional_day(registered_december))
+    dated_registration = (
+        "missing" if None in registration_days
+        else "equal" if registration_days[0] == registration_days[1]
+        else "different"
+    )
+    if dated_registration == "different":
         flags.append("reported_first_registration_conflict")
+    if registration != dated_registration:
+        flags.append("reported_first_registration_label_conflict")
+    # The provider timestamp is capture metadata. A day difference flags a
+    # disagreement with the reported observation, not the measurement date.
+    capture_day = provider_utc_day(capture_us)
+    if capture_day is None:
+        flags.append("july_provider_capture_day_unavailable")
+    elif capture_day != july:
+        flags.append("july_provider_capture_utc_day_differs")
     if any(
         d is not None and d > observed
         for d, observed in ((registered_july, july), (registered_december, december))
@@ -120,7 +158,8 @@ def analyze(connection, emit):
     if source_rows != source_exact_plate_keys:
         raise ValueError("expected non-null unique exact plate keys in comparable_fact")
     cursor = connection.execute(QUERY)
-    summary = Counter(
+    summary = Counter(dict.fromkeys(COUNTER_KEYS, 0))
+    summary.update(
         source_rows=source_rows,
         source_exact_plate_keys=source_exact_plate_keys,
         candidate_rows=0,
@@ -133,4 +172,5 @@ def analyze(connection, emit):
             summary["decreases" if delta < 0 else "increases" if delta > 0 else "zero"] += 1
             summary.update(evidence["quality_flags"])
             emit(evidence)
+    summary["skipped_unchanged_rows"] = source_rows - summary["candidate_rows"]
     return dict(summary)

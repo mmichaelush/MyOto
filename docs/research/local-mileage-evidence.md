@@ -155,4 +155,17 @@ stops the audit or extract without modifying the DuckDB input. Padded aliases
 are not merged. The summary separates full source rows and exact plate keys
 from candidate rows; none of these counts proves distinct vehicle identities.
 Unchanged pairs are skipped unless the source delta contradicts the values.
+The summary reports skipped unchanged rows and keeps quality flag counters even
+when they are zero. The counters describe emitted comparisons only; an invalid
+input contract still fails without a partial export.
+
+For comparisons, the supplied registration label and both typed dates are
+preserved. Disagreement with the label is flagged separately from two differing
+dates. The July provider timestamp is converted only to its UTC capture day; a
+difference from the supplied observation day is a review flag, not a changed
+observation or measurement day. Missing or unrepresentable capture time is
+reported as unavailable. The December capture manifest is external to this
+table, which contains no row-level source editions, verified measurement dates
+or direct VIN.
+
 The test data for this adapter is synthetic; no real records accompany the code.
