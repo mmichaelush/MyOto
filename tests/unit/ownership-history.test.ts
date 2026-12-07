@@ -6,7 +6,8 @@ import {
   ownershipPeriodLabel,
   parseOwnershipPeriod,
 } from '../../src/domain/ownership-history';
-import { buildReport } from '../../src/domain/report';
+import type { Row } from '../../src/data/types';
+import { buildReport, type Report } from '../../src/domain/report';
 import { vehicleTimeline } from '../../src/domain/vehicle-timeline';
 import { vehicleViewModel } from '../../src/presentation/vehicle-view-model';
 
@@ -129,4 +130,143 @@ test('keeps table and timeline order on partial, plate-only inactive reports', (
   expect(timeline.map((row) => row.slice(0, 2))).toEqual(
     table.rows.slice(0, 4).map((row) => row.slice(0, 2)),
   );
+});
+
+function chronologyReport(
+  registry: Row = {
+    rishum_rishon_dt: '2020-07-10',
+    moed_aliya_lakvish: '2020-06',
+  },
+  early = '2019-Q4',
+): Report {
+  const reply = (...rows: Row[]) => ({
+    rows,
+    fetchedAt: now.toISOString(),
+    durationMs: 0,
+  });
+  return {
+    ...buildReport(
+      '0123456',
+      'registration',
+      {
+        private_cars_1: reply(registry),
+        history_1: reply({ kilometer_test_aharon: 12345 }),
+        history_2: reply(
+          { baalut_dt: early, baalut: 'השכרה' },
+          { baalut_dt: '2021-Q1', baalut: 'פרטי' },
+        ),
+      },
+      true,
+    ),
+    status: 'listed',
+  };
+}
+
+test('retains pre-registration ownership evidence without promoting it to a vehicle fact', () => {
+  const listed = chronologyReport();
+  const view = vehicleViewModel(listed, now);
+  expect(
+    view.tables.find(({ id }) => id === 'ownership-history')?.rows,
+  ).toContainEqual([
+    'אוקטובר–דצמבר 2019',
+    'השכרה',
+    '—',
+    expect.stringContaining('חשד לסתירה'),
+  ]);
+  expect(JSON.stringify(view.sections)).not.toContain('first-ownership');
+  expect(vehicleTimeline(listed, now).some((row) => row[1] === 'השכרה')).toBe(
+    false,
+  );
+  expect(exportOwnershipPeriods(listed, now)).toContainEqual({
+    raw: '2019-Q4',
+    ownershipType: 'השכרה',
+    precision: 'quarter',
+    earliest: '2019-10-01',
+    latest: '2019-12-31',
+    status: 'chronology-suspect',
+    identity: 'plate-only',
+  });
+  expect(listed.odometer).toEqual([
+    { kilometers: 12345, engineMatched: false },
+  ]);
+});
+
+const chronologyControls: { label: string; registry: Row; early: string }[] = [
+  {
+    label: 'only registration known',
+    registry: { rishum_rishon_dt: '2020-07-10' },
+    early: '2019-Q4',
+  },
+  {
+    label: 'overlap with first-road month',
+    registry: {
+      rishum_rishon_dt: '2020-07-10',
+      moed_aliya_lakvish: '2020-06',
+    },
+    early: '2020-Q2',
+  },
+  {
+    label: 'equal endpoint and road entry',
+    registry: {
+      rishum_rishon_dt: '2020-07-10',
+      moed_aliya_lakvish: '2020-06-30',
+    },
+    early: '2020-Q2',
+  },
+  {
+    label: 'personal import',
+    registry: {
+      rishum_rishon_dt: '2020-07-10',
+      moed_aliya_lakvish: '2020-06',
+      sug_yevu: 'יבוא אישי',
+    },
+    early: '2019-Q4',
+  },
+];
+
+test.each(chronologyControls)(
+  'keeps plate evidence reported, not suspect with $label',
+  ({ registry, early }) => {
+    const report = chronologyReport(registry, early);
+    expect(exportOwnershipPeriods(report, now)).toContainEqual(
+      expect.objectContaining({
+        raw: early,
+        status: 'reported',
+        identity: 'plate-only',
+      }),
+    );
+    expect(vehicleTimeline(report, now).some((row) => row[1] === 'השכרה')).toBe(
+      true,
+    );
+  },
+);
+
+test('does not flag from conflicting or partial registry evidence', () => {
+  const baseline = chronologyReport();
+  for (const report of [
+    {
+      ...baseline,
+      fields: {
+        ...baseline.fields,
+        rishum_rishon_dt: {
+          ...baseline.fields.rishum_rishon_dt,
+          conflicting: true,
+        },
+      },
+    },
+    {
+      ...baseline,
+      sources: {
+        ...baseline.sources,
+        private_cars_1: {
+          ...baseline.sources.private_cars_1!,
+          issue: 'incomplete' as const,
+        },
+      },
+    },
+  ]) {
+    expect(exportOwnershipPeriods(report, now)).toContainEqual(
+      expect.objectContaining({ raw: '2019-Q4', status: 'reported' }),
+    );
+  }
 });

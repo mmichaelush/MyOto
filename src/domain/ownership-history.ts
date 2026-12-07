@@ -1,4 +1,6 @@
 import type { Row, Scalar } from '../data/types';
+import { registryVehicleDateBounds } from './inspection-date';
+import type { Report } from './report';
 
 type Precision = 'year' | 'quarter' | 'month' | 'day';
 export type OwnershipPeriod =
@@ -119,6 +121,42 @@ export function ownershipHistory(rows: readonly Row[], now = new Date()) {
   return events.sort((a, b) => order(b) - order(a));
 }
 
+// Ownership rows identify a plate, not a chassis. Only flag dates wholly
+// before both credible registry facts, not an overlap or a single early date.
+function ownershipChronologyBounds(report: Report, today: Date) {
+  const id = report.identity;
+  if (
+    report.domain !== 'registration' ||
+    id !== 'private_cars_1' ||
+    report.status !== 'listed' ||
+    !report.sources[id] ||
+    report.sources[id].issue ||
+    report.separated.includes(id) ||
+    report.unverified.includes(id) ||
+    report.sources.personalImport?.rows.length ||
+    String(report.fields.sug_yevu?.chosen.value ?? '').includes('אישי')
+  )
+    return [];
+  return registryVehicleDateBounds(report, today);
+}
+
+export function reportedOwnershipHistory(report: Report, today = new Date()) {
+  const bounds = ownershipChronologyBounds(report, today);
+  return ownershipHistory(report.ownership, today).map((event) => ({
+    ...event,
+    chronologySuspect:
+      event.period.valid &&
+      !event.future &&
+      bounds.length === 2 &&
+      bounds.every(
+        (bound) =>
+          bound !== undefined &&
+          event.period.valid &&
+          event.period.latest < bound,
+      ),
+  }));
+}
+
 type OwnershipEvent = ReturnType<typeof ownershipHistory>[number];
 
 export function ownershipOverlap(a: OwnershipEvent, b: OwnershipEvent) {
@@ -147,14 +185,32 @@ export function ownershipGap(a: OwnershipEvent, next?: OwnershipEvent) {
   return low === high ? String(low) : low + '–' + high;
 }
 
-export function exportOwnershipPeriods(rows: readonly Row[]) {
-  return ownershipHistory(rows).map(({ row, period, future }) => ({
+export function exportOwnershipPeriods(
+  source: readonly Row[] | Report,
+  today = new Date(),
+) {
+  function isReport(input: typeof source): input is Report {
+    return !Array.isArray(input);
+  }
+  const events = isReport(source)
+    ? reportedOwnershipHistory(source, today)
+    : ownershipHistory(source, today).map((event) => ({
+        ...event,
+        chronologySuspect: false,
+      }));
+  return events.map(({ row, period, future, chronologySuspect }) => ({
     raw: period.raw,
     ownershipType: row.baalut ?? null,
     precision: period.valid ? period.precision : null,
     earliest: period.valid ? utcDay(period.earliest) : null,
     latest: period.valid ? utcDay(period.latest) : null,
-    status: future ? 'future' : period.valid ? 'reported' : 'invalid',
+    status: chronologySuspect
+      ? 'chronology-suspect'
+      : future
+        ? 'future'
+        : period.valid
+          ? 'reported'
+          : 'invalid',
     identity: 'plate-only',
   }));
 }

@@ -1,9 +1,15 @@
 import { resources } from '../data/sources';
 import type { Scalar } from '../data/types';
 import { dateLabel, dateOrder } from './format';
-import { ownershipHistory, ownershipPeriodLabel } from './ownership-history';
+import {
+  reportedOwnershipHistory,
+  ownershipPeriodLabel,
+} from './ownership-history';
 import type { Report } from './report';
-import { registryInspectionEvidence } from './inspection-date';
+import {
+  registryInspectionEvidence,
+  registryVehicleDateBounds,
+} from './inspection-date';
 
 const datedFields = [
   ['rishum_rishon_dt', 'רישום ראשון'],
@@ -39,25 +45,9 @@ export function reportedInspectionEvidence(
   // imports. Flag only a test before both reliable bounds in the identity
   // registry. Compare month precision to its earliest possible day without
   // displaying or exporting the inferred day.
-  const beforeBoth = (
-    ['rishum_rishon_dt', 'moed_aliya_lakvish'] as const
-  ).every((field) => {
-    const anchor = report.fields[field];
-    if (
-      !anchor ||
-      anchor.conflicting ||
-      anchor.chosen.source !== report.identity ||
-      anchor.chosen.confidence !== 'registry'
-    )
-      return false;
-    const text = calendarValue(String(anchor.chosen.value).trim());
-    const month = /^(\d{4})-?(\d{2})$/.exec(text);
-    const bound = registryInspectionEvidence(
-      month ? `${month[1]}-${month[2]}-01` : text,
-      today,
-    );
-    return bound.kind === 'occurred' && evidence.order < bound.order;
-  });
+  const beforeBoth = registryVehicleDateBounds(report, today).every(
+    (bound) => bound !== undefined && evidence.order < bound,
+  );
   return beforeBoth
     ? { ...evidence, kind: 'chronology-conflict' as const }
     : evidence;
@@ -86,9 +76,9 @@ export function vehicleTimeline(report: Report, today = new Date()) {
   }
 
   // Ownership records are keyed by plate and may share the same reported period.
-  const ownership = ownershipHistory(report.ownership, today).flatMap(
-    ({ period, future, type }) =>
-      period.valid && !future
+  const ownership = reportedOwnershipHistory(report, today).flatMap(
+    ({ period, future, type, chronologySuspect }) =>
+      period.valid && !future && !chronologySuspect
         ? [
             {
               order: period.earliest,

@@ -1,4 +1,5 @@
 import type { Scalar } from '../data/types';
+import type { Report } from './report';
 
 const localCalendar = new Intl.DateTimeFormat('sv-SE', {
   year: 'numeric',
@@ -34,4 +35,32 @@ export function registryInspectionEvidence(value: Scalar, now = new Date()) {
     date: dayText,
     order: parsed.valueOf(),
   } as const;
+}
+
+// The two bounds represent different facts. Neither is an ownership record;
+// the first possible day of a partial bound is only used for comparison.
+export function registryVehicleDateBounds(
+  report: Pick<Report, 'fields' | 'identity'>,
+  today: Date,
+) {
+  return (['rishum_rishon_dt', 'moed_aliya_lakvish'] as const).map((field) => {
+    const anchor = report.fields[field];
+    if (
+      !report.identity ||
+      !anchor ||
+      anchor.conflicting ||
+      anchor.chosen.source !== report.identity ||
+      anchor.chosen.confidence !== 'registry'
+    )
+      return undefined;
+    const text = String(anchor.chosen.value ?? '')
+      .trim()
+      .replace(/^(\d{4})-(\d)$/, '$1-0$2');
+    const month = /^(\d{4})-?(\d{2})$/.exec(text);
+    const bound = registryInspectionEvidence(
+      month ? `${month[1]}-${month[2]}-01` : text,
+      today,
+    );
+    return bound.kind === 'occurred' ? bound.order : undefined;
+  });
 }

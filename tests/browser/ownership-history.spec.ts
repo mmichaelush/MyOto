@@ -97,3 +97,71 @@ test('keeps the same ownership periods and uncertainty in the report and exports
     latest: '2023-03-31',
   });
 });
+
+test('warns on a plate-only ownership quarter wholly before both registry dates', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.route(
+    (url) =>
+      url.origin === 'https://data.gov.il' &&
+      url.pathname === '/api/3/action/datastore_search',
+    (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const resource = params.get('resource_id');
+      const rows =
+        resource === resources.private_cars_1.id
+          ? [
+              {
+                tozeret_nm: 'יצרן לדוגמה',
+                kinuy_mishari: 'דגם בדיקה',
+                moed_aliya_lakvish: '2020-6',
+                rishum_rishon_dt: '2020-07-10',
+              },
+            ]
+          : resource === resources.history_2.id
+            ? [
+                { baalut_dt: 201912, baalut: 'השכרה' },
+                { baalut_dt: 202201, baalut: 'פרטי' },
+              ]
+            : [];
+      const filters = JSON.parse(params.get('filters') ?? '{}');
+      return route.fulfill({
+        headers: { 'access-control-allow-origin': '*' },
+        json: {
+          success: true,
+          result: { records: rows.map((row) => ({ ...row, ...filters })) },
+        },
+      });
+    },
+  );
+  await page.goto('/MyOto/?search=0123456');
+  const ownership = page.getByRole('region', { name: 'היסטוריית בעלויות' });
+  const suspect = ownership.getByRole('row').filter({ hasText: 'השכרה' });
+  await expect(suspect).toContainText('אוקטובר–דצמבר 2019');
+  await expect(suspect).toContainText('חשד לסתירה בתאריכים או בזהות');
+  await expect(
+    page.getByText('סוג הבעלות ברישום המוקדם ביותר במקור', { exact: true }),
+  ).toHaveCount(0);
+  await page.locator('#vehicle-timeline summary').click();
+  const timeline = page.getByRole('region', { name: 'אירועים מתועדים' });
+  await expect(timeline).toContainText('פרטי');
+  await expect(timeline).not.toContainText('אוקטובר–דצמבר 2019');
+  await page.getByText('עוד פעולות', { exact: true }).click();
+  const csvDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV', exact: true }).click();
+  const csv = await downloadText(await csvDownload);
+  expect(csv).toContain('חשד לסתירה בתאריכים או בזהות');
+  const jsonDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'JSON', exact: true }).click();
+  const json = JSON.parse(await downloadText(await jsonDownload));
+  expect(json.ownershipPeriods).toContainEqual(
+    expect.objectContaining({
+      raw: 201912,
+      ownershipType: 'השכרה',
+      precision: 'quarter',
+      identity: 'plate-only',
+      status: 'chronology-suspect',
+    }),
+  );
+});
