@@ -77,3 +77,27 @@ test('rejects raw records, archives and credentials from earlier commits without
   expect(result.stderr).not.toContain(example);
   expect(result.stderr).not.toContain('capture.json');
 }, 30000);
+
+test('finds provider aliases in earlier structured files and not in prose', () => {
+  const fieldNames = [
+    'mispar_shilda',
+    'misgeret',
+    'bus_license_id',
+    'MISPAR RECHEV',
+  ];
+  const fake = 'INVENTED' + '-PLACEHOLDER-FOR-TEST';
+  save('nested.json', JSON.stringify({ list: [{ [fieldNames[0]]: fake }] }));
+  save('nested.ndjson', JSON.stringify({ [fieldNames[1]]: fake }) + '\n');
+  save('import.tsv', 'notes\t' + fieldNames[2] + '\n"line\nbreak"\t' + fake);
+  save('old.csv', '\uFEFFnotes,"' + fieldNames[3] + '"\n"x,y","' + fake + '"');
+  save('config.js', 'const labels = {"' + fieldNames[0] + '":"מספר שלדה"};');
+  save('contract.json', JSON.stringify({ [fieldNames[1]]: { type: 'text' } }));
+  commit();
+  for (const file of ['nested.json', 'nested.ndjson', 'import.tsv', 'old.csv'])
+    git('rm', '-q', file);
+  commit();
+  const result = check();
+  expect(result.status).toBe(1);
+  expect(result.stderr.match(/vehicle-level data/g)).toHaveLength(4);
+  expect(result.stderr).not.toContain(fake);
+});
