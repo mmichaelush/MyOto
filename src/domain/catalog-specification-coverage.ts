@@ -121,6 +121,23 @@ export const coverageHeader = [
   'transmission_automatic',
   'transmission_non_automatic_flag',
   'transmission_missing',
+  'snapshot_fetched_at',
+  'source_updated_at',
+  'source_url',
+  'catalog_counts_updated_at',
+  'catalog_counts_source_url',
+] as const;
+
+export const coverageHeaderV2 = [
+  'production_year',
+  'vehicle_type_code',
+  'specification_tuples',
+  'safety_known',
+  'safety_missing',
+  ...safetyLevels.map((level) => `safety_level_${level}`),
+  'transmission_automatic',
+  'transmission_non_automatic_flag',
+  'transmission_missing',
   'fuel_known',
   'fuel_unknown_or_missing',
   'propulsion_known',

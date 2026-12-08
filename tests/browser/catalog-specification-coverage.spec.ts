@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { coverageHeader } from '../../src/domain/catalog-specification-coverage';
+import {
+  coverageHeader,
+  coverageHeaderV2,
+} from '../../src/domain/catalog-specification-coverage';
 
 test.use({ javaScriptEnabled: false, viewport: { width: 320, height: 800 } });
 
@@ -28,14 +31,36 @@ test('presents accessible tuple coverage and matching aggregate CSV without Java
     .getByRole('link', { name: 'הורדת פילוח הכיסוי כ־CSV' })
     .getAttribute('href');
   expect(href).toBe(path + 'counts.csv');
-  const csv = await request.get(href!);
+  const legacyResponse = await request.get(href!);
+  expect(legacyResponse.ok()).toBe(true);
+  const legacyRows = (await legacyResponse.text())
+    .replace(/^\uFEFF/, '')
+    .trimEnd()
+    .split(/\r?\n/);
+  expect(legacyRows[0]).toBe(
+    coverageHeader.map((field) => JSON.stringify(field)).join(','),
+  );
+  expect(legacyRows[0].split(',')).toHaveLength(22);
+
+  const v2Href = await page
+    .getByRole('link', { name: 'הורדת פילוח כיסוי מורחב (CSV גרסה 2)' })
+    .getAttribute('href');
+  expect(v2Href).toBe(path + 'counts-v2.csv');
+  const csv = await request.get(v2Href!);
   expect(csv.ok()).toBe(true);
   const [header, ...rows] = (await csv.text())
     .replace(/^\uFEFF/, '')
     .split(/\r?\n/);
   expect(header).toEqual(
-    coverageHeader.map((field) => JSON.stringify(field)).join(','),
+    coverageHeaderV2.map((field) => JSON.stringify(field)).join(','),
   );
+  expect(rows).toHaveLength(legacyRows.length - 1);
+  for (const [index, row] of rows.entries()) {
+    const [first, ...cells] = row.split(',');
+    expect([first, ...cells.slice(0, 16), ...cells.slice(22)].join(',')).toBe(
+      legacyRows[index + 1],
+    );
+  }
   const totals = rows.map((row) => row.split(',').slice(2, 23).map(Number));
   const total = totals.reduce((sum, row) => sum + row[0], 0);
   const safety = totals.reduce((sum, row) => sum + row[1], 0);

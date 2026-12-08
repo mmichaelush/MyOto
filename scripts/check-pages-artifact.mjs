@@ -38,7 +38,27 @@ const annualMileageHeader = [
   .map((name) => JSON.stringify(name))
   .join(',');
 const specificationCoverageExport = 'fleet/specification-coverage/counts.csv';
+const specificationCoverageExportV2 =
+  'fleet/specification-coverage/counts-v2.csv';
 const specificationCoverageHeader = [
+  'production_year',
+  'vehicle_type_code',
+  'specification_tuples',
+  'safety_known',
+  'safety_missing',
+  ...Array.from({ length: 9 }, (_, level) => `safety_level_${level}`),
+  'transmission_automatic',
+  'transmission_non_automatic_flag',
+  'transmission_missing',
+  'snapshot_fetched_at',
+  'source_updated_at',
+  'source_url',
+  'catalog_counts_updated_at',
+  'catalog_counts_source_url',
+]
+  .map((name) => JSON.stringify(name))
+  .join(',');
+const specificationCoverageHeaderV2 = [
   'production_year',
   'vehicle_type_code',
   'specification_tuples',
@@ -132,6 +152,7 @@ async function walk(path = '') {
         aggregatePath.test(file) ||
         file === annualMileageExport ||
         file === specificationCoverageExport ||
+        file === specificationCoverageExportV2 ||
         file === 'release.json'
       )
     ) {
@@ -168,8 +189,10 @@ async function walk(path = '') {
     if (file === annualMileageExport && csvHeader !== annualMileageHeader)
       throw new Error('Unexpected annual mileage aggregate columns.');
     if (
-      file === specificationCoverageExport &&
-      csvHeader !== specificationCoverageHeader
+      (file === specificationCoverageExport &&
+        csvHeader !== specificationCoverageHeader) ||
+      (file === specificationCoverageExportV2 &&
+        csvHeader !== specificationCoverageHeaderV2)
     )
       throw new Error('Unexpected specification coverage aggregate columns.');
     if (file === metadataExport && csvHeader !== metadataHeader)

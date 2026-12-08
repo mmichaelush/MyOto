@@ -50,7 +50,8 @@ test('accepts only the reviewed 13-column electric metadata layout', async () =>
 });
 
 test('allows only the dedicated specification coverage CSV and reviewed columns', async () => {
-  const path = 'fleet/specification-coverage/counts.csv';
+  const path = 'fleet/specification-coverage/counts-v2.csv';
+  const legacyPath = 'fleet/specification-coverage/counts.csv';
   const header = [
     'production_year',
     'vehicle_type_code',
@@ -75,7 +76,23 @@ test('allows only the dedicated specification coverage CSV and reviewed columns'
   ]
     .map((value) => JSON.stringify(value))
     .join(',');
+  const legacyHeader = header
+    .split(',')
+    .filter((_, i) => i < 17 || i >= 23)
+    .join(',');
+  await put(legacyPath, legacyHeader);
   await put(path, `\uFEFF${header}\r\n`);
+  expect(verify().status).toBe(0);
+  await put(legacyPath, header);
+  expect(verify().stderr).toMatch(
+    /unexpected specification coverage aggregate columns/i,
+  );
+  await put(legacyPath, legacyHeader);
+  await put(path, legacyHeader);
+  expect(verify().stderr).toMatch(
+    /unexpected specification coverage aggregate columns/i,
+  );
+  await put(path, header);
   expect(verify().status).toBe(0);
   await put(path, `${header},"other"\r\n`);
   expect(verify().stderr).toMatch(
