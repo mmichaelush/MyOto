@@ -110,3 +110,34 @@ test('even a pinned manifest cannot attach a conflicting official resource URL',
     /link does not match/,
   );
 });
+
+test('rejects impossible calendar days without changing checkpoint evidence', () => {
+  for (const asOf of [
+    '2026-00-00',
+    '2026-13-01',
+    '2026-02-30',
+    '2023-02-29',
+    '2026-04-31',
+    '2026-12-00',
+    '2026-12-08T00:00:00Z',
+    null,
+  ]) {
+    const bad = structuredClone(original);
+    bad.checkpoint.asOf = asOf;
+    assert.throws(
+      () => buildSourceEvidence(registry, bad),
+      /Invalid checkpoint calendar date/,
+    );
+  }
+});
+
+test('uses UTC calendar roundtrip and accepts a valid leap day', () => {
+  const leap = structuredClone(original);
+  leap.checkpoint.asOf = '2024-02-29';
+  const report = buildSourceEvidence(registry, leap);
+  assert.equal(report.checkpoint.asOf, '2024-02-29');
+  assert.deepEqual(
+    report.totals,
+    buildSourceEvidence(registry, original).totals,
+  );
+});
