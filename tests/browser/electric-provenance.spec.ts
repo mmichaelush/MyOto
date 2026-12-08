@@ -85,11 +85,42 @@ test('regional EV provenance and static attributed export agree on scope and cou
       expect(match).not.toBeNull();
       return {
         missing: match!.slice(1, 4).includes('""'),
+        ownership: match![3].slice(1, -1).replaceAll('""', '"').trim(),
         count: Number(match![4]),
       };
     });
     expect(total).toBe(parsedRows.reduce((sum, row) => sum + row.count, 0));
     expect(total).toBeGreaterThan(0);
+    const ownershipCounts = new Map<string, number>();
+    for (const row of parsedRows) {
+      ownershipCounts.set(
+        row.ownership,
+        (ownershipCounts.get(row.ownership) ?? 0) + row.count,
+      );
+    }
+    const ownershipTable = page.getByRole('table', {
+      name: 'כלי רכב חשמליים לפי סוג בעלות',
+    });
+    await expect(ownershipTable).toBeVisible();
+    await expect(ownershipTable.locator('tbody tr')).toHaveCount(
+      ownershipCounts.size,
+    );
+    const percent = new Intl.NumberFormat('he-IL', {
+      style: 'percent',
+      maximumFractionDigits: 1,
+    });
+    for (const [ownership, count] of ownershipCounts) {
+      const row = ownershipTable.getByRole('row').filter({
+        has: page.getByRole('rowheader', {
+          name: ownership || 'בעלות לא זמינה',
+          exact: true,
+        }),
+      });
+      await expect(row).toHaveCount(1);
+      const cells = row.getByRole('cell');
+      expect(digits(await cells.nth(0).textContent())).toBe(count);
+      await expect(cells.nth(1)).toHaveText(percent.format(count / total));
+    }
     expect(incomplete).toBe(
       parsedRows
         .filter((row) => row.missing)

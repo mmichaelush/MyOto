@@ -5,6 +5,7 @@ import {
   electricDistricts,
   electricFleetProvenance,
   electricFleetTotal,
+  electricOwnership,
 } from '../../data/electric-fleet';
 import '../../styles/catalog.css';
 
@@ -101,6 +102,50 @@ const percent = new Intl.NumberFormat('he-IL', {
         דגמי פלאג־אין
       </a>
     </p>
+  </section>
+  <section
+    class="panel catalog-data"
+    aria-labelledby="electric-ownership-title"
+  >
+    <h2 id="electric-ownership-title">כלי רכב חשמליים לפי סוג בעלות</h2>
+    <p>
+      הספירה כוללת את כל המחוזות בצילום המקור. האחוז הוא חלקו של סוג הבעלות מתוך
+      כלי הרכב החשמליים שנספרו, ולא מכלל כלי הרכב בישראל. סוג הבעלות הוא הסיווג
+      שפורסם במאגר, ולא זהות בעל הרכב או מספר הבעלים.
+    </p>
+    <div
+      class="table-scroll"
+      role="region"
+      aria-labelledby="electric-ownership-title"
+      tabindex="0"
+    >
+      <table aria-labelledby="electric-ownership-title">
+        <thead>
+          <tr>
+            <th scope="col">סוג בעלות</th>
+            <th scope="col">ספירה</th>
+            <th scope="col">חלק מהחשמליים בצילום</th>
+          </tr>
+        </thead>
+        <tbody>
+          {electricOwnership.map(({ category, total }) => (
+            <tr>
+              <th scope="row">{category || 'בעלות לא זמינה'}</th>
+              <td>
+                <bdi>{count.format(total)}</bdi>
+              </td>
+              <td>
+                <bdi>
+                  {electricFleetTotal > 0
+                    ? percent.format(total / electricFleetTotal)
+                    : 'לא זמין'}
+                </bdi>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   </section>
   <section class="panel catalog-data">
     <h2>חלוקה לפי מחוז</h2>
