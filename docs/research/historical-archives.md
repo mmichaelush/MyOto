@@ -115,10 +115,8 @@ A subsequent authorized local inventory did not find parts 1–4. This is limite
 
 The maintainer-supplied package was verified locally: 11 Parquet objects passed ZIP CRC, matched unique expected manifest lengths and footer row counts, and decoded across all columns. This updates the earlier footer-only checkpoint, not the status of the blocked cloud download. The counts below come from the local aggregate audit; no source rows, files or local paths were transferred.
 
-| Family | July parts verified locally | Decoded rows | Source observation window on 29 July 2026 (UTC) | Remaining gap in this package |
-| --- | --- | ---: | --- | --- |
-| Odometer | `odometer-2026-10-0001` through `odometer-2026-10-0005` (5 of 5) | 2,425,494 | 18:26:51–18:46:06 | None for this capture |
-| Ownership | `ownership-2026-10-0006` through `ownership-2026-10-0011` (6 of 11) | 2,645,566 | 18:46:12–19:17:14 | Parts 0001–0005 are not retained in this package; 2,500,000 rows advertised |
+- **Odometer:** `odometer-2026-10-0001` through `odometer-2026-10-0005` (5 of 5), 2,425,494 decoded rows. Source observation window: 29 July 2026, 18:26:51–18:46:06 UTC. No parts are missing for this capture.
+- **Ownership:** `ownership-2026-10-0006` through `ownership-2026-10-0011` (6 of 11), 2,645,566 decoded rows. Source observation window: 29 July 2026, 18:46:12–19:17:14 UTC. Parts 0001–0005 are not retained in this package; the manifest advertises 2,500,000 rows across those five parts.
 
 The mileage files supply observed source readings, not a dated test history: they contain neither a VIN nor an inspection/measurement date. July is the observation month; October is an archive partition. Do not count the five files as five different snapshots, or infer a test date or same-vehicle match from a plate join alone. The July ownership subset is separate and does not add mileage.
 
