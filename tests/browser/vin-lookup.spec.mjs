@@ -42,7 +42,7 @@ test('VIN pilot uses exact scoped lookup and does not put chassis in page URL or
     process.env.PUBLIC_ENABLE_VIN_LOOKUP !== 'true',
     'VIN pilot is disabled',
   );
-  const requests: string[] = [];
+  const requests = [];
   await page.route(
     'https://data.gov.il/api/3/action/datastore_search?*',
     async (route) => {
