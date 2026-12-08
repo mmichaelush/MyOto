@@ -699,7 +699,7 @@ describe('local warehouse', () => {
   });
 });
 
-test('SQLite backup refuses stale leases and abandoned plaintext staging before opening input', async () => {
+it('SQLite backup refuses stale leases and abandoned plaintext staging before opening input', async () => {
   const archive = join(dir, 'synthetic.myotobak');
   const target = join(dir, 'synthetic.sqlite');
   const lease = join(dir, '.warehouse-backup.lock');
@@ -715,7 +715,7 @@ test('SQLite backup refuses stale leases and abandoned plaintext staging before 
   await expect(readFile(target)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
-test.skipIf(process.platform === 'win32')(
+it.skipIf(process.platform === 'win32')(
   'SQLite restore rejects a staging root exposed to other local users',
   async () => {
     await chmod(dir, 0o755);
