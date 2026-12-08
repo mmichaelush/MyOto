@@ -163,7 +163,7 @@ test('capture preflight counts a second primary ciphertext, but only one backup 
       encryptedOutputBytes: 10,
       backupRestoreBytes: 20,
     },
-    device: async (root) => root,
+    inspectVolume: async (root) => ({ disk: root, aliases: [root] }),
   };
 
   const inspect = (free) =>
@@ -317,7 +317,7 @@ async function encryptedFixture() {
     plaintextSha256: sha256(plaintext),
     plaintextBytes: plaintext.length,
     schemaVersion: 1,
-    device: async (path) => (path.endsWith('primary') ? 1 : 2),
+    inspectVolume: async (path) => ({ disk: path, aliases: [path] }),
     capacity: async () => ({ volumeBytes: 10_000, availableBytes: 9_000 }),
     async verifyRestore(path) {
       const encoded = await readFile(path);
@@ -342,7 +342,10 @@ async function encryptedFixture() {
 test('promotes only a verified encrypted backup and preserves the old pointer on failure', async () => {
   const fixture = await encryptedFixture();
   await expect(
-    promoteCollection({ ...fixture, device: async () => 1 }),
+    promoteCollection({
+      ...fixture,
+      inspectVolume: async () => ({ disk: 'same', aliases: ['same'] }),
+    }),
   ).rejects.toThrow('distinct storage volumes');
   await expect(
     promoteCollection({

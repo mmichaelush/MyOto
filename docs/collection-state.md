@@ -2,6 +2,16 @@
 
 Continuation of [#23](https://github.com/mmichaelush/MyOto/issues/23). The [metadata preflight](collection-preflight.md) remains the collection readiness entry point. This layer adds a local, private contract for an approved collector. It is exercised with synthetic provider pages and encrypted fixtures. Existing scheduled and manual capture behavior stays behind its owner gate.
 
+## Storage identity gate
+
+Distinct mount names, drive letters, partition IDs and filesystem device numbers are not evidence of independent media. Planning and capture both fail closed unless the local system shows two distinct directly attached encrypted disks. Promotion rechecks that topology before writing either copy. The existing 30% free-space policy and peak estimates are unchanged.
+
+- Linux requires a private runner-owned root on ext4 or XFS, backed by a single dm-crypt mapping and one directly attached disk (an ordinary partition may intervene). The check rejects virtualization reported by systemd, unknown transport, unsupported multiply-backed and virtual layouts, and a shared kernel disk number or case-normalized hardware identifier. `findmnt`, `lsblk`, and `systemd-detect-virt` must be available at their standard paths.
+- Windows requires a drive-letter volume with fully encrypted, active BitLocker protection and a uniquely matching directly attached disk in the local physical inventory. The capture root cannot grant allow ACLs to identities other than the current runner, SYSTEM and local administrators; unknown or unresolvable ACLs and unavailable storage/BitLocker queries fail closed. Unverified virtual disks, repartitioned disks and opaque Storage Spaces layouts are not approved fallbacks.
+- These runtime checks supplement, not replace, the approved operator inventory of actual physical media. Do not add an override to make a VM, RAID, unverified USB bridge or an unrecognized topology pass. No local identification values are logged by the probes.
+
+If a synthetic GPG preflight or independent restore fails and deletion of the private temporary staging also fails, the aggregate retains the original operation error as its cause and includes the cleanup failure. Stop and inspect privately before retrying; do not delete staging blindly.
+
 ## Plan and capture
 
 Run the read-only planning command with an operator-owned JSON file outside Git:

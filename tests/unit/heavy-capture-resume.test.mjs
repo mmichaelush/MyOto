@@ -352,8 +352,7 @@ async function fixtureCrypt(args, passphrase) {
 const testPromotion = (options) =>
   promoteCollection({
     ...options,
-    device: async (path) =>
-      path === primary ? 'fixture-primary' : 'fixture-backup',
+    inspectVolume: async (path) => ({ disk: path, aliases: [path] }),
     capacity: async () => ({
       volumeBytes: 100000000,
       availableBytes: 99999999,
@@ -365,7 +364,7 @@ const durable = (overrides = {}) => ({
   passphrase: randomBytes(24).toString('hex'),
   captureHeavy: (options) => capture(provider().fetcher, options),
   promote: testPromotion,
-  getDevice: async (path) => path,
+  inspectVolume: async (path) => ({ disk: path, aliases: [path] }),
   verifyGpg: null,
   ...overrides,
 });
@@ -921,7 +920,7 @@ test('same-volume plan is rejected before provider access', async () => {
   await expect(
     runDurableCollection(
       durable({
-        getDevice: async () => 'same',
+        inspectVolume: async () => ({ disk: 'same', aliases: ['same'] }),
         async captureHeavy() {
           entered = true;
         },
@@ -1154,7 +1153,7 @@ test.skipIf(process.platform === 'win32')(
           fleet: 'heavy',
           planPath: process.argv[1],
           passphrase: crypto.randomUUID(),
-          getDevice: async (path) => path,
+          inspectVolume: async (path) => ({ disk: path, aliases: [path] }),
           verifyGpg: null,
           async captureHeavy() {
             setInterval(() => {}, 60_000);
