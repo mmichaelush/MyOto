@@ -68,6 +68,18 @@ function isDay(value: string) {
   );
 }
 
+function completeTaxiModel(
+  model: TaxiLabRecord['model'],
+): model is NonNullable<TaxiLabRecord['model']> {
+  return (
+    model !== null &&
+    Number.isInteger(model.year) &&
+    model.year > 0 &&
+    model.maker.trim() !== '' &&
+    model.name.trim() !== ''
+  );
+}
+
 export function classifyTaxiLabComparison({
   taxi,
   privateVehicle,
@@ -77,17 +89,20 @@ export function classifyTaxiLabComparison({
   const qualified =
     identityUsable(taxi.identity) && identityUsable(privateVehicle.identity);
   const dated = isDay(taxi.day) && isDay(privateVehicle.day);
-  const models = taxi.model && privateVehicle.model;
+  const taxiModel = taxi.model;
+  const privateModel = privateVehicle.model;
+  const comparableModels =
+    completeTaxiModel(taxiModel) && completeTaxiModel(privateModel);
+  // Source labels are display text, not evidence of issuer independence.
   const taxiPlateLabel = taxi.plateLabel.trim();
   const privatePlateLabel = privateVehicle.plateLabel.trim();
   const havePlateLabels = taxiPlateLabel !== '' && privatePlateLabel !== '';
   if (
     (qualified && taxi.identity !== privateVehicle.identity) ||
-    (taxi.model &&
-      privateVehicle.model &&
-      (taxi.model.year !== privateVehicle.model.year ||
-        taxi.model.maker !== privateVehicle.model.maker ||
-        taxi.model.name !== privateVehicle.model.name)) ||
+    (comparableModels &&
+      (taxiModel.year !== privateModel.year ||
+        taxiModel.maker.trim() !== privateModel.maker.trim() ||
+        taxiModel.name.trim() !== privateModel.name.trim())) ||
     (dated && taxi.day > privateVehicle.day) ||
     (havePlateLabels && taxiPlateLabel === privatePlateLabel)
   )
@@ -98,7 +113,7 @@ export function classifyTaxiLabComparison({
     // Same-day records do not establish order at day precision.
     taxi.day < privateVehicle.day &&
     havePlateLabels &&
-    models &&
+    comparableModels &&
     taxi.category === 'taxi' &&
     taxi.basis === 'cancellation_record' &&
     privateVehicle.category === 'private' &&

@@ -81,6 +81,23 @@ describe('synthetic former-taxi comparison', () => {
     },
   );
 
+  it.each([
+    { ...model, year: 0 },
+    { ...model, year: 2012.5 },
+    { ...model, maker: '   ' },
+    { ...model, name: '' },
+  ])('requires three usable model controls (%j)', (incompleteModel) => {
+    const taxi = { ...pair.taxi, model: incompleteModel };
+    const privateVehicle = { ...pair.privateVehicle, model: incompleteModel };
+    expect(classifyTaxiLabComparison({ ...pair, taxi })).toBe('unresolved');
+    expect(classifyTaxiLabComparison({ ...pair, privateVehicle })).toBe(
+      'unresolved',
+    );
+    expect(classifyTaxiLabComparison({ ...pair, taxi, privateVehicle })).toBe(
+      'unresolved',
+    );
+  });
+
   it.each(['', ' \t '] as const)(
     'does not infer a plate change from a missing label (%j)',
     (plateLabel) => {
