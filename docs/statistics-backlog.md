@@ -4,7 +4,7 @@ Use [master plan §14](master-plan.md), the [research and comparator evidence in
 
 For the reproducible counts and interpretation limits at the historical `a78bcc2` checkpoint, see the [7 December coverage checkpoint](statistics-coverage-checkpoint.md). That baseline remains separate from the current implementation matrix.
 
-## Verified delivery baseline
+## Historical delivery baseline: 7 December 2026
 
 Implementation checked on 7 December 2026 against [main at `98e9ad5`](https://github.com/mmichaelush/MyOto/commit/98e9ad54c7a6f92585048c78c5e1ba40c21b6365). [Exact push validation](https://github.com/mmichaelush/MyOto/actions/runs/47907190026) was in progress when checked; the [previous verified green baseline](https://github.com/mmichaelush/MyOto/actions/runs/47897044739) was `25d4a1c`. The [last verified Pages deployment](https://github.com/mmichaelush/MyOto/actions/runs/47185082836) shipped `c2363f6`; the [later verification run](https://github.com/mmichaelush/MyOto/actions/runs/47236032948) was smoke-only, not a deployment. “Live” names a directly observed route, file or behavior, at the level stated. “Deployed source” identifies implementation in the deployed revision, not an end-to-end live test. An unverified item is not a failure. A green CI run or draft preview is not production.
 
@@ -111,6 +111,59 @@ One row per comparator ID. The [original research](research/statistics-product.m
 | 42  | Engine register change exposure | Observed serial-change summary and local checks, not replacement exposure.                                                                                          | #108 local three-consecutive-snapshot serial patterns; not replacement or exposure.                            | Live: summary route; no verified replacement rate.                                             | Need dated validated exposure, eligible identities and documents.           |
 | 43  | Registration counts by period   | Matched model windows (#89) and nationwide closed-month coverage (#112); missing is not zero.                                                                       | —                                                                                                              | Live: registration route with older counts.                                                    | Do not interpret as sales, whole-year, or a fleet-stock change.             |
 | 44  | Regional electric aggregates    | Geographic and ownership counts with attributed EV export.                                                                                                          | —                                                                                                              | Live: counts and legacy CSV; new attributed CSV not found.                                     | Shares among reported EVs are not all-vehicle penetration.                  |
+
+## Production evidence for all 44 features
+
+On 8 December 2026, [Pages run 48019684407](https://github.com/mmichaelush/MyOto/actions/runs/48019684407) deployed `e89c5b55ea3415ba10216d4dbb51ab3aa1abfbea`. The [post-deploy job](https://github.com/mmichaelush/MyOto/actions/runs/48019684407/job/147322265735) verified the exact public revision and passed all 21 named checks. The newer [repository baseline `96ad08b2`](https://github.com/mmichaelush/MyOto/commit/96ad08b2f990df313b8c2f56e665a90210b90e9e) is not the revision identified by that Pages run.
+
+This current production evidence supersedes the historical **Production evidence** column above. **Tested (scoped)** means the stated live check passed, not all behavior in that row. **Present** means implemented in the deployed revision, without a dedicated new live result asserted. **Local / limited** does not expose real individual history. **Absent** means missing or deferred.
+
+| No. | Production status | Evidence and limit                                                                                         |
+| --- | ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| 01  | Tested (scoped)   | Public plate entry and one CKAN-backed report; not all no-match or equipment paths.                        |
+| 02  | Tested (scoped)   | Model search and one example model-year route; not exhaustive.                                             |
+| 03  | Absent            | No public VIN-first lookup.                                                                                |
+| 04  | Present           | Source-scoped status; no nationwide split or verified exits.                                               |
+| 05  | Present           | Latest inspection field; chronology not independently smoke-tested.                                        |
+| 06  | Present           | Source-specific validity; no dedicated live test.                                                          |
+| 07  | Tested (scoped)   | Budget and annual-cost calculators and CSV with synthetic inputs, not official fee tariffs.                |
+| 08  | Present           | Ownership categories, not owner identities; no new live check.                                             |
+| 09  | Present           | Quarter precision; no dedicated live quarter/CSV parity check.                                             |
+| 10  | Present           | Reported ownership information; rows are not verified numbers of owners.                                   |
+| 11  | Tested (scoped)   | One real positive latest reading matched the official source; plate-only, not a verified measurement date. |
+| 12  | Local / limited   | No real public series; the synthetic timeline is covered in row 35.                                        |
+| 13  | Local / limited   | No real public anomaly history. Conflicts are not fraud findings.                                          |
+| 14  | Absent            | No calibrated proprietary score.                                                                           |
+| 15  | Absent            | No user incident intake or verified incident feed.                                                         |
+| 16  | Absent            | No qualified historical listing archive.                                                                   |
+| 17  | Tested (scoped)   | Cost estimates tested; market valuation is not supplied.                                                   |
+| 18  | Absent            | No asking-price browse.                                                                                    |
+| 19  | Present           | Source-scoped lookup exists; no new live recall result was asserted.                                       |
+| 20  | Present           | Campaign navigation exists; per-vehicle applicability not verified.                                        |
+| 21  | Tested (scoped)   | Source navigation and import source totals passed; not all field exclusions.                               |
+| 22  | Tested (scoped)   | Source navigation, import totals and sourced annual mileage; not all per-field provenance.                 |
+| 23  | Present           | Source vintage, capture and coverage dates distinct; not audited across all outputs.                       |
+| 24  | Present           | Partial-source and missing-field states; synthetic print checks a scoped conflict only.                    |
+| 25  | Tested (scoped)   | The 2025 registration chart/CSV matched; no versioned update ledger.                                       |
+| 26  | Present           | Variant specifications exist; exact variant joins and absent optional fields not live-validated.           |
+| 27  | Tested (scoped)   | One model-year route passed; no live claim for all contradictory link cases.                               |
+| 28  | Tested (scoped)   | Statistics and buyer tools hubs reachable on tested paths, including no-JavaScript checks.                 |
+| 29  | Present           | Model/year comparison and safety evidence; selections not rechecked live.                                  |
+| 30  | Present           | Plate comparison route; comparative results not retested.                                                  |
+| 31  | Absent            | No external assisted-driving ratings.                                                                      |
+| 32  | Absent            | No external crash-test stars.                                                                              |
+| 33  | Tested (scoped)   | Buying guide to tools without JavaScript; calculators use estimates.                                       |
+| 34  | Absent            | No listing or related document transaction workflow.                                                       |
+| 35  | Tested demo       | Live history fixture explicitly synthetic and noindex; no real historical sample report.                   |
+| 36  | Tested (scoped)   | Tested public entry and report required no sign-in.                                                        |
+| 37  | Tested (scoped)   | Demo noindex checked, not search-engine indexing on every route.                                           |
+| 38  | Tested (scoped)   | Six mobile RTL routes and 320 px sandboxed embed passed; not full accessibility QA.                        |
+| 39  | Present           | Limited cohort summaries; national mileage/CSV tested, not cohort percentiles.                             |
+| 40  | Tested (scoped)   | Fleet, 2025 registrations, engine, annual mileage and calculator CSV paths checked; not all exports.       |
+| 41  | Tested (scoped)   | Engine navigation, make/year filter and CSV passed for one code.                                           |
+| 42  | Local / limited   | Public descriptive serial summary is not a replacement/exposure rate; richer serial patterns are local.    |
+| 43  | Tested (scoped)   | 2025 registration chart/CSV agreed; not all periods or month-coverage scenarios.                           |
+| 44  | Present           | Regional EV/export present; attribution not smoke-tested and no population penetration rate.               |
 
 ## Next implementation slices
 
