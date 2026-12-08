@@ -1,9 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { resources } from '../../src/data/sources';
 
+type FrameFault = 'nonempty' | 'nonboolean' | 'missing-estimate' | 'estimated';
+
 type Case =
   | { phase: 'count' | 'records'; fault: 'missing' | 'different' }
-  | { phase: 'empty'; fault?: never };
+  | { phase: 'frame'; fault: FrameFault }
+  | { phase: 'empty' | 'valid'; fault?: never };
 
 async function runLookup(page: Page, scenario: Case) {
   // No live requests, including if a future catalog mount autoloads a sample.
@@ -19,6 +22,8 @@ async function runLookup(page: Page, scenario: Case) {
     );
     const isCount = request.searchParams.get('limit') === '0';
     const phase = isCount ? 'count' : 'records';
+    const frameFault =
+      isCount && scenario.phase === 'frame' ? scenario.fault : undefined;
     const id =
       phase === scenario.phase
         ? scenario.fault === 'different'
@@ -31,9 +36,16 @@ async function runLookup(page: Page, scenario: Case) {
         success: true,
         result: {
           ...(id && { resource_id: id }),
-          total_was_estimated: false,
+          ...(frameFault !== 'missing-estimate' && {
+            total_was_estimated:
+              frameFault === 'nonboolean' ? 0 : frameFault === 'estimated',
+          }),
           total: scenario.phase === 'empty' ? 0 : fixture.length,
-          records: isCount ? [] : fixture,
+          records: isCount
+            ? frameFault === 'nonempty'
+              ? [{ _id: 0 }]
+              : []
+            : fixture,
         },
       },
     });
@@ -89,4 +101,33 @@ test('matched empty ownership source remains a small sample, not an error', asyn
   );
   await expect(output).toBeEmpty();
   expect(requests()).toBe(1);
+});
+
+for (const fault of [
+  'nonempty',
+  'nonboolean',
+  'missing-estimate',
+  'estimated',
+] as const)
+  test(`ownership sampler rejects a ${fault} count frame`, async ({ page }) => {
+    const { status, output, requests } = await runLookup(page, {
+      phase: 'frame',
+      fault,
+    });
+    await expect(status).toHaveText(
+      'מדגם הבעלות אינו זמין כרגע. אפשר לנסות שוב.',
+    );
+    await expect(output).toBeEmpty();
+    expect(requests()).toBe(1);
+  });
+
+test('explicitly exact empty count frame preserves a valid sample', async ({
+  page,
+}) => {
+  const { status, output, requests } = await runLookup(page, {
+    phase: 'valid',
+  });
+  await expect(status).toHaveText('שנתון 2010 · מדגם של 20 כלי רכב פעילים');
+  await expect(output.locator('meter')).not.toHaveCount(0);
+  expect(requests()).toBe(2);
 });
