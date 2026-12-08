@@ -56,7 +56,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function writePlan(requestLimit = 50) {
+async function writePlan(requestLimit = 50, overrides = {}) {
   await writeFile(
     plan,
     JSON.stringify({
@@ -64,7 +64,9 @@ async function writePlan(requestLimit = 50) {
       backup,
       checkpoint,
       requestLimit,
+      bootstrapRequestLimit: 50,
       payloadLimit: 100000,
+      ...overrides,
     }),
   );
 }
@@ -221,6 +223,70 @@ test('a changed revision and exhausted request allowance never reread committed 
   expect(again.attempts).toEqual([]);
   expect(persistedPlan()).toMatchObject({ requests: 1, complete: 0 });
 }, 30000);
+
+test('explicit cap increase can finish a complete-row checkpoint without rereading pages', async () => {
+  await writePlan(8);
+  const fixture = provider();
+  let calls = 0;
+  await expect(
+    run((url) => {
+      calls++;
+      // Four bootstrap calls and four row pages precede the closing metadata.
+      if (calls === 9) return new Response(null, { status: 503 });
+      return fixture.fetcher(url);
+    }),
+  ).rejects.toThrow('request budget exhausted');
+  expect(calls).toBe(12);
+  expect(fixture.attempts).toHaveLength(4);
+  const stopped = persistedPlan();
+  expect(stopped).toMatchObject({ requests: 8, complete: 0 });
+
+  for (const [limit, change, providerOptions] of [
+    [12, {}, {}],
+    [12, { requestLimitIncreaseFrom: 7 }, {}],
+    [12, { requestLimitIncreaseFrom: 8, payloadLimit: 100001 }, {}],
+    [12, { requestLimitIncreaseFrom: 8 }, { drift: true }],
+    [7, { requestLimitIncreaseFrom: 8 }, {}],
+  ]) {
+    await writePlan(limit, change);
+    const denied = provider(providerOptions);
+    await expect(run(denied.fetcher)).rejects.toThrow(
+      /checkpoint|paths or limits/i,
+    );
+    expect(denied.attempts).toEqual([]);
+    expect(persistedPlan()).toEqual(stopped);
+  }
+
+  await writePlan(12, { requestLimitIncreaseFrom: 8 });
+  const resumed = provider();
+  await run(resumed.fetcher);
+  expect(resumed.attempts).toEqual([]);
+  expect(resumed.fetcher).toHaveBeenCalledTimes(8);
+  expect(persistedPlan()).toEqual({ ...stopped, requests: 12, complete: 1 });
+  const handoff = JSON.parse(await readFile(file + '.receipt.json', 'utf8'));
+  expect(handoff).toMatchObject({
+    capturedAt: stopped.startedAt,
+    receipt: { requests: 12 },
+  });
+
+  // Leaving the same approval in place is safe if the runner needs to retry export.
+  const replay = provider();
+  await run(replay.fetcher, { path: join(primary, 'replay.sqlite') });
+  expect(replay.fetcher).toHaveBeenCalledTimes(4);
+  expect(replay.attempts).toEqual([]);
+
+  await writePlan(14, { requestLimitIncreaseFrom: 12 });
+  await expect(run(provider().fetcher)).rejects.toThrow(/sealed checkpoint/);
+  expect(persistedPlan()).toMatchObject({ requests: 12, complete: 1 });
+}, 30000);
+
+test('a cap increase grant cannot initialize a fresh checkpoint', async () => {
+  await writePlan(12, { requestLimitIncreaseFrom: 8 });
+  const missing = provider();
+  await expect(run(missing.fetcher)).rejects.toThrow(/existing checkpoint/);
+  expect(missing.attempts).toEqual([]);
+  await expect(readFile(checkpoint)).rejects.toHaveProperty('code', 'ENOENT');
+});
 
 test('refuses estimated counts or an unready storage plan before opening the journal', async () => {
   await writePlan();

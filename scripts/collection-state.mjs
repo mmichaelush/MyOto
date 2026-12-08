@@ -15,6 +15,7 @@ import {
 import { dirname, join } from 'node:path';
 import {
   assertOutsideGit,
+  collectionRevisionTime,
   normalizedSourcePlan,
 } from './collection-journal.mjs';
 
@@ -28,6 +29,17 @@ export function collectionChanges(previous, currentSources) {
   );
   const sources = current.map((source) => {
     const prior = earlier.get(source.key);
+    if (
+      prior?.resourceId === source.resourceId &&
+      collectionRevisionTime(source.revision) <
+        collectionRevisionTime(prior.revision)
+    )
+      throw Object.assign(
+        new Error(
+          'Provider source revision predates the current complete collection.',
+        ),
+        { code: 'MYOTO_SOURCE_REVISION_REGRESSED' },
+      );
     const outcome = !prior
       ? 'bootstrap'
       : prior.resourceId === source.resourceId &&
@@ -77,11 +89,13 @@ export function collectionBudget({
   normalizedOutputBytes,
   encryptedOutputBytes,
   backupRestoreBytes,
+  primaryPromotionCopyBytes = 0,
 }) {
   const primaryPeak = peakOf(primary, [
     remainingJournalBytes,
     normalizedOutputBytes,
     encryptedOutputBytes,
+    primaryPromotionCopyBytes,
   ]);
   const backupPeak = peakOf(backup, [encryptedOutputBytes, backupRestoreBytes]);
   return {
@@ -91,17 +105,17 @@ export function collectionBudget({
   };
 }
 
-async function fingerprint(path) {
+async function fingerprint(path, signal) {
   const hash = createHash('sha256');
   let bytes = 0;
-  for await (const chunk of createReadStream(path)) {
+  for await (const chunk of createReadStream(path, { signal })) {
     bytes += chunk.length;
     hash.update(chunk);
   }
   return { sha256: hash.digest('hex'), bytes };
 }
-async function verifyFile(path, expected) {
-  const actual = await fingerprint(path);
+async function verifyFile(path, expected, signal) {
+  const actual = await fingerprint(path, signal);
   if (actual.sha256 !== expected.sha256 || actual.bytes !== expected.bytes)
     throw new Error('Encrypted snapshot size or digest mismatch.');
 }
@@ -182,8 +196,7 @@ export async function readLatestComplete(root) {
   return value;
 }
 
-async function validateRestore(path, manifest, verifyRestore) {
-  const verification = await verifyRestore(path, manifest);
+export function assertRestoreEvidence(verification, manifest) {
   if (
     verification?.plaintextSha256 !== manifest.plaintextSha256 ||
     verification?.schemaVersion !== manifest.schemaVersion ||
@@ -192,6 +205,10 @@ async function validateRestore(path, manifest, verifyRestore) {
     throw new Error(
       'Restored snapshot did not match its plaintext checksum or schema.',
     );
+}
+
+async function validateRestore(path, manifest, verifyRestore) {
+  assertRestoreEvidence(await verifyRestore(path, manifest), manifest);
 }
 
 async function defaultDevice(root) {
@@ -211,6 +228,8 @@ export async function inspectCollectionPlan({
   backup,
   sources,
   estimates,
+  device = defaultDevice,
+  capacity = defaultCapacity,
 }) {
   const [working, recovery] = await Promise.all([
     realpath(primary),
@@ -220,11 +239,13 @@ export async function inspectCollectionPlan({
   assertOutsideGit(recovery);
   const independentVolumes =
     working !== recovery &&
-    (await defaultDevice(working)) !== (await defaultDevice(recovery));
+    (await device(working)) !== (await device(recovery));
   const budget = collectionBudget({
     ...estimates,
-    primary: await defaultCapacity(working),
-    backup: await defaultCapacity(recovery),
+    // The staged GPG file remains live until the promoted copy is committed.
+    primaryPromotionCopyBytes: estimates.encryptedOutputBytes,
+    primary: await capacity(working),
+    backup: await capacity(recovery),
   });
   const changes = collectionChanges(await readLatestComplete(working), sources);
   return {
@@ -233,6 +254,17 @@ export async function inspectCollectionPlan({
     budget,
     changes,
   };
+}
+
+export class CollectionCommitUncertainError extends Error {
+  code = 'MYOTO_COMMIT_UNCERTAIN';
+
+  constructor(cause) {
+    super(
+      'The complete generation may be visible. Operator verification is required.',
+      { cause },
+    );
+  }
 }
 
 export async function promoteCollection({
@@ -245,9 +277,12 @@ export async function promoteCollection({
   plaintextBytes,
   schemaVersion,
   verifyRestore,
+  signal,
   device = defaultDevice,
   capacity = defaultCapacity,
+  syncPublishedPointer = syncDirectory,
 }) {
+  signal?.throwIfAborted();
   const sourcePlan = normalizedSourcePlan(receipt.sources);
   if (
     receipt.complete !== true ||
@@ -282,7 +317,11 @@ export async function promoteCollection({
 
   const lockPath = join(roots[0], 'collection-promotion.lock');
   const lock = await open(lockPath, 'wx', 0o600);
+  let published = false;
+  let failed = false;
   try {
+    const latest = await readLatestComplete(roots[0]);
+    collectionChanges(latest, sourcePlan);
     const encrypted = await fingerprint(ciphertext);
     if (!encrypted.bytes) throw new Error('Encrypted snapshot is empty.');
     const budget = collectionBudget({
@@ -308,7 +347,6 @@ export async function promoteCollection({
     };
     const id = manifestDigest(details);
     const manifest = { id, ...details };
-    const latest = await readLatestComplete(roots[0]);
     if (
       latest &&
       latest.id !== id &&
@@ -319,6 +357,7 @@ export async function promoteCollection({
       );
 
     for (const root of roots) {
+      signal?.throwIfAborted();
       const objects = await privateSubdirectory(root, 'objects');
       await stage(
         join(objects, encrypted.sha256 + '.encrypted'),
@@ -344,6 +383,7 @@ export async function promoteCollection({
     await verifyFile(backupAsset, encrypted);
 
     for (const root of roots) {
+      signal?.throwIfAborted();
       const manifests = await privateSubdirectory(root, 'manifests');
       const serialized = JSON.stringify(manifest) + '\n';
       await stage(
@@ -360,18 +400,58 @@ export async function promoteCollection({
     const temporary = join(roots[0], point + '.tmp-' + randomUUID());
     try {
       await writeDurable(temporary, JSON.stringify(manifest) + '\n');
+      // Atomic commit point: cancellation before this check keeps the prior baseline.
+      signal?.throwIfAborted();
       await rename(temporary, join(roots[0], point));
-      await syncDirectory(roots[0]);
+      published = true;
+      await syncPublishedPointer(roots[0]);
     } finally {
-      await unlink(temporary).catch((error) => {
-        if (error.code !== 'ENOENT') throw error;
-      });
+      // Before the visible commit, preserving the failure takes precedence.
+      if (!published) await unlink(temporary).catch(() => {});
     }
     return manifest;
+  } catch (error) {
+    failed = true;
+    if (published) throw new CollectionCommitUncertainError(error);
+    throw error;
   } finally {
-    await lock.close();
-    await unlink(lockPath);
+    try {
+      await lock.close();
+      await unlink(lockPath);
+    } catch (error) {
+      if (!failed) {
+        if (published) throw new CollectionCommitUncertainError(error);
+        throw error;
+      }
+    }
   }
+}
+
+export async function verifyCollectionCopyIntegrity({
+  root,
+  manifestId,
+  signal,
+}) {
+  if (!hashPattern.test(manifestId))
+    throw new Error('Invalid snapshot manifest ID.');
+  const manifest = JSON.parse(
+    await readFile(join(root, 'manifests', manifestId + '.json'), {
+      encoding: 'utf8',
+      signal,
+    }),
+  );
+  verifyManifest(manifest, manifestId);
+  const asset = join(root, 'objects', manifest.encrypted.sha256 + '.encrypted');
+  await verifyFile(asset, manifest.encrypted, signal);
+  return { manifest, asset };
+}
+
+export async function verifyCollectionBackupIntegrity({
+  backup,
+  manifestId,
+  signal,
+}) {
+  return verifyCollectionCopyIntegrity({ root: backup, manifestId, signal });
 }
 
 export async function verifyCollectionBackup({
@@ -379,18 +459,10 @@ export async function verifyCollectionBackup({
   manifestId,
   verifyRestore,
 }) {
-  if (!hashPattern.test(manifestId))
-    throw new Error('Invalid snapshot manifest ID.');
-  const manifest = JSON.parse(
-    await readFile(join(backup, 'manifests', manifestId + '.json'), 'utf8'),
-  );
-  verifyManifest(manifest, manifestId);
-  const asset = join(
+  const { manifest, asset } = await verifyCollectionBackupIntegrity({
     backup,
-    'objects',
-    manifest.encrypted.sha256 + '.encrypted',
-  );
-  await verifyFile(asset, manifest.encrypted);
+    manifestId,
+  });
   await validateRestore(asset, manifest, verifyRestore);
   return manifest;
 }

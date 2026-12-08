@@ -28,7 +28,10 @@ const verify = () =>
 test('allows a minimal public build, aggregate exports and a revision marker', async () => {
   await put('index.html', '<title>MyOto</title>');
   await put('fleet/counts.json', JSON.stringify({ total: 1 }));
-  await put('registrations/2025.csv', 'month,total\n202501,1');
+  await put(
+    'registrations/2025.csv',
+    'month,with_model_code,without_model_code,total\n202501,20,3,23',
+  );
   // Engine history can have an underscore shard, but not vehicle payloads.
   await put('engines/history/z_.json', '{}');
   await put('release.json', JSON.stringify({ revision: 'a'.repeat(40) }));
@@ -111,7 +114,7 @@ test.each([
   ['fleet/mileage/other.csv', 'total', /unexpected artifact path or type/i],
   ['electric/other.csv', 'total', /unexpected artifact path or type/i],
   [
-    'engines/kia.json',
+    'engines/history/k_.json',
     '{"plate_number":"SYNTHETIC-ONLY"}',
     /identifier field/i,
   ],
@@ -189,4 +192,90 @@ test('accepts only the exact model shares aggregate export and columns', async (
   await put(name, header);
   await put('fleet/model-shares/other.csv', header);
   expect(verify().stderr).toMatch(/unexpected artifact path or type/i);
+});
+
+const fictionalValue = 'TEST-FIXTURE' + '-NOT-A-VEHICLE-ID';
+
+test.each(['misgeret', 'mispar_tzama', 'bus_license_id', 'mispar_shilda'])(
+  'rejects the %s source field even in an approved JSON route',
+  async (field) => {
+    await put(
+      'fleet/counts.json',
+      JSON.stringify({ items: [{ [field]: fictionalValue }] }),
+    );
+    const checked = verify();
+    expect(checked.status).toBe(1);
+    expect(checked.stderr).toMatch(/identifier field/i);
+    expect(checked.stderr).not.toContain(fictionalValue);
+  },
+);
+
+test.each([
+  [
+    'index.html',
+    (data) => '<script type="application/json">' + data + '</script>',
+  ],
+  ['index.html', (data) => "<div data-record='" + data + "'></div>"],
+  [
+    'index.html',
+    () =>
+      '<table><tr><th>Model</th><th>מספר שלדה</th></tr><tr><th scope="row">Example</th><td>' +
+      fictionalValue +
+      '</td></tr></table>',
+  ],
+  ['_astro/generated.js', (data) => 'const payload = [' + data + '];'],
+])('rejects typed vehicle payload in a public %s', async (name, payload) => {
+  const data = JSON.stringify({ ['bus_' + 'license_id']: fictionalValue });
+  await put(name, payload(data));
+  const checked = verify();
+  expect(checked.status).toBe(1);
+  expect(checked.stderr).toMatch(/identifier field/i);
+  expect(checked.stderr).not.toContain(fictionalValue);
+});
+
+test('does not treat markup labels, dynamic references or aggregate keys as vehicle rows', async () => {
+  await put(
+    'index.html',
+    '<label for="plate">מספר רישוי</label><input id="plate" name="plate">',
+  );
+  await put(
+    '_astro/generated.js',
+    'const labels={misgeret:"מספר שלדה"}; const query = {bus_license_id: Number(search)};',
+  );
+  await put(
+    'fleet/counts.json',
+    JSON.stringify({ model_code: 120, engine_code: 'AB', total: 31 }),
+  );
+  expect(verify().status).toBe(0);
+});
+
+test('cannot add reviewed-directory exports or extra row cells without a schema review', async () => {
+  await put('models/other-output.json', '{}');
+  expect(verify().stderr).toMatch(/unexpected artifact path or type/i);
+  await rm(join(dir, 'models/other-output.json'));
+  await put('registrations/2025.csv', 'month,total\n202501,20,EXTRA');
+  expect(verify().stderr).toMatch(/inconsistent structured artifact data/i);
+});
+
+test('checks literal JS-array values without rejecting dynamic source filters', async () => {
+  const name = '_astro/dist.js';
+  const field = 'mis' + 'geret';
+  await put(name, 'const filter = {' + field + ': [value, String(input)]};');
+  expect(verify().status).toBe(0);
+  await put(
+    name,
+    'const record = {' + field + ': [null, ["' + fictionalValue + '"]]};',
+  );
+  expect(verify().stderr).toMatch(/identifier field/i);
+});
+
+test('parses multiple inert JSONL records separately in HTML', async () => {
+  const wrap = (data) =>
+    '<script type="application/jsonl">' + data + '</script>';
+  const first = '{"count":12}';
+  const second = JSON.stringify({ ['mis' + 'geret']: fictionalValue });
+  await put('index.html', wrap(first + '\n' + '{"total":31}'));
+  expect(verify().status).toBe(0);
+  await put('index.html', wrap(first + '\n' + second));
+  expect(verify().stderr).toMatch(/identifier field/i);
 });

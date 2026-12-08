@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { containsVehicleIdentifiers } from './vehicle-identifier-contract.mjs';
 
 const [base, head = 'HEAD'] = process.argv.slice(2);
 const sha = /^[0-9a-f]{40}$/i;
@@ -26,6 +27,8 @@ const archiveSignatures = [
   '1f8b08',
   '377abcaf271c',
   '526172211a07',
+  '50415231',
+  '53514c69746520666f726d6174203300',
 ];
 const credentialPatterns = [
   /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/,
@@ -33,45 +36,6 @@ const credentialPatterns = [
   /\bhttps?:\/\/[^\s:@/]+:[^\s@/]+@[^\s/]+/,
   /\b(?:api[_-]?key|access[_-]?token|client[_-]?secret|password|passphrase)["']?\s*[:=]\s*["']([A-Za-z0-9+/_=.$!-]{12,})["']/i,
 ];
-const identityField =
-  'mispar[ _-]?(?:rechev|manoa)|shilda|vin(?:_normalized)?|plate(?:_number)?|license[ _-]?plate|engine[ _-]?(?:serial|number)|מספר רישוי|מספר שלדה|מספר מנוע';
-const identityValue = new RegExp(
-  `(?:^|,|\\{)\\s*"(?:${identityField})"\\s*:\\s*(?:"([^"\\\\]*)"|(-?\\d+))`,
-  'gi',
-);
-const identityHeader = new RegExp(`^(?:${identityField})$`, 'i');
-const sanitizedValue =
-  /^(?:\s*|null|unknown|redacted|synthetic[-_][a-z0-9_-]+|0+)$/i;
-// Retain empty cells and quoted delimiters so identity columns stay aligned.
-const csvCell = /(?:"((?:[^"]|"")*)"|([^",;\t]*))(?:[,;\t]|$)/g;
-const csvFields = (line) =>
-  [...line.matchAll(csvCell)].map(([, quoted, plain]) =>
-    (quoted ?? plain).trim(),
-  );
-
-function containsVehicleRows(path, content) {
-  if (/\.(?:jsonl?|ndjson)$/i.test(path) || /^\s*[\[{]/.test(content)) {
-    return [...content.matchAll(identityValue)].some(
-      ([, quoted, numeric]) => !sanitizedValue.test(quoted ?? numeric),
-    );
-  }
-  const text = content.replace(/^\uFEFF/, '');
-  const header = text.split(/\r?\n/, 1)[0];
-  const columns = csvFields(header)
-    .map((field, i) => (identityHeader.test(field) ? i : -1))
-    .filter((i) => i >= 0);
-  return (
-    columns.length > 0 &&
-    text
-      .split(/\r?\n/)
-      .slice(1)
-      .some((row) => {
-        const fields = csvFields(row);
-        return columns.some((i) => !sanitizedValue.test(fields[i] ?? ''));
-      })
-  );
-}
-
 function inspectBlob(path, oid) {
   if (restrictedPath.test(path)) return 'restricted data or credential path';
   if (Number(git('cat-file', '-s', oid)) > maxBytes)
@@ -81,7 +45,7 @@ function inspectBlob(path, oid) {
   if (blob.toString('utf8', 0, 18) === 'MYOTO-WAREHOUSE-1\0') {
     return 'private warehouse backup';
   }
-  const signature = blob.subarray(0, 8).toString('hex');
+  const signature = blob.subarray(0, 18).toString('hex');
   if (archiveSignatures.some((prefix) => signature.startsWith(prefix))) {
     return 'archive payload';
   }
@@ -89,7 +53,12 @@ function inspectBlob(path, oid) {
   const content = blob.toString('utf8');
   if (credentialPatterns.some((pattern) => pattern.test(content)))
     return 'suspected credential';
-  if (containsVehicleRows(path, content)) return 'vehicle-level data';
+  try {
+    if (containsVehicleIdentifiers(path, content)) return 'vehicle-level data';
+  } catch {
+    // Parser exceptions can quote input. Do not print them in CI diagnostics.
+    return 'unreadable structured data';
+  }
   return undefined;
 }
 

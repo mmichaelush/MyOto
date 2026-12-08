@@ -3,6 +3,27 @@ import { spawnSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+// Preserve CKAN sub-millisecond ordering; timezone-less CKAN timestamps are UTC.
+export function collectionRevisionTime(revision) {
+  const parsed =
+    typeof revision === 'string' &&
+    /^(\d{4}-\d{2}-\d{2})T((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)(?:\.(\d{1,9}))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/.exec(
+      revision,
+    );
+  if (!parsed || parsed[0] !== revision)
+    throw new Error('Invalid collection source revision.');
+  const [, date, time, fraction = '', zone = 'Z'] = parsed;
+  const localUtc = Date.parse(date + 'T' + time + 'Z');
+  const instant = Date.parse(date + 'T' + time + zone);
+  if (
+    !Number.isFinite(instant) ||
+    !Number.isFinite(localUtc) ||
+    new Date(localUtc).toISOString().slice(0, 10) !== date
+  )
+    throw new Error('Invalid collection source revision.');
+  return BigInt(instant) * 1_000_000n + BigInt(fraction.padEnd(9, '0'));
+}
+
 export function normalizedSourcePlan(sources) {
   const keys = new Set();
   return sources
@@ -13,12 +34,11 @@ export function normalizedSourcePlan(sources) {
         keys.has(key) ||
         typeof resourceId !== 'string' ||
         !resourceId ||
-        typeof revision !== 'string' ||
-        !Number.isFinite(Date.parse(revision)) ||
         !Number.isSafeInteger(expectedRows) ||
         expectedRows < 1
       )
         throw new Error('Invalid collection source plan.');
+      collectionRevisionTime(revision);
       keys.add(key);
       return { key, resourceId, revision, expectedRows };
     })
@@ -46,25 +66,78 @@ function transaction(db, work) {
   }
 }
 
+// Metadata requests precede discovery of the source generation. Their allowance
+// belongs to the approved volume root and adapter, so retries cannot escape it by
+// restarting or selecting a different generation checkpoint.
+export function openBootstrapBudget(path, { adapter, limit }) {
+  if (!adapter || !Number.isSafeInteger(limit) || limit < 1)
+    throw new Error('Invalid collection metadata allowance.');
+  assertOutsideGit(realpathSync(dirname(path)));
+  try {
+    closeSync(openSync(path, 'wx', 0o600));
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+  if (!lstatSync(path).isFile())
+    throw new Error('The metadata allowance must use a private regular file.');
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(`
+      PRAGMA busy_timeout = 5000; PRAGMA synchronous = FULL;
+      CREATE TABLE IF NOT EXISTS metadata_allowance (
+        adapter TEXT PRIMARY KEY, requests INTEGER NOT NULL DEFAULT 0
+      );
+    `);
+    db.prepare(
+      'INSERT OR IGNORE INTO metadata_allowance (adapter) VALUES (?)',
+    ).run(adapter);
+    const reserve = db.prepare(`
+      UPDATE metadata_allowance SET requests = requests + 1
+      WHERE adapter = ? AND requests < ?
+    `);
+    return {
+      reserveRequest() {
+        if (reserve.run(adapter, limit).changes !== 1)
+          throw new Error(
+            'Private capture metadata request allowance exhausted.',
+          );
+      },
+      close: () => db.close(),
+    };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
 // This journal may contain source records. Keep it on an approved encrypted volume.
 export function openCollectionJournal(
   path,
-  { sources, requestLimit, payloadLimit, binding },
+  { sources, requestLimit, requestLimitIncreaseFrom, payloadLimit, binding },
 ) {
   const planned = normalizedSourcePlan(sources);
   if (
     !planned.length ||
     !Number.isSafeInteger(requestLimit) ||
     requestLimit < 1 ||
+    (requestLimitIncreaseFrom !== undefined &&
+      (!Number.isSafeInteger(requestLimitIncreaseFrom) ||
+        requestLimitIncreaseFrom < 1 ||
+        requestLimitIncreaseFrom >= requestLimit)) ||
     !Number.isSafeInteger(payloadLimit) ||
     payloadLimit < 1
   )
     throw new Error('Invalid collection limits.');
 
   assertOutsideGit(realpathSync(dirname(path)));
+  const checkpoint = lstatSync(path, { throwIfNoEntry: false });
+  if (checkpoint?.isSymbolicLink())
+    throw new Error('Collection checkpoint must not be a symlink.');
+  if (requestLimitIncreaseFrom !== undefined && !checkpoint)
+    throw new Error(
+      'A request-limit increase requires an existing checkpoint.',
+    );
   try {
-    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink())
-      throw new Error('Collection checkpoint must not be a symlink.');
     closeSync(openSync(path, 'wx', 0o600));
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
@@ -101,11 +174,33 @@ export function openCollectionJournal(
         new Date().toISOString(),
       );
       const existing = db.prepare('SELECT plan FROM collection').get()?.plan;
-      if (existing && existing !== plan)
-        throw new Error(
-          'Checkpoint belongs to a different revision, count, budget or adapter binding.',
-        );
+      if (existing && existing !== plan) {
+        const prior =
+          requestLimitIncreaseFrom === undefined
+            ? undefined
+            : JSON.stringify({
+                sources: planned,
+                requestLimit: requestLimitIncreaseFrom,
+                payloadLimit,
+                binding,
+              });
+        if (existing !== prior)
+          throw new Error(
+            'Checkpoint belongs to a different revision, count, budget or adapter binding.',
+          );
+        if (db.prepare('SELECT complete FROM collection').get().complete)
+          throw new Error(
+            'Cannot increase the request limit of a sealed checkpoint.',
+          );
+        // Change only the explicit cumulative cap. Preserve all charged attempts,
+        // pages, cursors and original capture time under this same transaction.
+        db.prepare('UPDATE collection SET plan = ?').run(plan);
+      }
       if (!existing) {
+        if (requestLimitIncreaseFrom !== undefined)
+          throw new Error(
+            'A request-limit increase requires an existing checkpoint.',
+          );
         db.prepare(
           'INSERT INTO collection (singleton, plan) VALUES (1, ?)',
         ).run(plan);
