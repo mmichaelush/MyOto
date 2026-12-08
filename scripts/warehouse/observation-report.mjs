@@ -1,5 +1,6 @@
 // A local presentation projection, not a second read path or a public payload.
 import { normalizedDate } from './dates.mjs';
+import { evaluateChronology } from './quality.mjs';
 
 const dateRoles = [
   ['observed', 'snapshot-observation'],
@@ -90,6 +91,20 @@ export function localObservationReport(result) {
       if (snapshotOrdinal === groups.length + 1) {
         groups.push({ observed: dates.observed.value, readings: new Set() });
       }
+      const expectedFlags = evaluateChronology(
+        {
+          testDate: dates.reportedTest?.value ?? null,
+          registrationDate: dates.firstRegistration?.value ?? null,
+          roadStartDate: dates.roadEntry?.value ?? null,
+          measurementDate: dates.measurementClaim?.value ?? null,
+        },
+        dates.observed.value,
+      ).codes;
+      if (
+        expectedFlags.length !== row.chronologyReviewFlags.length ||
+        !expectedFlags.every((flag) => row.chronologyReviewFlags.includes(flag))
+      )
+        throw refuse();
       const group = groups[snapshotOrdinal - 1];
       if (!group || group.observed !== dates.observed.value) throw refuse();
       const kilometers =

@@ -144,6 +144,14 @@ test('refuses malformed roles, dates, flags and promotions without reflecting in
     (x) => (x.observations[0].observed.kind = 'verified-measurement'),
     (x) => (x.observations[0].verifiedMeasurement = {}),
     (x) => (x.observations[0].chronologyReviewFlags = [plate]),
+    (x) => {
+      x.observations[1].chronologyReviewFlags = [];
+      x.chronologySuspectObservationCount--;
+    },
+    (x) => {
+      x.observations[0].chronologyReviewFlags = ['futureProviderTestDate'];
+      x.chronologySuspectObservationCount++;
+    },
     (x) => (x.observations[0].kilometers = -1),
     (x) => (x.conflictingSnapshotCount = 0),
     (x) => (x.snapshotCount = 2),
