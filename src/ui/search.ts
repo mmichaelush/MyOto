@@ -1,3 +1,4 @@
+import { lookupVin, parseVin } from '../data/vin-lookup';
 import { exportOwnershipPeriods } from '../domain/ownership-history';
 import { VehicleEngine } from '../data/engine';
 import { normalizeEngineCode } from '../domain/engine-code';
@@ -23,6 +24,7 @@ const output = document.querySelector<HTMLElement>('#report')!;
 const actions = document.querySelector<HTMLElement>('#actions')!;
 const saved = document.querySelector<HTMLElement>('#saved')!;
 const engine = new VehicleEngine();
+const vinEnabled = import.meta.env.PUBLIC_ENABLE_VIN_LOOKUP === 'true';
 const lookup = form.closest('.lookup-hero')!;
 let controller: AbortController | undefined;
 let displayedQuery: string | undefined;
@@ -682,6 +684,66 @@ async function search(plate: string, domain: SearchMode, navigate: boolean) {
   }
 }
 
+async function searchVin(vin: string) {
+  controller?.abort();
+  diagnostics?.remove();
+  diagnostics = undefined;
+  const request = new AbortController();
+  controller = request;
+  lookup.classList.add('lookup-active');
+  // Never put the submitted VIN in the page URL, diagnostics, or history.
+  const url = new URL(location.href);
+  url.searchParams.delete('search');
+  url.searchParams.delete('type');
+  navigateTo(url);
+  displayedQuery = location.search;
+  input.removeAttribute('aria-invalid');
+  resetReportActions();
+  message.classList.remove('visually-hidden');
+  message.textContent = 'בודק מספר שלדה במרשם הרכב הפעיל…';
+  outcome.textContent = '';
+  output.replaceChildren();
+  output.setAttribute('aria-busy', 'true');
+  form.classList.add('is-searching');
+  try {
+    const result = await lookupVin(vin, request.signal);
+    if (request.signal.aborted) return;
+    const notice = element('section', undefined, 'panel notice');
+    const headings = {
+      match: 'נמצאה התאמה במרשם הרכב הפעיל',
+      invalid: 'מספר השלדה אינו תקין',
+      unavailable: 'לא ניתן להשלים את חיפוש השלדה כרגע',
+      ambiguous: 'נמצאו כמה לוחיות לאותו מספר שלדה',
+      'not-found': 'לא נמצאה התאמה במאגר שנבדק',
+    };
+    notice.append(element('h2', headings[result.kind]));
+    const scope =
+      'נבדק רק המאגר הפעיל של כלי רכב פרטיים ומסחריים קלים. אין כיסוי לכל כלי הרכב בישראל.';
+    notice.append(element('p', scope));
+    if (result.kind === 'match') {
+      const { plate } = result;
+      notice.append(
+        button('פתיחת דוח רישוי: ' + formatPlate(plate), () => {
+          void search(plate, 'registration', true);
+        }),
+      );
+    } else {
+      notice.append(element('p', 'אם מספר הרישוי ידוע, אפשר לחפש לפיו.'));
+    }
+    output.replaceChildren(notice);
+    outcome.textContent = headings[result.kind];
+    message.textContent = '';
+  } catch {
+    if (!request.signal.aborted)
+      message.textContent = 'חיפוש השלדה נכשל. אפשר לנסות שוב.';
+  } finally {
+    if (!request.signal.aborted) {
+      output.removeAttribute('aria-busy');
+      form.classList.remove('is-searching');
+    }
+  }
+}
+
 const fromUrl = () => {
   const base = import.meta.env.BASE_URL;
   if (location.search === displayedQuery) return;
@@ -721,11 +783,15 @@ const fromUrl = () => {
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   const plate = parsePlate(input.value);
+  const vin = vinEnabled && parseVin(input.value);
   if (plate) void search(plate, 'auto', true);
+  else if (vin) void searchVin(vin);
   else {
     outcome.textContent = '';
     message.classList.remove('visually-hidden');
-    message.textContent = 'הזינו מספר רישוי או צמ״ה בן 4 עד 8 ספרות.';
+    message.textContent = vinEnabled
+      ? 'הזינו מספר רישוי או צמ״ה בן 4 עד 8 ספרות, או מספר שלדה (VIN) בן 17 תווים.'
+      : 'הזינו מספר רישוי או צמ״ה בן 4 עד 8 ספרות.';
     input.setAttribute('aria-invalid', 'true');
     input.focus();
   }
