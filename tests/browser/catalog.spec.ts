@@ -105,6 +105,7 @@ test('model overview shows fleet statistics and samples ownership for the select
               'resource_id',
             ),
             total: 40,
+            total_was_estimated: false,
             records,
           },
         },
