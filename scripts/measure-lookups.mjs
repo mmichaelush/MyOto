@@ -157,7 +157,15 @@ async function simulatedData(page, plate) {
       await setTimeout(delay);
       await route.fulfill({
         headers: { 'access-control-allow-origin': '*' },
-        json: { success: true, result: { records: records.get(source) ?? [] } },
+        json: {
+          success: true,
+          result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
+            records: records.get(source) ?? [],
+          },
+        },
       });
     },
   );

@@ -44,7 +44,16 @@ for (const [label, entries] of [
           : [];
       return route.fulfill({
         headers: { 'access-control-allow-origin': '*' },
-        json: { success: true, result: { records, total: records.length } },
+        json: {
+          success: true,
+          result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
+            records,
+            total: records.length,
+          },
+        },
       });
     });
     await page.goto(`/MyOto/?search=${syntheticPlate}`);

@@ -20,7 +20,16 @@ test('marks and clears checklist progress and exports matching importer prices',
       };
       await route.fulfill({
         headers: { 'access-control-allow-origin': '*' },
-        json: { success: true, result: { total: 2, records: [row, row] } },
+        json: {
+          success: true,
+          result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
+            total: 2,
+            records: [row, row],
+          },
+        },
       });
     },
   );
