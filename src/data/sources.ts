@@ -76,18 +76,62 @@ export const chassisFieldKeys: readonly string[] = [
   'shilda',
 ];
 
-export function vin(row: Row) {
-  return chassisFieldKeys
-    .map((key) => row[key])
-    .map((value) =>
-      String(value ?? '')
-        .toUpperCase()
-        .replace(/[\s-]/g, ''),
-    )
-    .find((value) => /^[A-Z0-9]{6,30}$/.test(value) && !/^(.)\1+$/.test(value));
+// The exact source/field roles are documented in VEHICLE_DATA_API_RESEARCH.md.
+const registryChassis: Partial<Record<SourceId, string>> = {
+  private_cars_1: 'misgeret',
+  personalImport: 'shilda',
+  offRoad_1: 'misgeret',
+  offRoad_2: 'misgeret',
+  offRoad_3: 'misgeret',
+  frozen_with_model: 'misgeret',
+  frozen_no_model: 'mispar_shilda',
+  heavy: 'mispar_shilda',
+  cme: 'mispar_shilda',
+  twoWheeled: 'misgeret',
+};
+
+export type ChassisEvidence =
+  | { kind: 'vin' | 'historical'; value: string }
+  | { kind: 'absent' | 'unclassified' | 'conflicting' };
+
+function qualifiedIdentifier(raw: Scalar | undefined) {
+  if (typeof raw !== 'string') return;
+  const rawText = raw.trim();
+  // Allow grouped values, not leading/trailing punctuation or arbitrary tokens.
+  if (!/^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$/.test(rawText)) return;
+  const text = rawText.toUpperCase();
+  const value = text.replace(/[ -]/g, '');
+  if (value.length >= 6 && value.length <= 30 && !/^(.)\1+$/.test(value))
+    return { text, value };
 }
 
-export type IdentityMatch = 'verified' | 'candidate' | 'unknown' | 'different';
+export function chassisEvidence(row: Row, source?: SourceId): ChassisEvidence {
+  const supplied = chassisFieldKeys.some(
+    (key) => row[key] != null && String(row[key]).trim() !== '',
+  );
+  if (!supplied) return { kind: 'absent' };
+  const values = chassisFieldKeys
+    .map((key) => qualifiedIdentifier(row[key]))
+    .filter((entry) => entry !== undefined);
+  if (new Set(values.map(({ value }) => value)).size > 1)
+    return { kind: 'conflicting' };
+
+  const field = source && registryChassis[source];
+  const native = field && qualifiedIdentifier(row[field]);
+  if (!native) return { kind: 'unclassified' };
+  if (/^[A-HJ-NPR-Z0-9]{17}$/.test(native.text))
+    return { kind: 'vin', value: native.value };
+  // A non-VIN may be a historical chassis only in a documented chassis field.
+  return { kind: 'historical', value: native.value };
+}
+
+export function vin(row: Row, source?: SourceId) {
+  const evidence = chassisEvidence(row, source);
+  return 'value' in evidence ? evidence.value : undefined;
+}
+
+export type IdentityMatch =
+  'verified' | 'candidate' | 'unknown' | 'different' | 'conflicting';
 
 const code = (value: Scalar | undefined) =>
   /^\d+$/.test(String(value)) &&
@@ -96,10 +140,18 @@ const code = (value: Scalar | undefined) =>
     ? Number(value)
     : undefined;
 
-export function identityMatch(a: Row, b: Row): IdentityMatch {
-  const av = vin(a);
-  const bv = vin(b);
-  if (av && bv) return av === bv ? 'verified' : 'different';
+export function identityMatch(
+  a: Row,
+  b: Row,
+  sourceA?: SourceId,
+  sourceB?: SourceId,
+): IdentityMatch {
+  const left = chassisEvidence(a, sourceA);
+  const right = chassisEvidence(b, sourceB);
+  if (left.kind === 'conflicting' || right.kind === 'conflicting')
+    return 'conflicting';
+  if ('value' in left && 'value' in right)
+    return left.value === right.value ? 'verified' : 'different';
   const comparable = ['tozeret_cd', 'shnat_yitzur', 'degem_cd']
     .map((key) => [code(a[key]), code(b[key])])
     .filter(([left, right]) => left !== undefined && right !== undefined);
@@ -119,20 +171,14 @@ export function privateContinuation(base: Row, supplement: Row) {
   );
 }
 
+export function engineSerial(row: Row) {
+  const serial = qualifiedIdentifier(row.mispar_manoa);
+  return serial && /[0-9]/.test(serial.value) ? serial.text : undefined;
+}
+
 export function engineMatch(base: Row, history: Row) {
-  const value = String(base.mispar_manoa ?? '')
-    .trim()
-    .toUpperCase();
-  return (
-    value.length >= 6 &&
-    // A repeated-character placeholder is not an engine serial.
-    !/^(.)\1+$/.test(value.replace(/[\s-]/g, '')) &&
-    /[0-9]/.test(value) &&
-    value ===
-      String(history.mispar_manoa ?? '')
-        .trim()
-        .toUpperCase()
-  );
+  const serial = engineSerial(base);
+  return serial !== undefined && serial === engineSerial(history);
 }
 
 export function ttl(id: SourceId): number {

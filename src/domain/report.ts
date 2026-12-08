@@ -1,6 +1,8 @@
 import {
+  chassisEvidence,
   chassisFieldKeys,
   engineMatch,
+  modelFilter,
   identityMatch,
   privateContinuation,
   primary,
@@ -88,7 +90,9 @@ export function rowKey(row: Row): string {
 }
 
 export function uniqueRows(rows: Row[]): Row[] {
-  return [...new Map(rows.map((row) => [rowKey(row), row])).values()];
+  return [...new Map(rows.map((row) => [rowKey(row), row]))]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, row]) => row);
 }
 
 function normalized(field: string, raw: Scalar) {
@@ -125,6 +129,78 @@ function registryEvidenceRow(source: SourceId, row: Row): Row {
   return qualified;
 }
 
+// A partial response can hide competing rows; an unavailable higher-priority
+// registry cannot be ruled out. Keep replies for source inspection, not claims.
+export function registryRows(sources: SourceReplies, source?: SourceId): Row[] {
+  if (!source) return [];
+  const reply = sources[source];
+  if (!reply || reply.issue) return [];
+  if (source !== 'cme') {
+    for (const key of primary) {
+      if (key === source) break;
+      if (sources[key]?.issue) return [];
+    }
+  }
+  const rows = uniqueRows(
+    reply.rows.map((row) => registryEvidenceRow(source, row)),
+  );
+  if (rows.some((row) => chassisEvidence(row, source).kind === 'conflicting'))
+    return [];
+  const [anchor, ...others] = rows;
+  if (
+    anchor &&
+    others.every(
+      (row) => identityMatch(anchor, row, source, source) === 'verified',
+    )
+  )
+    return rows;
+  return [];
+}
+
+export function reportChassis(report: Report) {
+  if (!report.identity) return;
+  const [row] = registryRows(report.sources, report.identity);
+  const evidence = row && chassisEvidence(row, report.identity);
+  return evidence && 'value' in evidence ? evidence.value : undefined;
+}
+
+export const modelKeyFields = [
+  'sug_degem',
+  'tozeret_cd',
+  'degem_cd',
+  'shnat_yitzur',
+] as const;
+
+export function modelKey(filter: NonNullable<ReturnType<typeof modelFilter>>) {
+  return modelKeyFields.map((field) => filter[field]).join('/');
+}
+
+export const normalizedTrim = (value: Scalar | undefined) =>
+  String(value ?? '')
+    .normalize('NFKC')
+    .trim()
+    .toUpperCase();
+
+export function reportModelEvidence(report: Report) {
+  if (modelKeyFields.some((field) => report.fields[field]?.conflicting)) return;
+  const rows = registryRows(report.sources, report.identity);
+  const [anchor] = rows;
+  const filter = anchor && modelFilter(anchor);
+  if (!filter) return;
+  const key = modelKey(filter);
+  if (
+    !rows.every((row) => {
+      const other = modelFilter(row);
+      return other !== undefined && modelKey(other) === key;
+    })
+  )
+    return;
+  const trims = new Set(
+    rows.map(({ ramat_gimur }) => normalizedTrim(ramat_gimur)),
+  );
+  return { filter, key, trim: trims.size === 1 ? [...trims][0] : '' };
+}
+
 export function buildReport(
   plate: string,
   domain: SearchDomain,
@@ -136,25 +212,33 @@ export function buildReport(
       (key === 'cme') === (domain === 'equipment') && sources[key]?.rows.length,
   );
   const identity = available[0];
-  const first = identity ? sources[identity]?.rows[0] : undefined;
-  const base =
-    identity && first ? registryEvidenceRow(identity, first) : undefined;
+  const evidence = registryRows(sources, identity);
+  const [base] = evidence;
   const separated = new Set<SourceId>();
   const unverified = new Set<SourceId>();
   const accepted = new Map<SourceId, Row[]>();
-  if (base) {
+  if (identity && !base) unverified.add(identity);
+  if (base && identity) {
+    accepted.set(identity, evidence);
     for (const key of available) {
-      for (const row of uniqueRows(
-        (sources[key]?.rows ?? []).map((row) => registryEvidenceRow(key, row)),
-      )) {
-        const match =
-          key === identity && rowKey(base) === rowKey(row)
-            ? 'verified'
-            : identityMatch(base, row);
-        if (match === 'different') separated.add(key);
-        else if (match !== 'verified') unverified.add(key);
-        else accepted.set(key, [...(accepted.get(key) ?? []), row]);
+      if (key === identity) continue;
+      const reply = sources[key];
+      if (reply?.issue) {
+        unverified.add(key);
+        continue;
       }
+      const rows = uniqueRows(
+        (reply?.rows ?? []).map((row) => registryEvidenceRow(key, row)),
+      );
+      const matches = rows.map((row) =>
+        identityMatch(base, row, identity, key),
+      );
+      if (matches.every((match) => match === 'verified')) {
+        accepted.set(key, rows);
+        continue;
+      }
+      if (matches.includes('different')) separated.add(key);
+      if (!matches.every((match) => match === 'different')) unverified.add(key);
     }
     if (
       identity === 'private_cars_1' &&
@@ -163,11 +247,15 @@ export function buildReport(
     ) {
       for (const key of observations) {
         const rows = uniqueRows(sources[key]?.rows ?? []);
-        const compatible = rows.filter((row) =>
-          key === 'private_cars_2'
-            ? privateContinuation(base, row)
-            : engineMatch(base, row),
-        );
+        const compatible = !sources[key]?.issue
+          ? rows.filter((row) =>
+              evidence.every((anchor) =>
+                key === 'private_cars_2'
+                  ? privateContinuation(anchor, row)
+                  : engineMatch(anchor, row),
+              ),
+            )
+          : [];
         if (compatible.length === 1) accepted.set(key, compatible);
         if (rows.length !== compatible.length || compatible.length > 1)
           unverified.add(key);
@@ -218,11 +306,15 @@ export function buildReport(
   );
   const readings = new Map<number, Observation | undefined>();
   if (identity && domain === 'registration' && history && !history.issue) {
-    for (const row of history.rows) {
+    for (const row of uniqueRows(history.rows)) {
       const raw = row.kilometer_test_aharon;
       const km = odometerValue(raw);
       if (km === undefined) continue;
-      if (canMatchEngine && base && engineMatch(base, row)) {
+      if (
+        canMatchEngine &&
+        base &&
+        evidence.every((anchor) => engineMatch(anchor, row))
+      ) {
         if (!readings.get(km))
           readings.set(km, {
             field: 'kilometer_test_aharon',
@@ -314,11 +406,11 @@ export function buildReport(
     fields,
     odometer,
     status,
-    outcome: identity
+    outcome: base
       ? 'found'
       : !complete
         ? 'pending'
-        : partial
+        : partial || identity
           ? 'partial'
           : 'empty',
     ownership: ownershipHistory(sources.history_2?.rows ?? []).map(

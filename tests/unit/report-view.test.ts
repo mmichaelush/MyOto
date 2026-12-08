@@ -28,7 +28,7 @@ test('deduplicates equivalent chassis fields without deleting source values', ()
       private_cars_1: reply({
         misgeret: 'ABC-1234',
         mispar_shilda: 'abc1234',
-        shilda: 'ABC4567',
+        shilda: 'ABC 1234',
         delek_nm: 'בנזין',
         sug_delek_nm: 'בנזין',
         hanaa_nm: 'קדמית',
@@ -40,11 +40,8 @@ test('deduplicates equivalent chassis fields without deleting source values', ()
   const rows = view.sections.flatMap((section) => section.groups.flat());
   const chassis = rows.filter((row) => row.id === 'misgeret');
   expect(chassis).toHaveLength(1);
-  expect(chassis[0].differences?.map((row) => row.text)).toEqual([
-    'ABC-1234',
-    'ABC4567',
-  ]);
-  expect(report.sources.private_cars_1?.rows[0].shilda).toBe('ABC4567');
+  expect(chassis[0].differences).toBeUndefined();
+  expect(report.sources.private_cars_1?.rows[0].shilda).toBe('ABC 1234');
   expect(rows.some((row) => row.id === 'sug_delek_nm')).toBe(true);
   expect(rows.some((row) => row.id === 'hanaa_nm')).toBe(true);
 });
