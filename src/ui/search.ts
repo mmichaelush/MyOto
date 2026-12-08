@@ -1,4 +1,5 @@
-import { lookupVin, parseVin } from '../data/vin-lookup';
+import { CkanClient } from '../data/ckan';
+import { confirmsVin, lookupVin, parseVin } from '../data/vin-lookup';
 import { exportOwnershipPeriods } from '../domain/ownership-history';
 import { VehicleEngine } from '../data/engine';
 import { normalizeEngineCode } from '../domain/engine-code';
@@ -538,14 +539,19 @@ function resultChooser(matches: Report[], waiting = false) {
   return chooser;
 }
 
-async function search(plate: string, domain: SearchMode, navigate: boolean) {
+async function search(
+  plate: string,
+  domain: SearchMode,
+  navigate: boolean,
+  expectedVin?: string,
+) {
   controller?.abort();
   diagnostics?.remove();
   diagnostics = undefined;
   const request = new AbortController();
   controller = request;
   input.value = domain === 'equipment' ? plate : formatPlate(plate);
-  if (navigate) navigateTo(address({ plate, domain }));
+  if (navigate && !expectedVin) navigateTo(address({ plate, domain }));
   displayedQuery = location.search;
   lookup.classList.add('lookup-active');
   message.classList.remove('visually-hidden');
@@ -582,15 +588,41 @@ async function search(plate: string, domain: SearchMode, navigate: boolean) {
           })
         : undefined;
     const reports = discovery?.reports ?? [
-      await engine.search(
+      // Reuse the normal plate request, but not any cached identity.
+      await (
+        expectedVin
+          ? new VehicleEngine(
+              new CkanClient((url, options) =>
+                fetch(url, { ...options, cache: 'no-store' }),
+              ),
+            )
+          : engine
+      ).search(
         plate,
         domain === 'auto' ? 'registration' : domain,
         request.signal,
-        progress,
+        expectedVin ? undefined : progress,
         false,
       ),
     ];
     if (request.signal.aborted) return;
+    if (expectedVin && !confirmsVin(reports[0], expectedVin)) {
+      const heading = 'לא ניתן לאשר שמספר הרישוי עדיין תואם למספר השלדה';
+      const notice = element('section', undefined, 'panel notice');
+      notice.append(
+        element('h2', heading),
+        element('p', 'לא נפתח דוח. אפשר לחפש מחדש לפי מספר השלדה.'),
+      );
+      output.replaceChildren(notice);
+      input.value = expectedVin;
+      outcome.textContent = heading;
+      message.textContent = '';
+      return;
+    }
+    if (expectedVin && navigate) {
+      navigateTo(address({ plate, domain }));
+      displayedQuery = location.search;
+    }
     logLookup('search', reports);
     diagnostics = diagnosticPanel('search', reports);
     if (diagnostics) output.after(diagnostics);
@@ -724,7 +756,7 @@ async function searchVin(vin: string) {
       const { plate } = result;
       notice.append(
         button('פתיחת דוח רישוי: ' + formatPlate(plate), () => {
-          void search(plate, 'registration', true);
+          void search(plate, 'registration', true, vin);
         }),
       );
     } else {

@@ -1,3 +1,4 @@
+import type { Report } from '../domain/report';
 import { parsePlate } from '../domain/plate';
 import { CkanClient, RequestBudget } from './ckan';
 import { resources } from './sources';
@@ -12,6 +13,23 @@ export function parseVin(input: string): string | undefined {
 export type VinLookup =
   | { kind: 'match'; plate: string }
   | { kind: 'invalid' | 'unavailable' | 'ambiguous' | 'not-found' };
+
+// Only the designated active source can re-establish the requested identity.
+export function confirmsVin(report: Report, expectedVin: string): boolean {
+  const reply = report.sources.private_cars_1;
+  return (
+    report.identity === 'private_cars_1' &&
+    reply !== undefined &&
+    !reply.issue &&
+    reply.rows.length > 0 &&
+    reply.rows.every(
+      (row) =>
+        String(row.mispar_rechev) === report.plate &&
+        typeof row.misgeret === 'string' &&
+        parseVin(row.misgeret) === expectedVin,
+    )
+  );
+}
 
 // Only this resource has been verified for an exact reverse lookup. Never
 // treat a failed lookup here as a negative result for all Israeli vehicles.
