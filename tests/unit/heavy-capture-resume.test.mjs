@@ -31,6 +31,7 @@ import {
 import {
   collectionFailureMessage,
   runDurableCollection,
+  verifyCollectionGpg,
 } from '../../scripts/run-durable-collection.mjs';
 import { prepareCollectionWarehouse } from '../../scripts/prepare-collection-warehouse.mjs';
 import { ingest, openWarehouse } from '../../scripts/warehouse/warehouse.mjs';
@@ -365,7 +366,61 @@ const durable = (overrides = {}) => ({
   captureHeavy: (options) => capture(provider().fetcher, options),
   promote: testPromotion,
   getDevice: async (path) => path,
+  verifyGpg: null,
   ...overrides,
+});
+
+test('GPG capability verifies its fixed synthetic fixture', async () => {
+  await expect(
+    verifyCollectionGpg(primary, {
+      version: async () => 'gpg (GnuPG) 2.4.4',
+      crypt: fixtureCrypt,
+    }),
+  ).resolves.toBeUndefined();
+  expect(await readdir(primary)).toEqual([]);
+});
+
+test('GPG capability rejects unsupported versions before probing', async () => {
+  await expect(
+    verifyCollectionGpg(primary, {
+      version: async () => 'gpg (GnuPG) 2.0.0',
+      crypt: async () => {
+        throw new Error('unexpected encryption attempt');
+      },
+    }),
+  ).rejects.toThrow('requires GnuPG 2.2');
+  expect(await readdir(primary)).toEqual([]);
+});
+
+test('GPG capability rejects a changed synthetic fixture and removes its staging', async () => {
+  await expect(
+    verifyCollectionGpg(primary, {
+      version: async () => 'gpg (GnuPG) 2.4.4',
+      crypt: async (args) => {
+        await writeFile(args[args.indexOf('--output') + 1], 'unexpected');
+      },
+    }),
+  ).rejects.toThrow('did not restore exactly');
+  expect(await readdir(primary)).toEqual([]);
+});
+
+test('a failed GPG preflight never requests source data or promotes', async () => {
+  await writePlan({ checkpointPerGeneration: true });
+  const calls = [];
+  await expect(
+    runDurableCollection(
+      durable({
+        verifyGpg: async () => {
+          throw new Error('GPG agent unavailable');
+        },
+        captureHeavy: async () => calls.push('capture'),
+        promote: async () => calls.push('promote'),
+      }),
+    ),
+  ).rejects.toThrow('before any source request');
+  expect(calls).toEqual([]);
+  expect(await readdir(primary)).toEqual([]);
+  expect(await readdir(backup)).toEqual([]);
 });
 
 test('heavy preflight rejects a provider rollback before requesting any row page', async () => {
@@ -705,7 +760,9 @@ test.skipIf(process.env.MYOTO_TEST_GPG !== '1')(
   'verifies a real GPG independent backup for synthetic heavy JSON before promotion',
   async () => {
     await writePlan({ checkpointPerGeneration: true });
-    const result = await runDurableCollection(durable());
+    const result = await runDurableCollection(
+      durable({ verifyGpg: undefined }),
+    );
     expect(result.status).toBe('complete');
     expect((await readLatestComplete(primary)).id).toBe(result.manifest);
   },
@@ -1098,6 +1155,7 @@ test.skipIf(process.platform === 'win32')(
           planPath: process.argv[1],
           passphrase: crypto.randomUUID(),
           getDevice: async (path) => path,
+          verifyGpg: null,
           async captureHeavy() {
             setInterval(() => {}, 60_000);
             process.send('staging-under-lease');
@@ -1213,7 +1271,7 @@ test.each(privateRestoreCases)(
     const result = await runDurableCollection(
       durable({
         fleet: 'private',
-        ...(crypt && { crypt }),
+        ...(crypt ? { crypt } : { verifyGpg: undefined }),
         async capturePrivate({ path }) {
           const db = new DatabaseSync(path);
           try {

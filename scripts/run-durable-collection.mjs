@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { execFile, spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import {
   chmod,
@@ -12,9 +12,11 @@ import {
   rm,
   stat,
   unlink,
+  writeFile,
 } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { promisify } from 'node:util';
 import { captureEngineObservations } from './capture-engine-observations.mjs';
 import { capturePrivateHistory } from './capture-private-history.mjs';
 import { assertOutsideGit } from './collection-journal.mjs';
@@ -27,7 +29,14 @@ import {
 } from './collection-state.mjs';
 import resources from '../src/data/resources.json' with { type: 'json' };
 
-export async function gpg(args, passphrase, home) {
+const gpgEnvironment = () =>
+  Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => key !== 'SNAPSHOT_PASSPHRASE',
+    ),
+  );
+
+export async function gpg(args, passphrase, home, signal) {
   return new Promise((resolve, reject) => {
     const child = spawn(
       'gpg',
@@ -45,12 +54,9 @@ export async function gpg(args, passphrase, home) {
         ...args,
       ],
       {
-        env: Object.fromEntries(
-          Object.entries(process.env).filter(
-            ([key]) => key !== 'SNAPSHOT_PASSPHRASE',
-          ),
-        ),
+        env: gpgEnvironment(),
         stdio: ['pipe', 'ignore', 'ignore'],
+        signal,
       },
     );
     child.once('error', reject);
@@ -61,6 +67,74 @@ export async function gpg(args, passphrase, home) {
     child.stdin.on('error', reject);
     child.stdin.end(passphrase + '\n');
   });
+}
+
+const gpgFixture = Object.freeze({
+  plaintext: 'MyOto synthetic GPG preflight v1\n',
+  bytes: 33,
+  sha256: '0f280405d89de659b038be9742789ece81df1b81a3e3f9eec959231fb9d7710b',
+});
+const execFileAsync = promisify(execFile);
+
+export async function verifyCollectionGpg(
+  parent,
+  {
+    signal,
+    version = async () =>
+      (
+        await execFileAsync('gpg', ['--no-options', '--version'], {
+          timeout: 10000,
+          maxBuffer: 16384,
+          env: gpgEnvironment(),
+          signal,
+        })
+      ).stdout,
+    crypt = gpg,
+  } = {},
+) {
+  signal?.throwIfAborted();
+  const match = /^gpg \(GnuPG\) (\d+)\.(\d+)\.\d+\b/.exec(await version());
+  if (!match || match[1] !== '2' || Number(match[2]) < 2)
+    throw new Error('The collection runner requires GnuPG 2.2 or newer 2.x.');
+
+  signal?.throwIfAborted();
+  const staging = await mkdtemp(join(parent, 'gpg-probe-'));
+  const plaintext = join(staging, 'fixture.txt');
+  const ciphertext = join(staging, 'fixture.gpg');
+  const restored = join(staging, 'restored.txt');
+  const secret = randomBytes(24).toString('hex');
+  try {
+    await writeFile(plaintext, gpgFixture.plaintext, { mode: 0o600 });
+    const timeout = AbortSignal.timeout(10000);
+    const probeSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    await crypt(
+      [
+        '--cipher-algo',
+        'AES256',
+        '--symmetric',
+        '--output',
+        ciphertext,
+        plaintext,
+      ],
+      secret,
+      staging,
+      probeSignal,
+    );
+    await crypt(
+      ['--output', restored, '--decrypt', ciphertext],
+      secret,
+      staging,
+      probeSignal,
+    );
+    const bytes = await readFile(restored);
+    if (
+      bytes.length !== gpgFixture.bytes ||
+      createHash('sha256').update(bytes).digest('hex') !== gpgFixture.sha256
+    )
+      throw new Error('The synthetic GPG fixture did not restore exactly.');
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
 }
 
 export async function collectionEvidence(fleet, output, expected) {
@@ -196,6 +270,7 @@ export async function runDurableCollection({
   capturePrivate = capturePrivateHistory,
   promote = promoteCollection,
   crypt = gpg,
+  verifyGpg = crypt === gpg ? verifyCollectionGpg : undefined,
   openStagingRoot = opendir,
   removeRestoreStaging = (path) => rm(path, { recursive: true, force: true }),
   releaseRunLease = async ({ path, handle }) => {
@@ -296,6 +371,17 @@ export async function runDurableCollection({
     }
     temporary = await mkdtemp(join(primary, 'capture-staging-'));
     await chmod(temporary, 0o700);
+    if (verifyGpg) {
+      try {
+        await verifyGpg(temporary, { signal });
+      } catch (cause) {
+        throw new Error(
+          'GPG capability preflight failed before any source request.',
+          { cause },
+        );
+      }
+    }
+    signal?.throwIfAborted();
     const filename = fleet === 'private' ? 'current.sqlite' : 'current.json';
     const output = join(temporary, filename);
     const result =
