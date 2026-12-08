@@ -22,13 +22,21 @@ type EngineSnapshot = {
 };
 
 export const engineSnapshot: EngineSnapshot = JSON.parse(snapshot);
-const variantIndex = new Map(
-  catalog.makes.flatMap((make) =>
-    make.models.flatMap((model) =>
-      model.records.map((row) => [row.id, { make, model, row }] as const),
-    ),
+const variantCandidates = catalog.makes.flatMap((make) =>
+  make.models.flatMap((model) =>
+    model.records.map((row) => [row.id, { make, model, row }] as const),
   ),
 );
+const variantIndex = new Map<string, (typeof variantCandidates)[number][1]>();
+const ambiguousVariants = new Set<string>();
+for (const [key, variant] of variantCandidates) {
+  if (ambiguousVariants.has(key)) continue;
+  if (variantIndex.has(key)) {
+    // The key no longer identifies exactly one catalog record.
+    variantIndex.delete(key);
+    ambiguousVariants.add(key);
+  } else variantIndex.set(key, variant);
+}
 
 const activeByCode = new Map(engineSnapshot.entries);
 const retiredByCode = new Map(engineSnapshot.retired ?? []);
@@ -52,6 +60,7 @@ export const engines = [
 const byVariant = new Map<string, Set<(typeof engines)[number]>>();
 for (const engine of engines) {
   for (const [key] of engine.variants) {
+    if (!variantIndex.has(key)) continue;
     const indexed = byVariant.get(key) ?? new Set();
     indexed.add(engine);
     byVariant.set(key, indexed);
