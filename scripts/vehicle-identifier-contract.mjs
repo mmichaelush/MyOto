@@ -233,7 +233,7 @@ function entityDecode(value) {
 const htmlAttributes =
   /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/g;
 
-function htmlHasIdentifiers(text, strict) {
+function htmlHasIdentifiers(text, strict, template = false) {
   const body = text.replace(/<!--[\s\S]*?-->/g, '');
   for (const [, attrs, content] of body.matchAll(
     /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi,
@@ -258,6 +258,15 @@ function htmlHasIdentifiers(text, strict) {
     for (const [, field, d, s, u] of attrs.matchAll(htmlAttributes)) {
       const literal = d ?? s ?? u;
       if (literal === undefined) continue;
+      // Astro's unquoted expressions are evaluated by the build; inspect the
+      // resulting literal only in emitted HTML instead of parsing template code as JSON.
+      if (
+        template &&
+        d === undefined &&
+        s === undefined &&
+        literal.startsWith('{')
+      )
+        continue;
       const name = field.toLowerCase();
       const value = entityDecode(literal);
       if (
@@ -326,8 +335,16 @@ export function containsVehicleIdentifiers(
   if (/\.csv$/i.test(path)) {
     return tableHasIdentifiers(text, strict, headerDelimiter(text));
   }
-  if (/\.(?:html?|svg|astro)$/i.test(path))
-    return htmlHasIdentifiers(text, strict);
+  if (/\.astro$/i.test(path)) {
+    const frontmatter = text.match(
+      /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/,
+    )?.[1];
+    return (
+      Boolean(frontmatter && scriptHasIdentifiers(frontmatter)) ||
+      htmlHasIdentifiers(text, strict, true)
+    );
+  }
+  if (/\.(?:html?|svg)$/i.test(path)) return htmlHasIdentifiers(text, strict);
   if (/\.(?:[cm]?[jt]s|tsx|jsx)$/i.test(path))
     return scriptHasIdentifiers(text);
   if (/\.(?:txt|data|bin|log)$/i.test(path) && /^\s*[\[{]/.test(text)) {

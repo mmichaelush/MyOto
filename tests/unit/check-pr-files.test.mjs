@@ -101,3 +101,16 @@ test('finds provider aliases in earlier structured files and not in prose', () =
   expect(result.stderr.match(/vehicle-level data/g)).toHaveLength(4);
   expect(result.stderr).not.toContain(fake);
 });
+
+test('accepts Astro template expressions and recognized identity labels without treating them as data', () => {
+  save(
+    'history.astro',
+    '---\nconst entry = { kind: "demo" };\n---\n<li data-history-kind={entry.kind}>מספר רישוי</li>',
+  );
+  save(
+    'labels.js',
+    'const labels = {misgeret: "מספר שלדה", bus_license_id: filter};',
+  );
+  commit();
+  expect(check().status).toBe(0);
+});
