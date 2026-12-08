@@ -14,7 +14,9 @@ const rows = [
   { _id: 2, mispar_rechev: 'test-b' },
 ];
 
-function mockClient(badPhase, mode) {
+const sampleOrReplay = (phase) => (phase === 2 ? [rows[1]] : rows);
+
+function mockClient(badPhase, mode, recordsFor = sampleOrReplay) {
   const requests = [];
   const client = createSourceClient({
     wait: async () => {},
@@ -24,7 +26,7 @@ function mockClient(badPhase, mode) {
       assert(phase < 3);
       const result = {
         fields,
-        records: phase === 2 ? [rows[1]] : rows,
+        records: recordsFor(phase),
       };
       if (phase !== badPhase || mode !== 'missing')
         result.resource_id = phase === badPhase ? other : exact;
@@ -59,5 +61,78 @@ describe('source value audit resource identity', () => {
         expect(requests).toHaveLength(phase + 1);
       });
     }
+  }
+
+  it('normalizes equivalent integer and decimal-text row IDs', async () => {
+    const { client, requests } = mockClient(undefined, undefined, (phase) =>
+      phase === 2 ? [{ ...rows[1], _id: '0002' }] : rows,
+    );
+    expect(await checkSource('offRoad_2', client)).toBe('exact array');
+    expect(requests).toHaveLength(3);
+  });
+
+  const invalidPages = [
+    {
+      name: 'an ID missing from both replay and offset',
+      offset: () => [{ ...rows[1], _id: undefined }],
+      phase: 1,
+      page: () => [rows[0], { ...rows[1], _id: undefined }],
+      error: 'Source rows lack strictly increasing integer IDs',
+    },
+    {
+      name: 'numeric/text duplicates in replay',
+      phase: 1,
+      page: () => [rows[0], { ...rows[1], _id: '01' }],
+      error: 'Source rows lack strictly increasing integer IDs',
+    },
+    {
+      name: 'descending IDs in replay',
+      phase: 1,
+      page: () => [rows[1], rows[0]],
+      error: 'Source rows lack strictly increasing integer IDs',
+    },
+    {
+      name: 'an unsafe numeric ID in the sample',
+      phase: 0,
+      page: () => [rows[0], { ...rows[1], _id: '9007199254740993' }],
+      error: 'Source rows lack strictly increasing integer IDs',
+    },
+    {
+      name: 'an oversized offset page',
+      phase: 2,
+      page: () => [rows[1], { ...rows[1], _id: 3 }],
+      error: 'Source page exceeds requested limit',
+    },
+    {
+      name: 'a short offset page',
+      phase: 2,
+      page: () => [],
+      error: 'Offset did not return the expected row and key',
+    },
+    {
+      name: 'the expected ID with a different requested key',
+      phase: 2,
+      page: () => [{ ...rows[0], _id: rows[1]._id }],
+      error: 'Offset did not return the expected row and key',
+    },
+    {
+      name: 'the expected key with a different row ID',
+      phase: 2,
+      page: () => [{ ...rows[1], _id: 3 }],
+      error: 'Offset did not return the expected row and key',
+    },
+  ];
+  for (const { name, phase, page, offset, error } of invalidPages) {
+    it(`rejects ${name}`, async () => {
+      const { client, requests } = mockClient(undefined, undefined, (index) =>
+        index === phase
+          ? page()
+          : index === 2 && offset
+            ? offset()
+            : sampleOrReplay(index),
+      );
+      await expect(checkSource('offRoad_2', client)).rejects.toThrow(error);
+      expect(requests).toHaveLength(phase + 1);
+    });
   }
 });

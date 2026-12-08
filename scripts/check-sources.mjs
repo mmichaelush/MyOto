@@ -4,6 +4,14 @@ import {
   valueContracts,
 } from './source-audit-client.mjs';
 
+// CKAN declares _id as int; normalize safe decimal text to the same ID.
+function rowId(row) {
+  const value = row?._id;
+  const number =
+    typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  return Number.isSafeInteger(number) && number >= 0 ? number : undefined;
+}
+
 async function query(client, name, parameters) {
   const response = await client.probe('datastore_search', {
     include_total: 'false',
@@ -25,6 +33,16 @@ async function query(client, name, parameters) {
     !Array.isArray(response.result.records)
   )
     throw new Error('Invalid schema response');
+  const { records } = response.result;
+  if (records.length > Number(parameters.limit))
+    throw new Error('Source page exceeds requested limit');
+  let previous;
+  for (const row of records) {
+    const id = rowId(row);
+    if (id === undefined || (previous !== undefined && previous >= id))
+      throw new Error('Source rows lack strictly increasing integer IDs');
+    previous = id;
+  }
   return response.result;
 }
 
@@ -81,8 +99,15 @@ export async function checkSource(name, client = createSourceClient()) {
       limit: '1',
       offset: '1',
     });
-    if (next.records[0]?._id !== replay.records[1]?._id)
-      throw new Error('Offset did not advance as expected');
+    const expected = replay.records[1];
+    const actual = next.records[0];
+    if (
+      next.records.length !== 1 ||
+      !expected ||
+      rowId(actual) !== rowId(expected) ||
+      actual[key] !== expected[key]
+    )
+      throw new Error('Offset did not return the expected row and key');
   }
   return singleField ? 'exact array' : 'exact composite';
 }
