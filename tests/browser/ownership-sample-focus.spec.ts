@@ -21,7 +21,12 @@ async function setup(page: Page) {
       headers: { 'access-control-allow-origin': '*' },
       json: {
         success: true,
-        result: { resource_id: resourceId, records: [], total: 0 },
+        result: {
+          resource_id: resourceId,
+          records: [],
+          total: 0,
+          total_was_estimated: false,
+        },
       },
     });
   });
