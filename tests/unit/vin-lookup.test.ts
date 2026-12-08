@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { lookupVin, parseVin } from '../../src/data/vin-lookup';
+import {
+  lookupVin,
+  parseVin,
+  verifiedVinClient,
+} from '../../src/data/vin-lookup';
 import { resources } from '../../src/data/sources';
 import type { Reply } from '../../src/data/types';
 
@@ -56,4 +60,42 @@ describe('VIN search', () => {
       ).resolves.toEqual({ kind });
     },
   );
+});
+
+describe('authoritative VIN transport', () => {
+  const id = resources.private_cars_1.id;
+  it.each([
+    [id, 'match'],
+    [undefined, 'unavailable'],
+    [resources.personalImport.id, 'unavailable'],
+  ])('requires a matching CKAN resource ID', async (resource_id, kind) => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        success: true,
+        result: { resource_id, records: [record] },
+      }),
+    );
+    await expect(
+      lookupVin(syntheticVin, signal, verifiedVinClient(fetcher)),
+    ).resolves.toMatchObject({ kind });
+    const [url, options] = fetcher.mock.calls[0];
+    expect(String(url)).toContain('resource_id=' + id);
+    expect(options).toMatchObject({
+      redirect: 'error',
+      cache: 'no-store',
+      credentials: 'omit',
+    });
+  });
+
+  it('rejects a redirected response even if a fetch implementation returned it', async () => {
+    const response = Response.json({
+      success: true,
+      result: { resource_id: id, records: [record] },
+    });
+    Object.defineProperty(response, 'redirected', { value: true });
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response);
+    await expect(
+      lookupVin(syntheticVin, signal, verifiedVinClient(fetcher)),
+    ).resolves.toEqual({ kind: 'unavailable' });
+  });
 });

@@ -1,5 +1,9 @@
-import { CkanClient } from '../data/ckan';
-import { confirmsVin, lookupVin, parseVin } from '../data/vin-lookup';
+import {
+  confirmsVin,
+  lookupVin,
+  parseVin,
+  verifiedVinClient,
+} from '../data/vin-lookup';
 import { exportOwnershipPeriods } from '../domain/ownership-history';
 import { VehicleEngine } from '../data/engine';
 import { normalizeEngineCode } from '../domain/engine-code';
@@ -590,13 +594,7 @@ async function search(
     const reports = discovery?.reports ?? [
       // Reuse the normal plate request, but not any cached identity.
       await (
-        expectedVin
-          ? new VehicleEngine(
-              new CkanClient((url, options) =>
-                fetch(url, { ...options, cache: 'no-store' }),
-              ),
-            )
-          : engine
+        expectedVin ? new VehicleEngine(verifiedVinClient()) : engine
       ).search(
         plate,
         domain === 'auto' ? 'registration' : domain,

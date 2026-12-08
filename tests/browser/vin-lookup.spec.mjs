@@ -55,6 +55,7 @@ test('VIN pilot uses exact scoped lookup and does not put chassis in page URL or
         json: {
           success: true,
           result: {
+            resource_id: source,
             records:
               source === resources.private_cars_1.id &&
               (filters.misgeret === syntheticVin ||
@@ -136,7 +137,7 @@ for (const [label, returnedVin] of [
         }
         await route.fulfill({
           headers: { 'access-control-allow-origin': '*' },
-          json: { success: true, result: { records } },
+          json: { success: true, result: { resource_id: source, records } },
         });
       },
     );

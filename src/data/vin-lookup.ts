@@ -10,6 +10,10 @@ export function parseVin(input: string): string | undefined {
     : undefined;
 }
 
+export function verifiedVinClient(fetcher?: typeof fetch) {
+  return CkanClient.forAuthoritativeResource(resources.private_cars_1, fetcher);
+}
+
 export type VinLookup =
   | { kind: 'match'; plate: string }
   | { kind: 'invalid' | 'unavailable' | 'ambiguous' | 'not-found' };
@@ -36,7 +40,7 @@ export function confirmsVin(report: Report, expectedVin: string): boolean {
 export async function lookupVin(
   value: string,
   signal: AbortSignal,
-  client: Pick<CkanClient, 'lookup'> = new CkanClient(),
+  client: Pick<CkanClient, 'lookup'> = verifiedVinClient(),
 ): Promise<VinLookup> {
   const vin = parseVin(value);
   if (!vin) return { kind: 'invalid' };
