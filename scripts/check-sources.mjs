@@ -74,6 +74,8 @@ async function query(client, name, parameters, selected) {
   return response.result;
 }
 
+const partialRecall = 'exact array; partial recall details';
+
 export async function checkSource(name, client = createSourceClient()) {
   const contracts = valueContracts();
   if (!Object.hasOwn(contracts, name))
@@ -144,6 +146,16 @@ export async function checkSource(name, client = createSourceClient()) {
     )
       throw new Error('Offset did not return the expected row and key');
   }
+  if (name === 'recall') {
+    let missingDetail = false;
+    for (const row of replay.records) {
+      const value = row.RECALL_ID;
+      if (value === null || value === undefined) missingDetail = true;
+      else if (!keyMatchesType(value, expected.RECALL_ID))
+        throw new Error('Recall replay returned an invalid detail key');
+    }
+    if (missingDetail) return partialRecall;
+  }
   return singleField ? 'exact array' : 'exact composite';
 }
 
@@ -152,7 +164,12 @@ if (import.meta.main) {
   for (const name of Object.keys(valueContracts())) {
     try {
       const method = await checkSource(name, client);
-      console.log(`${name} OK (${method})`);
+      if (method === partialRecall) {
+        console.warn(`${name} PARTIAL (${method})`);
+        process.exitCode = 1;
+      } else {
+        console.log(`${name} OK (${method})`);
+      }
     } catch (error) {
       console.error(`${name}: ${error.message}`);
       process.exitCode = 1;

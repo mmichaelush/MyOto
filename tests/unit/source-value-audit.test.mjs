@@ -230,3 +230,55 @@ describe('source value audit resource identity', () => {
     expect(requests).toHaveLength(3);
   });
 });
+
+describe('recall value audit detail projection', () => {
+  for (const [label, detail, outcome] of [
+    ['valid', 0, 'exact array'],
+    ['null', null, 'exact array; partial recall details'],
+    ['missing', undefined, 'exact array; partial recall details'],
+    ['boolean', true, null],
+    ['array', ['synthetic'], null],
+    ['numeric string', '0', null],
+  ]) {
+    it(`handles a ${label} detail key without filtering on it`, async () => {
+      const requests = [];
+      const client = createSourceClient({
+        wait: async () => {},
+        fetcher: async (url) => {
+          const phase = requests.push(url.searchParams);
+          assert(phase <= 2);
+          const row = {
+            _id: 1,
+            // Zero is deliberately not a vehicle plate; only type is tested.
+            MISPAR_RECHEV: 0,
+            RECALL_ID: phase === 1 ? 0 : detail,
+          };
+          return Response.json(
+            {
+              success: true,
+              result: {
+                resource_id: registry.recall.id,
+                fields: [
+                  { id: '_id', type: 'int' },
+                  { id: 'MISPAR_RECHEV', type: 'numeric' },
+                  { id: 'RECALL_ID', type: 'numeric' },
+                ],
+                records: [row],
+              },
+            },
+            { headers: { 'access-control-allow-origin': '*' } },
+          );
+        },
+      });
+      if (outcome === null)
+        await expect(checkSource('recall', client)).rejects.toThrow(
+          'Recall replay returned an invalid detail key',
+        );
+      else expect(await checkSource('recall', client)).toBe(outcome);
+      expect(requests).toHaveLength(2);
+      expect(JSON.parse(requests[1].get('filters'))).toEqual({
+        MISPAR_RECHEV: [0],
+      });
+    });
+  }
+});
