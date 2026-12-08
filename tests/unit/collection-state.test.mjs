@@ -149,6 +149,43 @@ test('a second fleet on the same physical pair must budget against fresh free sp
   });
 });
 
+test('capture preflight counts a second primary ciphertext, but only one backup copy', async () => {
+  const primary = join(directory, 'primary');
+  const backup = join(directory, 'backup');
+  await Promise.all([mkdir(primary), mkdir(backup)]);
+  const plan = {
+    primary,
+    backup,
+    sources: [source],
+    estimates: {
+      remainingJournalBytes: 12,
+      normalizedOutputBytes: 12,
+      encryptedOutputBytes: 10,
+      backupRestoreBytes: 20,
+    },
+    device: async (root) => root,
+  };
+
+  const inspect = (free) =>
+    inspectCollectionPlan({
+      ...plan,
+      capacity: async (root) => ({
+        volumeBytes: 100,
+        availableBytes: root === primary ? free : 60,
+      }),
+    });
+
+  await expect(inspect(73)).resolves.toMatchObject({
+    ready: false,
+    independentVolumes: true,
+    budget: {
+      primary: { peakBytes: 44, reserveBytes: 30, ready: false },
+      backup: { peakBytes: 30, reserveBytes: 30, ready: true },
+    },
+  });
+  await expect(inspect(74)).resolves.toMatchObject({ ready: true });
+});
+
 test('the read-only plan surfaces a shared volume without writing a snapshot', async () => {
   const primary = join(directory, 'primary');
   const backup = join(directory, 'backup');

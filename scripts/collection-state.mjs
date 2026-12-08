@@ -89,11 +89,13 @@ export function collectionBudget({
   normalizedOutputBytes,
   encryptedOutputBytes,
   backupRestoreBytes,
+  primaryPromotionCopyBytes = 0,
 }) {
   const primaryPeak = peakOf(primary, [
     remainingJournalBytes,
     normalizedOutputBytes,
     encryptedOutputBytes,
+    primaryPromotionCopyBytes,
   ]);
   const backupPeak = peakOf(backup, [encryptedOutputBytes, backupRestoreBytes]);
   return {
@@ -226,6 +228,8 @@ export async function inspectCollectionPlan({
   backup,
   sources,
   estimates,
+  device = defaultDevice,
+  capacity = defaultCapacity,
 }) {
   const [working, recovery] = await Promise.all([
     realpath(primary),
@@ -235,11 +239,13 @@ export async function inspectCollectionPlan({
   assertOutsideGit(recovery);
   const independentVolumes =
     working !== recovery &&
-    (await defaultDevice(working)) !== (await defaultDevice(recovery));
+    (await device(working)) !== (await device(recovery));
   const budget = collectionBudget({
     ...estimates,
-    primary: await defaultCapacity(working),
-    backup: await defaultCapacity(recovery),
+    // The staged GPG file remains live until the promoted copy is committed.
+    primaryPromotionCopyBytes: estimates.encryptedOutputBytes,
+    primary: await capacity(working),
+    backup: await capacity(recovery),
   });
   const changes = collectionChanges(await readLatestComplete(working), sources);
   return {
