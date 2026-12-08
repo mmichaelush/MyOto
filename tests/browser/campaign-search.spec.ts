@@ -24,7 +24,16 @@ test('opens campaign search from a model year and filters by production range', 
       ];
       return route.fulfill({
         headers: { 'access-control-allow-origin': '*' },
-        json: { success: true, result: { total: records.length, records } },
+        json: {
+          success: true,
+          result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
+            total: records.length,
+            records,
+          },
+        },
       });
     },
   );

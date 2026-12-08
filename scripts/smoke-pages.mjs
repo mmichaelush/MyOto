@@ -617,6 +617,9 @@ try {
               json: {
                 success: true,
                 result: {
+                  resource_id: new URL(route.request().url()).searchParams.get(
+                    'resource_id',
+                  ),
                   records: records.slice(offset, offset + limit),
                   total: records.length,
                 },
@@ -708,7 +711,15 @@ try {
               : [];
           await route.fulfill({
             headers: { 'access-control-allow-origin': '*' },
-            json: { success: true, result: { records } },
+            json: {
+              success: true,
+              result: {
+                resource_id: new URL(route.request().url()).searchParams.get(
+                  'resource_id',
+                ),
+                records,
+              },
+            },
           });
         },
       );

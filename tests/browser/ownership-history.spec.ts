@@ -42,7 +42,12 @@ test('keeps the same ownership periods and uncertainty in the report and exports
         headers: { 'access-control-allow-origin': '*' },
         json: {
           success: true,
-          result: { records: rows.map((row) => ({ ...row, ...filters })) },
+          result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
+            records: rows.map((row) => ({ ...row, ...filters })),
+          },
         },
       });
     },
@@ -130,7 +135,12 @@ test('warns on a plate-only ownership quarter wholly before both registry dates'
         headers: { 'access-control-allow-origin': '*' },
         json: {
           success: true,
-          result: { records: rows.map((row) => ({ ...row, ...filters })) },
+          result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
+            records: rows.map((row) => ({ ...row, ...filters })),
+          },
         },
       });
     },

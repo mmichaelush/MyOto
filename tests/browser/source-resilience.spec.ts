@@ -20,7 +20,15 @@ function request(route: Route) {
 function reply(route: Route, records: object[] = []) {
   return route.fulfill({
     headers: allowOrigin,
-    json: { success: true, result: { records } },
+    json: {
+      success: true,
+      result: {
+        resource_id: new URL(route.request().url()).searchParams.get(
+          'resource_id',
+        ),
+        records,
+      },
+    },
   });
 }
 

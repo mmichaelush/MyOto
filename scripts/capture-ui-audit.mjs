@@ -233,7 +233,16 @@ try {
           replies.push({ source: resource, rows });
           returned.set(page, replies);
         }
-        const body = { success: true, result: { limit: 50, records: rows } };
+        const body = {
+          success: true,
+          result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
+            limit: 50,
+            records: rows,
+          },
+        };
         const callback = params.get('callback');
         if (callback && /^\w+$/.test(callback)) {
           return route.fulfill({
