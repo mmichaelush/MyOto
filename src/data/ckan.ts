@@ -340,7 +340,10 @@ export class CkanClient {
             lastId = id;
           }
           const key = rowKey(row);
-          if (seenRows.has(key) && (id === undefined || seenRows.get(key)))
+          if (
+            (seenRows.has(key) || pageRows.has(key)) &&
+            (id === undefined || seenRows.get(key) || pageRows.get(key))
+          )
             return result('incomplete');
           pageRows.set(key, id === undefined || pageRows.get(key) === true);
         }
