@@ -106,7 +106,18 @@ export class CkanClient {
     private readonly concurrency = 4,
     private readonly timeout = 5000,
     private readonly random = Math.random,
+    private readonly requiredResourceId?: string,
   ) {}
+
+  static forAuthoritativeResource(resource: Resource, fetcher?: typeof fetch) {
+    return new CkanClient(
+      fetcher,
+      undefined,
+      undefined,
+      undefined,
+      resource.id,
+    );
+  }
 
   async lookup(
     resource: Resource,
@@ -308,8 +319,19 @@ export class CkanClient {
     const backoff = () => 250 + Math.round(250 * this.random());
     try {
       const response = await abortable(lifetime.signal, () =>
-        this.fetcher(url, { signal: lifetime.signal, credentials: 'omit' }),
+        this.fetcher(url, {
+          signal: lifetime.signal,
+          credentials: 'omit',
+          ...(this.requiredResourceId && {
+            redirect: 'error',
+            cache: 'no-store',
+          }),
+        }),
       );
+      if (this.requiredResourceId && response.redirected) {
+        void response.body?.cancel().catch(() => {});
+        throw new SourceError('schema');
+      }
       if (!response.ok) {
         void response.body?.cancel().catch(() => {});
         const header = response.headers.get('retry-after');
@@ -363,6 +385,12 @@ export class CkanClient {
         !body.result.records.every(isRow)
       )
         throw new SourceError('invalid-response');
+      if (
+        this.requiredResourceId !== undefined &&
+        url.searchParams.get('resource_id') === this.requiredResourceId &&
+        body.result.resource_id !== this.requiredResourceId
+      )
+        throw new SourceError('schema');
       const { records, limit, total, total_was_estimated } = body.result;
       return {
         records,
