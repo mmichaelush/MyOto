@@ -18,7 +18,10 @@ const distributions = stat
 {stat && (
   <section class="panel">
     <h2>מדגם רכבים פעילים מהשנתון</h2>
-    <p class="muted">{count.format(stat.n)} רכבים במדגם</p>
+    <p class="muted">
+      {count.format(stat.n)} רכבים במדגם ממאגר הרישוי, לא מכלל הצי. קטגוריות
+      קטנות יכולות להופיע יחד ללא פירוט.
+    </p>
     <div class="grid-data">
       {distributions.map(([label, values]) => (
         <Distribution {label} {values} total={stat.n} />

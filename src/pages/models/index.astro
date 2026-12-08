@@ -7,18 +7,16 @@ import {
   powertrainValues,
 } from '../../data/catalog-powertrain';
 import { cohorts } from '../../data/cohorts';
+import { publicSampleNamedLabels } from '../../domain/public-sample-buckets';
 import '../../styles/catalog.css';
 const base = import.meta.env.BASE_URL + 'models/';
 const modelCount = catalog.makes.reduce((n, make) => n + make.models.length, 0);
 const ownershipTypes = [
   ...new Set(
-    Object.values(cohorts).flatMap(
-      (cohort) =>
-        cohort?.ownership.flatMap(([label, occurrences]) =>
-          occurrences >= 5 && label !== 'לא ידוע' && label !== 'קטגוריות נוספות'
-            ? [label]
-            : [],
-        ) ?? [],
+    Object.values(cohorts).flatMap((cohort) =>
+      [...publicSampleNamedLabels(cohort?.ownership ?? [])].filter(
+        (label) => label !== 'לא ידוע',
+      ),
     ),
   ),
 ].sort((a, b) => a.localeCompare(b, 'he', { numeric: true }));
