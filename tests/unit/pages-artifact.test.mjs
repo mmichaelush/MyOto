@@ -233,3 +233,26 @@ test('cannot add reviewed-directory exports or extra row cells without a schema 
   await put('registrations/2025.csv', 'month,total\n202501,20,EXTRA');
   expect(verify().stderr).toMatch(/inconsistent structured artifact data/i);
 });
+
+test('checks literal JS-array values without rejecting dynamic source filters', async () => {
+  const name = '_astro/dist.js';
+  const field = 'mis' + 'geret';
+  await put(name, 'const filter = {' + field + ': [value, String(input)]};');
+  expect(verify().status).toBe(0);
+  await put(
+    name,
+    'const record = {' + field + ': [null, ["' + fictionalValue + '"]]};',
+  );
+  expect(verify().stderr).toMatch(/identifier field/i);
+});
+
+test('parses multiple inert JSONL records separately in HTML', async () => {
+  const wrap = (data) =>
+    '<script type="application/jsonl">' + data + '</script>';
+  const first = '{"count":12}';
+  const second = JSON.stringify({ ['mis' + 'geret']: fictionalValue });
+  await put('index.html', wrap(first + '\n' + '{"total":31}'));
+  expect(verify().status).toBe(0);
+  await put('index.html', wrap(first + '\n' + second));
+  expect(verify().stderr).toMatch(/identifier field/i);
+});

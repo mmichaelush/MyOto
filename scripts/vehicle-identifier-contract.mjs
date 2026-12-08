@@ -164,18 +164,40 @@ function scriptHasIdentifiers(text) {
   const lexer =
     /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\x60(?:\\[\s\S]|[^\x60\\])*\x60|[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*(?:\\u(?:\{[\da-f]{1,6}\}|[\da-f]{4})[$_\p{ID_Continue}]*)*|\\u(?:\{[\da-f]{1,6}\}|[\da-f]{4})[$_\p{ID_Continue}]*|-?(?:0[xXbBoO][a-f\d_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)(?:n)?|[^\s]/gu;
   let state = 0;
+  let identityArrayDepth = 0;
+  let skipExpressionDepth = 0;
+  let arrayElementStart = false;
   for (const [token] of text.matchAll(lexer)) {
     if (token.startsWith('//') || token.startsWith('/*')) continue;
     const quoted = /^["'\x60]/.test(token);
     const value = quoted
       ? decodeJsString(token.slice(1, -1))
       : decodeJsString(token);
-    if (
-      state === 3 &&
-      ((quoted && !token.includes('\${') && hasIdentityValue(value)) ||
-        (/^-?\d/.test(token) && hasIdentityValue(token)))
-    )
-      return true;
+    const identityLiteral =
+      (quoted && !token.includes('\${') && hasIdentityValue(value)) ||
+      (/^-?\d/.test(token) && hasIdentityValue(token));
+    if (state === 3 && identityLiteral) return true;
+    if (identityArrayDepth) {
+      if (skipExpressionDepth) {
+        if ('([{'.includes(token)) skipExpressionDepth++;
+        if (')]}'.includes(token)) skipExpressionDepth--;
+      } else if (token === ']') {
+        identityArrayDepth--;
+        arrayElementStart = false;
+      } else if (token === '[') {
+        identityArrayDepth++;
+        arrayElementStart = true;
+      } else if (token === ',') {
+        arrayElementStart = true;
+      } else {
+        if (arrayElementStart && identityLiteral) return true;
+        arrayElementStart = false;
+        if (token === '(' || token === '{') skipExpressionDepth = 1;
+      }
+    } else if (state === 3 && token === '[') {
+      identityArrayDepth = 1;
+      arrayElementStart = true;
+    }
     state =
       token === '{' || token === ','
         ? 1
@@ -216,10 +238,15 @@ function htmlHasIdentifiers(text, strict) {
   for (const [, attrs, content] of body.matchAll(
     /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi,
   )) {
-    if (
-      /\btype\s*=\s*(?:["'])?(?:application\/(?:ld\+)?json|application\/jsonl)(?:["'\s]|$)/i.test(
-        attrs,
-      )
+    const type = [...attrs.matchAll(htmlAttributes)].find(
+      ([, name]) => name.toLowerCase() === 'type',
+    );
+    const media = (type?.[2] ?? type?.[3] ?? type?.[4] ?? '').toLowerCase();
+    if (media === 'application/jsonl' || media === 'application/x-ndjson') {
+      if (jsonLinesHaveIdentifiers(content, strict)) return true;
+    } else if (
+      media === 'application/json' ||
+      media === 'application/ld+json'
     ) {
       if (content.trim() && jsonHasIdentifiers(content, strict)) return true;
     } else if (scriptHasIdentifiers(content)) return true;
@@ -281,6 +308,12 @@ function jsonHasIdentifiers(text, strict) {
   return objectHasIdentifiers(JSON.parse(text.replace(/^\uFEFF/, '')), strict);
 }
 
+function jsonLinesHaveIdentifiers(text, strict) {
+  return text
+    .split(/\r?\n/)
+    .some((line) => line.trim() && jsonHasIdentifiers(line, strict));
+}
+
 export function containsVehicleIdentifiers(
   path,
   text,
@@ -288,9 +321,7 @@ export function containsVehicleIdentifiers(
 ) {
   if (/\.json$/i.test(path)) return jsonHasIdentifiers(text, strict);
   if (/\.(?:jsonl|ndjson)$/i.test(path))
-    return text
-      .split(/\r?\n/)
-      .some((line) => line.trim() && jsonHasIdentifiers(line, strict));
+    return jsonLinesHaveIdentifiers(text, strict);
   if (/\.tsv$/i.test(path)) return tableHasIdentifiers(text, strict, '\t');
   if (/\.csv$/i.test(path)) {
     return tableHasIdentifiers(text, strict, headerDelimiter(text));
