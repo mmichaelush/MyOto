@@ -193,7 +193,9 @@ test('qualifies consecutive local engine windows without altering the report exp
       },
     ]);
     expect(JSON.parse(inspect([d, b, a])).engineChanges).toEqual([]);
-    expect(JSON.parse(inspect([d, b, a], ['--report'])).engineChanges).toEqual([]);
+    expect(JSON.parse(inspect([d, b, a], ['--report'])).engineChanges).toEqual(
+      [],
+    );
 
     const duplicate = capture(dates[0].replace('Z', '.000Z'), []);
     const invalid = JSON.parse(inspect([a, duplicate, d]));
