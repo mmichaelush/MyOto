@@ -15,11 +15,13 @@ import {
   realpath,
   rm,
   rmdir,
+  statfs,
   unlink,
   writeFile,
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import { withPreservedCleanup } from '../private-staging.mjs';
@@ -138,36 +140,130 @@ function verifyRawObjects(db) {
   }
 }
 
-export function restoreWarehouse(directory, input, output, passphrase) {
+function restoreCapacityError() {
+  return Object.assign(
+    new Error('Insufficient headroom for the warehouse restore candidate.'),
+    { code: 'MYOTO_WAREHOUSE_RESTORE_CAPACITY' },
+  );
+}
+
+async function readRestoreCapacity(directory, inspectCapacity) {
+  const { blocks, bsize, bavail } = await inspectCapacity(directory, {
+    bigint: true,
+  });
+  if (
+    typeof blocks !== 'bigint' ||
+    typeof bsize !== 'bigint' ||
+    typeof bavail !== 'bigint' ||
+    blocks <= 0n ||
+    bsize <= 0n ||
+    bavail < 0n ||
+    bavail > blocks
+  )
+    throw restoreCapacityError();
+  const reserve = (blocks * bsize * 3n + 9n) / 10n;
+  const room = bavail * bsize - reserve;
+  if (room < bsize) throw restoreCapacityError();
+  return { bsize, room };
+}
+
+function allocatedBytes(logical, blockSize) {
+  return ((logical + blockSize - 1n) / blockSize) * blockSize;
+}
+
+async function writeBoundedCandidate(
+  directory,
+  candidate,
+  stream,
+  inspectCapacity,
+) {
+  const initial = await readRestoreCapacity(directory, inspectCapacity);
+  const handle = await open(candidate, 'wx', 0o600);
+  let written = 0n;
+  await withPreservedCleanup(
+    async () => {
+      for await (const chunk of stream) {
+        const next = written + BigInt(chunk.byteLength);
+        const current = await readRestoreCapacity(directory, inspectCapacity);
+        if (current.bsize !== initial.bsize) throw restoreCapacityError();
+        const already = allocatedBytes(written, current.bsize);
+        const allocated = allocatedBytes(next, current.bsize);
+        if (allocated > initial.room || allocated - already > current.room)
+          throw restoreCapacityError();
+        for (let offset = 0; offset < chunk.byteLength;) {
+          const { bytesWritten } = await handle.write(
+            chunk,
+            offset,
+            chunk.byteLength - offset,
+            null,
+          );
+          if (!bytesWritten)
+            throw new Error('Warehouse restore write made no progress.');
+          offset += bytesWritten;
+        }
+        written = next;
+      }
+      await handle.sync();
+    },
+    () => handle.close(),
+    'Warehouse restore candidate could not be closed.',
+    'MYOTO_WAREHOUSE_CANDIDATE_CLEANUP',
+  );
+}
+
+export function restoreWarehouse(
+  directory,
+  input,
+  output,
+  passphrase,
+  { inspectCapacity = statfs } = {},
+) {
   return staged(directory, ['candidate'], async (candidate) => {
+    // The encrypted archive already occupies this filesystem; bavail accounts for it.
+    await readRestoreCapacity(directory, inspectCapacity);
     const file = await open(input, 'r');
-    try {
-      const { size } = await file.stat();
-      const header = Buffer.alloc(headerSize);
-      const tag = Buffer.alloc(tagSize);
-      if (
-        size <= headerSize + tagSize ||
-        (await file.read(header, 0, headerSize, 0)).bytesRead !== headerSize ||
-        !header.subarray(0, signature.length).equals(signature) ||
-        (await file.read(tag, 0, tagSize, size - tagSize)).bytesRead !== tagSize
-      )
-        throw new Error('Invalid warehouse backup');
-      const cipher = cipherFor(header, passphrase, true);
-      cipher.setAuthTag(tag);
-      await pipeline(
-        file.createReadStream({
-          start: headerSize,
-          end: size - tagSize - 1,
-          autoClose: false,
-        }),
-        cipher,
-        createGunzip(),
-        createWriteStream(candidate, { flags: 'wx', mode: 0o600 }),
-      );
-    } finally {
-      await file.close();
-    }
-    const db = new DatabaseSync(candidate, { readOnly: true });
+    await withPreservedCleanup(
+      async () => {
+        const { size } = await file.stat();
+        const header = Buffer.alloc(headerSize);
+        const tag = Buffer.alloc(tagSize);
+        if (
+          size <= headerSize + tagSize ||
+          (await file.read(header, 0, headerSize, 0)).bytesRead !==
+            headerSize ||
+          !header.subarray(0, signature.length).equals(signature) ||
+          (await file.read(tag, 0, tagSize, size - tagSize)).bytesRead !==
+            tagSize
+        )
+          throw new Error('Invalid warehouse backup');
+        const cipher = cipherFor(header, passphrase, true);
+        cipher.setAuthTag(tag);
+        await pipeline(
+          file.createReadStream({
+            start: headerSize,
+            end: size - tagSize - 1,
+            autoClose: false,
+          }),
+          cipher,
+          createGunzip({ chunkSize: 128 * 1024 }),
+          (source) =>
+            writeBoundedCandidate(
+              directory,
+              candidate,
+              source,
+              inspectCapacity,
+            ),
+        );
+      },
+      () => file.close(),
+      'Warehouse backup input could not be closed.',
+      'MYOTO_WAREHOUSE_INPUT_CLEANUP',
+    );
+    // The authenticated candidate is sealed here; prevent WAL/SHM side writes.
+    const db = new DatabaseSync(
+      pathToFileURL(candidate).href + '?mode=ro&immutable=1',
+      { readOnly: true },
+    );
     try {
       const schema = db.prepare('PRAGMA user_version').get().user_version;
       if (
