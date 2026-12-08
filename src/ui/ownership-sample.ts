@@ -51,7 +51,11 @@ async function sampleOwnership(
     });
     if (!response.ok) throw new Error('Ownership source unavailable');
     const body = await response.json();
-    if (!body.success || !Array.isArray(body.result?.records))
+    if (
+      body?.success !== true ||
+      body.result?.resource_id !== resources.private_cars_1.id ||
+      !Array.isArray(body.result.records)
+    )
       throw new Error('Unexpected ownership response');
     return body.result;
   }

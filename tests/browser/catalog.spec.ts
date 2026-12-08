@@ -98,7 +98,16 @@ test('model overview shows fleet statistics and samples ownership for the select
             }));
       await route.fulfill({
         headers: { 'access-control-allow-origin': '*' },
-        json: { success: true, result: { total: 40, records } },
+        json: {
+          success: true,
+          result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
+            total: 40,
+            records,
+          },
+        },
       });
     },
   );
