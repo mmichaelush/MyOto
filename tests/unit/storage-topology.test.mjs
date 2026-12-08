@@ -5,7 +5,7 @@ import {
   linuxDiskEvidence,
   windowsDiskEvidence,
 } from '../../scripts/storage-topology.mjs';
-import { withPreservedCleanup } from '../../scripts/run-durable-collection.mjs';
+import { withPreservedCleanup } from '../../scripts/private-staging.mjs';
 
 const source = [{ fstype: 'ext4', 'maj:min': '253:8' }];
 const disk = {
@@ -22,6 +22,7 @@ const tree = (parent = disk) => [
   },
 ];
 const windows = {
+  bareMetal: true,
   media: true,
   privateAcl: true,
   encrypted: true,
@@ -80,6 +81,8 @@ test('Windows requires BitLocker, ACL and direct physical inventory; aliases are
     false,
   );
   for (const patch of [
+    { bareMetal: false },
+    { bareMetal: undefined },
     { privateAcl: false },
     { encrypted: false },
     { media: false },

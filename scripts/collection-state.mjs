@@ -18,6 +18,7 @@ import {
   normalizedSourcePlan,
 } from './collection-journal.mjs';
 
+import { withPreservedCleanup } from './private-staging.mjs';
 import { independentStorageVolumes } from './storage-topology.mjs';
 
 const hashPattern = /^[a-f0-9]{64}$/;
@@ -154,19 +155,23 @@ async function stage(path, put, verify) {
     if (error.code !== 'ENOENT') throw error;
   }
   const temporary = path + '.tmp-' + randomUUID();
-  try {
-    await put(temporary);
-    try {
-      await link(temporary, path);
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-    }
-    await verify(path);
-  } finally {
-    await unlink(temporary).catch((error) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-  }
+  await withPreservedCleanup(
+    async () => {
+      await put(temporary);
+      try {
+        await link(temporary, path);
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
+      await verify(path);
+    },
+    () =>
+      unlink(temporary).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      }),
+    'Immutable collection staging could not be removed.',
+    'MYOTO_PROMOTION_STAGING_CLEANUP',
+  );
 }
 function manifestDigest(details) {
   return createHash('sha256').update(JSON.stringify(details)).digest('hex');

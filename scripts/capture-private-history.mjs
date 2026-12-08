@@ -163,6 +163,7 @@ export async function capturePrivateHistory({
   wait = setTimeout,
   pageSize = 50000,
   inspectPlan,
+  inspectVolume,
   onProgress,
   signal,
 }) {
@@ -186,6 +187,7 @@ export async function capturePrivateHistory({
         read,
         pageSize,
         inspectPlan,
+        inspectVolume,
       });
       if (session.unchanged) return { status: 'unchanged' };
     }

@@ -49,6 +49,7 @@ export function linuxDiskEvidence(mounts, devices) {
 
 export function windowsDiskEvidence(data) {
   if (
+    data?.bareMetal !== true ||
     data?.media !== true ||
     data?.privateAcl !== true ||
     data?.encrypted !== true ||
@@ -64,6 +65,9 @@ export function windowsDiskEvidence(data) {
 
 const windowsProbe = [
   '$ErrorActionPreference = "Stop"',
+  '$system = @(Get-CimInstance -ClassName Win32_ComputerSystem)',
+  '$guestMarker = "virtual|hyper-v|vmware|qemu|kvm|xen|virtualbox|hvm|parallels"',
+  '$bare = ($system.Count -eq 1 -and $system[0].HypervisorPresent -eq $false -and $system[0].Manufacturer -and $system[0].Model -and ($system[0].Manufacturer + " " + $system[0].Model) -notmatch $guestMarker)',
   '$v = @(Get-Volume -FilePath $env:MYOTO_CHECK_ROOT)',
   'if ($v.Count -ne 1 -or -not $v[0].DriveLetter) { throw "Volume unknown" }',
   '$p = @(Get-Partition -Volume $v[0])',
@@ -78,7 +82,7 @@ const windowsProbe = [
   '$permissions = @($acl.Access | Where-Object { $_.AccessControlType -eq "Allow" })',
   '$foreign = @($permissions | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -notin $allowed })',
   '$trustedOwner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -in $allowed',
-  '$proof = @{privateAcl=($trustedOwner -and $permissions.Count -gt 0 -and $foreign.Count -eq 0); media=($physical.Count -eq 1); encrypted=($b.Count -eq 1 -and [string]$b[0].ProtectionStatus -eq "On" -and [string]$b[0].VolumeStatus -eq "FullyEncrypted"); disk=[int]$d[0].Number; bus=[string]$d[0].BusType; unique=[string]$d[0].UniqueId; serial=[string]$d[0].SerialNumber}',
+  '$proof = @{bareMetal=($bare -and [string]$d[0].FriendlyName -and [string]$d[0].FriendlyName -notmatch $guestMarker); privateAcl=($trustedOwner -and $permissions.Count -gt 0 -and $foreign.Count -eq 0); media=($physical.Count -eq 1); encrypted=($b.Count -eq 1 -and [string]$b[0].ProtectionStatus -eq "On" -and [string]$b[0].VolumeStatus -eq "FullyEncrypted"); disk=[int]$d[0].Number; bus=[string]$d[0].BusType; unique=[string]$d[0].UniqueId; serial=[string]$d[0].SerialNumber}',
   '$proof | ConvertTo-Json -Compress',
 ].join('; ');
 

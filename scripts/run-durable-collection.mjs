@@ -26,6 +26,7 @@ import {
   readLatestComplete,
   verifyCollectionCopyIntegrity,
 } from './collection-state.mjs';
+import { withPreservedCleanup } from './private-staging.mjs';
 import { independentStorageVolumes } from './storage-topology.mjs';
 import resources from '../src/data/resources.json' with { type: 'json' };
 
@@ -75,28 +76,6 @@ const gpgFixture = Object.freeze({
   sha256: '0f280405d89de659b038be9742789ece81df1b81a3e3f9eec959231fb9d7710b',
 });
 const execFileAsync = promisify(execFile);
-
-export async function withPreservedCleanup(work, cleanup, message, code) {
-  let failure;
-  try {
-    return await work();
-  } catch (error) {
-    failure = { error };
-    throw error;
-  } finally {
-    try {
-      await cleanup();
-    } catch (cleanupError) {
-      const errors = failure ? [failure.error, cleanupError] : [cleanupError];
-      throw Object.assign(
-        new AggregateError(errors, message, { cause: errors[0] }),
-        {
-          code,
-        },
-      );
-    }
-  }
-}
 
 export async function verifyCollectionGpg(
   parent,
@@ -409,12 +388,18 @@ export async function runDurableCollection({
     const output = join(temporary, filename);
     const result =
       fleet === 'private'
-        ? await capturePrivate({ path: output, resume: resolvedPlan, signal })
+        ? await capturePrivate({
+            path: output,
+            resume: resolvedPlan,
+            signal,
+            inspectVolume,
+          })
         : await captureHeavy({
             output,
             full: true,
             resume: resolvedPlan,
             signal,
+            inspectVolume,
           });
     signal?.throwIfAborted();
     if (result.status === 'unchanged') {

@@ -17,6 +17,7 @@ import {
   openCollectionJournal,
 } from './collection-journal.mjs';
 import { inspectCollectionPlan } from './collection-state.mjs';
+import { independentStorageVolumes } from './storage-topology.mjs';
 
 export const privateSources = {
   private_cars_1: {
@@ -140,6 +141,7 @@ export async function openPrivateCaptureSession({
   read,
   pageSize,
   inspectPlan = inspectCollectionPlan,
+  inspectVolume,
   profile = {
     adapter: 'private-history',
     sources: privateSources,
@@ -166,6 +168,15 @@ export async function openPrivateCaptureSession({
   )
     throw new Error('Invalid private capture plan paths or limits.');
   const primary = await realpath(plan.primary);
+  if (
+    inspectPlan === inspectCollectionPlan &&
+    !(await independentStorageVolumes(
+      primary,
+      await realpath(plan.backup),
+      inspectVolume,
+    ))
+  )
+    throw new Error('Private capture storage readiness gates failed.');
   let checkpoint = resolve(plan.checkpoint);
   await requirePrivatePath(file, primary);
   await requirePrivatePath(checkpoint, primary);
@@ -192,7 +203,7 @@ export async function openPrivateCaptureSession({
   } finally {
     bootstrap.close();
   }
-  const readiness = await inspectPlan({ ...plan, sources });
+  const readiness = await inspectPlan({ ...plan, sources, inspectVolume });
   if (!readiness.ready)
     throw new Error('Private capture storage readiness gates failed.');
   if (readiness.changes.outcome === 'unchanged') return { unchanged: true };

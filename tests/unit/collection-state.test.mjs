@@ -194,6 +194,7 @@ test('the read-only plan surfaces a shared volume without writing a snapshot', a
     primary,
     backup,
     sources: [source],
+    inspectVolume: async () => ({ disk: 'same', aliases: ['same'] }),
     estimates: {
       remainingJournalBytes: 1,
       normalizedOutputBytes: 1,
