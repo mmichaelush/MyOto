@@ -5,7 +5,7 @@ import {
   randomBytes,
   scryptSync,
 } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { constants, createReadStream, createWriteStream } from 'node:fs';
 import {
   appendFile,
   link,
@@ -378,11 +378,16 @@ export async function backupSealedWarehouse(
   return staged(root, ['encrypted'], async (encrypted) => {
     await assertNoDatabaseSidecars(snapshot);
     const initial = await lstat(snapshot, { bigint: true });
-    if (!initial.isFile() || initial.size !== BigInt(expectedBytes))
+    if (!initial.isFile())
+      throw new Error('Sealed warehouse input must be a regular file.');
+    if (initial.size !== BigInt(expectedBytes))
       throw new Error(
         'Sealed warehouse input does not match its approved size.',
       );
-    const file = await open(snapshot, 'r');
+    const file = await open(
+      snapshot,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+    );
     return withPreservedCleanup(
       async () => {
         if (!sameImage(initial, await file.stat({ bigint: true })))
