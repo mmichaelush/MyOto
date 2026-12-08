@@ -61,12 +61,13 @@ for (const [scenario, rows] of [
     );
 
     await page.goto(`/MyOto/?search=${syntheticPlate}`);
-    await expect(page.locator('.report-sections')).toBeAttached();
+    await expect(page.locator('#report-sources')).toBeAttached();
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(
       page.getByRole('link', { name: 'לדף דגם ושנתון', exact: true }),
     ).toHaveCount(0);
     if (rows.length === 1) {
+      await expect(page.locator('.report-sections')).toHaveCount(0);
       await expect(page.locator('.report-alerts')).toContainText(
         'לא ניתן לקבוע זהות אחת מהמרשם',
       );
