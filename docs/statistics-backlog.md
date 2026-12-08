@@ -163,7 +163,7 @@ This current production evidence supersedes the historical **Production evidence
 | 41  | Tested (scoped)   | Engine navigation, make/year filter and CSV passed for one code.                                           |
 | 42  | Local / limited   | Public descriptive serial summary is not a replacement/exposure rate; richer serial patterns are local.    |
 | 43  | Tested (scoped)   | 2025 registration chart/CSV agreed; not all periods or month-coverage scenarios.                           |
-| 44  | Present           | Regional EV/export present; attribution not smoke-tested and no population penetration rate.               |
+| 44  | Tested (scoped)   | Live page and both CSVs: 89 matching rows, source dates, and share of reported EVs only.                   |
 
 ## Next implementation slices
 
