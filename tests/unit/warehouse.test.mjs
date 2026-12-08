@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  backupSealedWarehouse,
   backupWarehouse,
   restoreWarehouse,
 } from '../../scripts/warehouse/backup.mjs';
@@ -826,4 +827,59 @@ it('checks live reserve again before writing a restore chunk', async () => {
   ).rejects.toMatchObject({ code: 'MYOTO_WAREHOUSE_RESTORE_CAPACITY' });
   expect(probes).toBe(3);
   await expect(stat(restored)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+async function sealedWarehouseFixture() {
+  const path = join(dir, 'sealed.sqlite');
+  const sealed = openWarehouse(path);
+  sealed.close();
+  const bytes = await readFile(path);
+  return {
+    path,
+    bytes,
+    options: {
+      ...fixtureRestoreCapacity,
+      expectedBytes: bytes.length,
+      expectedSha256: createHash('sha256').update(bytes).digest('hex'),
+    },
+  };
+}
+
+it('creates an authenticated backup directly from an approved sealed SQLite file', async () => {
+  const seal = await sealedWarehouseFixture();
+  const output = join(dir, 'sealed.myotobak');
+  const restored = join(dir, 'sealed-restored.sqlite');
+  const phrase = 'synthetic sealed producer';
+  await backupSealedWarehouse(dir, seal.path, output, phrase, seal.options);
+  await restoreWarehouse(dir, output, restored, phrase, fixtureRestoreCapacity);
+  expect(await readFile(restored)).toEqual(seal.bytes);
+  expect(await readFile(seal.path)).toEqual(seal.bytes);
+});
+
+it('fails closed on an unexpected seal, sidecar or backup reserve', async () => {
+  const seal = await sealedWarehouseFixture();
+  const output = join(dir, 'sealed-blocked.myotobak');
+  const phrase = 'synthetic sealed rejection';
+  await expect(
+    backupSealedWarehouse(dir, seal.path, output, phrase, {
+      ...seal.options,
+      expectedSha256: '0'.repeat(64),
+    }),
+  ).rejects.toThrow('do not match approved evidence');
+  await writeFile(seal.path + '-wal', '', { flag: 'wx', mode: 0o600 });
+  await expect(
+    backupSealedWarehouse(dir, seal.path, output, phrase, seal.options),
+  ).rejects.toThrow('must not have SQLite sidecars');
+  await rm(seal.path + '-wal');
+  await expect(
+    backupSealedWarehouse(dir, seal.path, output, phrase, {
+      ...seal.options,
+      inspectCapacity: async () => ({
+        blocks: 100n,
+        bsize: 4096n,
+        bavail: 30n,
+      }),
+    }),
+  ).rejects.toMatchObject({ code: 'MYOTO_WAREHOUSE_BACKUP_CAPACITY' });
+  await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
 });
