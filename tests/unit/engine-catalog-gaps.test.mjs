@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { auditEngineCatalogGaps } from '../../scripts/audit-engine-catalog-gaps.mjs';
+import {
+  assertCatalogHistory,
+  auditEngineCatalogGaps,
+} from '../../scripts/audit-engine-catalog-gaps.mjs';
 
 const key = (code, year, type = 'P') => [type, 12, code, year].join('/');
 const record = (code, year, active = 0, inactive = 0, type = 'P') => ({
@@ -199,5 +202,98 @@ test('legacy reference keys qualify only as historical presence, not current sto
   assert.throws(
     () => auditEngineCatalogGaps(legacy, scan),
     /Unsupported catalog schema/,
+  );
+});
+
+test('rejects arbitrary metadata including objects, wrong dates and trailing line breaks', () => {
+  const current = catalog(model('current', record(6, 2020)));
+  const scan = engine(['DEMO', [[key(5, 2020), 5]]]);
+  const raw = [
+    'synthetic unknown text',
+    { note: 'synthetic' },
+    '2026-02-30T10:20:30',
+    '2026-12-01T24:00:00',
+    '2026-12-01T12:55:01\n',
+  ];
+  for (const updatedAt of raw) {
+    assert.throws(
+      () => auditEngineCatalogGaps({ ...current, updatedAt }, scan),
+      /Invalid source revision timestamp/,
+    );
+    assert.throws(
+      () => auditEngineCatalogGaps(current, { ...scan, updatedAt }),
+      /Invalid source revision timestamp/,
+    );
+    assert.throws(
+      () =>
+        auditEngineCatalogGaps(
+          { ...current, generation: { modelCounts: updatedAt } },
+          scan,
+        ),
+      /Invalid source revision timestamp/,
+    );
+    assert.throws(
+      () =>
+        auditEngineCatalogGaps(
+          { ...current, generation: { modelDetails: updatedAt } },
+          scan,
+        ),
+      /Invalid source revision timestamp/,
+    );
+    assert.throws(
+      () =>
+        auditEngineCatalogGaps(current, scan, [
+          { revision: 'b'.repeat(40), catalog: { ...current, updatedAt } },
+        ]),
+      /Invalid source revision timestamp/,
+    );
+  }
+  const valid = auditEngineCatalogGaps(
+    { ...current, updatedAt: '2024-02-29T23:59:59.123456' },
+    scan,
+  );
+  assert.equal(valid.provenance.catalogUpdatedAt, '2024-02-29T23:59:59.123456');
+});
+
+test('requires commit objects and proves each strict ancestor with git', () => {
+  const current = 'f'.repeat(40);
+  const previous = 'a'.repeat(40);
+  const blob = 'b'.repeat(40);
+  const unrelated = '1'.repeat(40);
+  const descendant = 'd'.repeat(40);
+  const calls = [];
+  const git = (args) => {
+    calls.push(args);
+    if (args[0] === 'cat-file') return args[2] === blob ? 'blob\n' : 'commit\n';
+    if (args[2] !== previous || args[3] !== current)
+      throw new Error('Not an ancestor');
+    return '';
+  };
+  assertCatalogHistory(current, [previous], git);
+  assert.deepEqual(calls, [
+    ['cat-file', '-t', current],
+    ['cat-file', '-t', previous],
+    ['merge-base', '--is-ancestor', previous, current],
+  ]);
+  assert.throws(
+    () => assertCatalogHistory(current, [blob], git),
+    /commit objects/,
+  );
+  assert.throws(() => assertCatalogHistory(blob, [], git), /commit objects/);
+  assert.throws(
+    () => assertCatalogHistory(current, [unrelated], git),
+    /strict ancestor/,
+  );
+  assert.throws(
+    () => assertCatalogHistory(current, [descendant], git),
+    /strict ancestor/,
+  );
+  assert.throws(
+    () => assertCatalogHistory(current, [current], git),
+    /different full/,
+  );
+  assert.throws(
+    () => assertCatalogHistory(current, [previous + '\n'], git),
+    /different full/,
   );
 });

@@ -5,11 +5,66 @@ import { auditModelEngineLinks } from './audit-model-engine-links.mjs';
 
 const primaryEngineSource = '053cea08-09bc-40ec-8f7a-156f0677aff3';
 const commitId = /^[0-9a-f]{40}$/;
+const isCommitId = (value) =>
+  typeof value === 'string' && value.length === 40 && commitId.test(value);
 const routeKey = /^[a-z0-9][a-z0-9-]*$/;
 const engineCode = /^[A-Z0-9][A-Z0-9 ./_-]{1,39}$/;
 
+function revisionStamp(raw) {
+  if (raw == null) return null;
+  if (typeof raw !== 'string')
+    throw new Error('Invalid source revision timestamp');
+  const value =
+    /^((?:19|20)[0-9]{2}-[0-9]{2}-[0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]{1,6})?Z?$/.exec(
+      raw,
+    );
+  const day = value && new Date(value[1] + 'T00:00:00Z');
+  if (
+    !value ||
+    value[0] !== raw ||
+    !day ||
+    !Number.isFinite(day.getTime()) ||
+    day.toISOString().slice(0, 10) !== value[1] ||
+    Number(value[2]) > 23 ||
+    Number(value[3]) > 59 ||
+    Number(value[4]) > 59
+  )
+    throw new Error('Invalid source revision timestamp');
+  return raw;
+}
+
+const gitRead = (args) =>
+  execFileSync('git', args, {
+    encoding: 'utf8',
+    maxBuffer: 48 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+
+export function assertCatalogHistory(current, historical, git = gitRead) {
+  if (
+    !isCommitId(current) ||
+    historical.length > 3 ||
+    !historical.every((ref) => isCommitId(ref) && ref !== current) ||
+    new Set(historical).size !== historical.length
+  )
+    throw new Error(
+      'Use one current commit and different full catalog reference SHAs',
+    );
+  for (const sha of [current, ...historical]) {
+    if (git(['cat-file', '-t', sha]).trim() !== 'commit')
+      throw new Error('Catalog references must be commit objects');
+  }
+  for (const previous of historical) {
+    try {
+      git(['merge-base', '--is-ancestor', previous, current]);
+    } catch {
+      throw new Error('Historical catalog reference must be a strict ancestor');
+    }
+  }
+}
+
 function isTuple(id) {
-  if (typeof id !== 'string') return false;
+  if (typeof id !== 'string' || id.trim() !== id) return false;
   const [type, maker, code, year, ...rest] = id.split('/');
   return (
     rest.length === 0 &&
@@ -31,7 +86,12 @@ function catalogIndex(catalog, historical = false) {
   const otherTypes = new Map();
   for (const make of catalog.makes) {
     for (const model of make.models) {
-      if (!routeKey.test(make.id) || !routeKey.test(model.id))
+      if (
+        typeof make.id !== 'string' ||
+        typeof model.id !== 'string' ||
+        !routeKey.test(make.id) ||
+        !routeKey.test(model.id)
+      )
         throw new Error('Invalid catalog route');
       for (const row of model.records) {
         if (!isTuple(row.id)) throw new Error('Invalid catalog tuple');
@@ -121,7 +181,7 @@ export function auditEngineCatalogGaps(catalog, engine, references = []) {
     throw new Error('Unsupported engine catalog source or schema');
   if (
     references.length > 3 ||
-    !references.every(({ revision }) => commitId.test(revision)) ||
+    !references.every(({ revision }) => isCommitId(revision)) ||
     new Set(references.map(({ revision }) => revision)).size !==
       references.length
   )
@@ -231,7 +291,7 @@ export function auditEngineCatalogGaps(catalog, engine, references = []) {
       }
       return {
         revision,
-        updatedAt: earlierCatalog.updatedAt ?? null,
+        updatedAt: revisionStamp(earlierCatalog.updatedAt),
         catalogSchema: earlierCatalog.catalogSchema ?? null,
         catalogVariantRecords: [...earlier.paths.values()].reduce(
           (sum, row) => sum + row.records,
@@ -248,10 +308,10 @@ export function auditEngineCatalogGaps(catalog, engine, references = []) {
   return {
     policy: 'exact-current-join-only',
     provenance: {
-      catalogUpdatedAt: baseline.catalog.updatedAt,
-      modelCountsUpdatedAt: catalog.generation?.modelCounts ?? null,
-      modelDetailsUpdatedAt: catalog.generation?.modelDetails ?? null,
-      engineUpdatedAt: baseline.engine.updatedAt,
+      catalogUpdatedAt: revisionStamp(baseline.catalog.updatedAt),
+      modelCountsUpdatedAt: revisionStamp(catalog.generation?.modelCounts),
+      modelDetailsUpdatedAt: revisionStamp(catalog.generation?.modelDetails),
+      engineUpdatedAt: revisionStamp(baseline.engine.updatedAt),
       engineSource: engine.source,
     },
     denominators: {
@@ -280,10 +340,10 @@ const invoked =
 if (invoked) {
   const [revision, ...historical] = process.argv.slice(2);
   if (
-    !commitId.test(revision ?? '') ||
+    !isCommitId(revision) ||
     historical.length > 3 ||
     new Set(historical).size !== historical.length ||
-    !historical.every((value) => commitId.test(value) && value !== revision)
+    !historical.every((value) => isCommitId(value) && value !== revision)
   ) {
     console.error(
       'Usage: node scripts/audit-engine-catalog-gaps.mjs FULL_COMMIT_SHA [UP_TO_THREE_OLDER_CATALOG_SHAS]',
@@ -291,14 +351,9 @@ if (invoked) {
     process.exitCode = 2;
   } else {
     const read = (commit, path) =>
-      JSON.parse(
-        execFileSync('git', ['show', commit + ':' + path], {
-          encoding: 'utf8',
-          maxBuffer: 48 * 1024 * 1024,
-          stdio: ['ignore', 'pipe', 'ignore'],
-        }),
-      );
+      JSON.parse(gitRead(['show', commit + ':' + path]));
     try {
+      assertCatalogHistory(revision, historical);
       const result = auditEngineCatalogGaps(
         read(revision, 'src/data/catalog.json'),
         read(revision, 'src/data/engine-catalog.json'),
