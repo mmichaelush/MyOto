@@ -2,13 +2,14 @@
 import { cohorts } from '../data/cohorts';
 import { count } from '../data/catalog';
 import { resources } from '../data/sources';
+import CohortCapture from './CohortCapture.astro';
 import Distribution from './Distribution.astro';
 const { id } = Astro.props;
 const stat = cohorts[id];
 const distributions = stat
   ? ([
       ['צבע', stat.colors],
-      ['בעלות נוכחית', stat.ownership],
+      ['בעלות במועד האיסוף', stat.ownership],
       ['דלק', stat.fuel],
       ['רמת גימור', stat.trims],
     ] as const)
@@ -17,7 +18,8 @@ const distributions = stat
 
 {stat && (
   <section class="panel">
-    <h2>מדגם רכבים פעילים מהשנתון</h2>
+    <h2>מדגם רכבים שהיו פעילים במועד האיסוף</h2>
+    <CohortCapture fetchedAt={stat.fetchedAt} />
     <p class="muted">
       {count.format(stat.n)} רכבים במדגם ממאגר הרישוי, לא מכלל הצי. קטגוריות
       קטנות יכולות להופיע יחד ללא פירוט.

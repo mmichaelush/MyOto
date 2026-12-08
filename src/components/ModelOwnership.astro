@@ -1,6 +1,7 @@
 ---
 import { cohorts } from '../data/cohorts';
 import { type Model, years } from '../data/catalog';
+import CohortCapture from './CohortCapture.astro';
 import Distribution from './Distribution.astro';
 interface Props {
   model: Model;
@@ -27,29 +28,29 @@ const recorded = year
 
 {(options.length > 0 || recorded.length > 0) && (
   <section class="panel catalog-data">
-    <h2>סוגי בעלות נוכחית</h2>
+    <h2>סוגי בעלות במדגם</h2>
     <p class="muted">
       ההתפלגות מבוססת על מדגם ממאגר הרישוי ולא על כלל הצי. קטגוריות קטנות יכולות
       להופיע יחד ללא פירוט.
     </p>
-    {recorded.length > 0 && (
-      <>
-        <div class="grid-data">
-          {recorded.flatMap(({ year, sample }) => [
+    {recorded.length > 0 &&
+      recorded.map(({ year, sample }) => (
+        <div>
+          <CohortCapture {year} fetchedAt={sample.fetchedAt} />
+          <div class="grid-data">
             <Distribution
               label={`בעלות · ${year} · ${sample.n} במדגם`}
               values={sample.ownership}
               total={sample.n}
-            />,
+            />
             <Distribution
               label={`צבע · ${year}`}
               values={sample.colors}
               total={sample.n}
-            />,
-          ])}
+            />
+          </div>
         </div>
-      </>
-    )}
+      ))}
     {options.length > 0 && (
       <form
         hidden
