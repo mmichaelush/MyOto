@@ -9,6 +9,7 @@ import {
   mkdtemp,
   readFile,
   rm,
+  stat,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -36,6 +37,14 @@ const descriptor = {
   observedAt,
   format: 'json',
 };
+const fixtureRestoreCapacity = {
+  inspectCapacity: async () => ({
+    blocks: 10000n,
+    bsize: 4096n,
+    bavail: 9000n,
+  }),
+};
+
 const row = {
   vin: 'ZZZAB1234X5678901',
   plate: 'SYNTHETIC-PLATE1',
@@ -187,9 +196,21 @@ describe('local warehouse', () => {
     const example = 'synthetic passphrase for backup test';
     await backupWarehouse(db, dir, encrypted, example);
     await expect(
-      restoreWarehouse(dir, encrypted, restored, 'wrong phrase'),
+      restoreWarehouse(
+        dir,
+        encrypted,
+        restored,
+        'wrong phrase',
+        fixtureRestoreCapacity,
+      ),
     ).rejects.toThrow();
-    await restoreWarehouse(dir, encrypted, restored, example);
+    await restoreWarehouse(
+      dir,
+      encrypted,
+      restored,
+      example,
+      fixtureRestoreCapacity,
+    );
     await expect(
       restoreWarehouse(dir, encrypted, restored, example),
     ).rejects.toThrow();
@@ -294,7 +315,13 @@ describe('local warehouse', () => {
     const restore = join(dir, 'restored.sqlite');
     await backupWarehouse(db, dir, encrypted, 'synthetic passphrase');
     await expect(
-      restoreWarehouse(dir, encrypted, restore, 'synthetic passphrase'),
+      restoreWarehouse(
+        dir,
+        encrypted,
+        restore,
+        'synthetic passphrase',
+        fixtureRestoreCapacity,
+      ),
     ).rejects.toThrow(/raw checksum mismatch/);
     await expect(readFile(restore)).rejects.toHaveProperty('code', 'ENOENT');
   });
@@ -729,3 +756,74 @@ it.skipIf(process.platform === 'win32')(
     ).rejects.toThrow('not private');
   },
 );
+
+it('limits restored SQLite bytes rather than trusting the compressed archive size', async () => {
+  const encrypted = join(dir, 'bounded.myotobak');
+  const restored = join(dir, 'bounded.sqlite');
+  const passphrase = 'synthetic bound test';
+  await backupWarehouse(db, dir, encrypted, passphrase);
+  const archiveBytes = BigInt((await stat(encrypted)).size);
+  const pageCount = BigInt(db.prepare('PRAGMA page_count').get().page_count);
+  const pageSize = BigInt(db.prepare('PRAGMA page_size').get().page_size);
+  const actualPlaintext = pageCount * pageSize;
+  expect(archiveBytes).toBeLessThan(actualPlaintext);
+  const limit = (archiveBytes + actualPlaintext) / 2n;
+  expect(archiveBytes).toBeLessThan(limit);
+  await expect(
+    restoreWarehouse(dir, encrypted, restored, passphrase, {
+      inspectCapacity: async () => ({
+        blocks: limit * 10n,
+        bsize: 1n,
+        bavail: limit * 4n,
+      }),
+    }),
+  ).rejects.toMatchObject({ code: 'MYOTO_WAREHOUSE_RESTORE_CAPACITY' });
+  await expect(stat(restored)).rejects.toMatchObject({ code: 'ENOENT' });
+  await restoreWarehouse(
+    dir,
+    encrypted,
+    restored,
+    passphrase,
+    fixtureRestoreCapacity,
+  );
+  expect((await stat(restored)).size).toBe(Number(actualPlaintext));
+});
+
+it('does not promote a candidate whose synthetic authentication tag is invalid', async () => {
+  const encrypted = join(dir, 'auth-check.myotobak');
+  const restored = join(dir, 'auth-check.sqlite');
+  const passphrase = 'synthetic tag test';
+  await backupWarehouse(db, dir, encrypted, passphrase);
+  const bytes = await readFile(encrypted);
+  bytes[bytes.length - 1] ^= 1;
+  await writeFile(encrypted, bytes);
+  await expect(
+    restoreWarehouse(
+      dir,
+      encrypted,
+      restored,
+      passphrase,
+      fixtureRestoreCapacity,
+    ),
+  ).rejects.toThrow(/authenticate|auth tag/i);
+  await expect(stat(restored)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('checks live reserve again before writing a restore chunk', async () => {
+  const encrypted = join(dir, 'live-cap.myotobak');
+  const restored = join(dir, 'live-cap.sqlite');
+  const passphrase = 'synthetic reserve test';
+  await backupWarehouse(db, dir, encrypted, passphrase);
+  let probes = 0;
+  await expect(
+    restoreWarehouse(dir, encrypted, restored, passphrase, {
+      inspectCapacity: async () => ({
+        blocks: 10000n,
+        bsize: 4096n,
+        bavail: ++probes <= 2 ? 9000n : 3000n,
+      }),
+    }),
+  ).rejects.toMatchObject({ code: 'MYOTO_WAREHOUSE_RESTORE_CAPACITY' });
+  expect(probes).toBe(3);
+  await expect(stat(restored)).rejects.toMatchObject({ code: 'ENOENT' });
+});
