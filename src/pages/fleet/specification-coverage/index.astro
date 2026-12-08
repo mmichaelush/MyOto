@@ -26,19 +26,34 @@ const summaries = [
     known: total.automatic + total.nonAutomatic,
     missing: total.transmissionMissing,
   },
+  {
+    title: 'כיסוי סוג דלק',
+    known: total.fuelKnown,
+    missing: total.fuelUnknown,
+  },
+  {
+    title: 'כיסוי טכנולוגיית הנעה',
+    known: total.propulsionKnown,
+    missing: total.propulsionUnknown,
+  },
+  {
+    title: 'כיסוי תצורת הנעה',
+    known: total.driveKnown,
+    missing: total.driveUnknown,
+  },
 ];
 ---
 
 <Site
-  title="כיסוי מפרטי רכב: בטיחות ותיבות הילוכים"
-  description="כיסוי רמת אבזור בטיחותי ודגל תיבה אוטומטית בקטלוג גרסאות המפרט, לפי שנת ייצור וסוג רכב."
+  title="כיסוי מפרטי רכב: בטיחות, תיבות הילוכים והנעה"
+  description="כיסוי שדות בטיחות, תיבת הילוכים, סוג דלק והנעה בגרסאות המפרט, לפי שנת ייצור וסוג רכב."
 >
   <section class="panel">
     <nav aria-label="ניווט סטטיסטיקות">
       <a href={base + 'statistics/'}>מרכז סטטיסטיקות הרכב בישראל</a> ·
       <a href={base + 'fleet/'}>סטטיסטיקת כלי רכב</a>
     </nav>
-    <h1>כיסוי מפרטי רכב: בטיחות ותיבות הילוכים</h1>
+    <h1>כיסוי מפרטי רכב: בטיחות, תיבות הילוכים והנעה</h1>
     <p>
       האוכלוסייה כוללת <strong>{count.format(total.tuples)}</strong> גרסאות מפרט
       מקטלוג משרד התחבורה. כל גרסת מפרט נספרת פעם אחת. אלה אינם מספרי רכבים,
@@ -66,6 +81,11 @@ const summaries = [
       ״ללא תיבה אוטומטית״ אינו מעיד בהכרח על תיבה ידנית. ערכים חסרים או מחוץ
       לחוזה המקור אינם מושלמים בהשערה.
     </p>
+    <p>
+      בשדות סוג הדלק וטכנולוגיית ותצורת ההנעה, גם התווית ״לא ידוע קוד״ נספרת כלא
+      ידועה, אף שהשדה אינו ריק. שיעור הכיסוי אינו התפלגות דלק או הנעה בצי כלי
+      הרכב.
+    </p>
     <a href={base + 'fleet/specification-coverage/counts.csv'} download>
       הורדת פילוח הכיסוי כ־CSV
     </a>
@@ -85,7 +105,7 @@ const summaries = [
           <bdi>{count.format(total.tuples)}</bdi>
           {total.tuples
             ? ` (${percent.format(known / total.tuples)})`
-            : ''}; <bdi>{count.format(missing)}</bdi> חסרות.
+            : ''}; <bdi>{count.format(missing)}</bdi> חסרות או לא ידועות.
         </p>
       </div>
     ))}
@@ -134,6 +154,49 @@ const summaries = [
         </tbody>
       </table>
     </div>
+    <details>
+      <summary>פילוח כיסוי דלק והנעה</summary>
+      <div
+        class="table-scroll"
+        role="region"
+        aria-label="כיסוי דלק והנעה לפי שנת ייצור וסוג רכב"
+        tabindex="0"
+      >
+        <table>
+          <caption>
+            גרסאות שהשדות בהן ידועים, מתוך כלל גרסאות המפרט בפילוח
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">שנת ייצור</th>
+              <th scope="col">סוג רכב</th>
+              <th scope="col">גרסאות מפרט</th>
+              <th scope="col">סוג דלק ידוע</th>
+              <th scope="col">טכנולוגיית הנעה ידועה</th>
+              <th scope="col">תצורת הנעה ידועה</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((row) => (
+              <tr>
+                <th scope="row">{row.year}</th>
+                <td>{typeName(row.type)}</td>
+                {[
+                  row.tuples,
+                  row.fuelKnown,
+                  row.propulsionKnown,
+                  row.driveKnown,
+                ].map((value) => (
+                  <td>
+                    <bdi>{count.format(value)}</bdi>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
     <details>
       <summary>הצגת ספירות לפי רמת אבזור בטיחותי</summary>
       <div

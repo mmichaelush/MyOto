@@ -36,7 +36,7 @@ test('presents accessible tuple coverage and matching aggregate CSV without Java
   expect(header).toEqual(
     coverageHeader.map((field) => JSON.stringify(field)).join(','),
   );
-  const totals = rows.map((row) => row.split(',').slice(2, 17).map(Number));
+  const totals = rows.map((row) => row.split(',').slice(2, 23).map(Number));
   const total = totals.reduce((sum, row) => sum + row[0], 0);
   const safety = totals.reduce((sum, row) => sum + row[1], 0);
   const transmission = totals.reduce((sum, row) => sum + row[12] + row[13], 0);
@@ -44,5 +44,22 @@ test('presents accessible tuple coverage and matching aggregate CSV without Java
   const meters = page.getByRole('meter');
   await expect(meters.first()).toHaveAttribute('max', String(total));
   await expect(meters.first()).toHaveAttribute('value', String(safety));
-  await expect(meters.last()).toHaveAttribute('value', String(transmission));
+  await expect(meters.nth(1)).toHaveAttribute('value', String(transmission));
+  for (const [index, name] of [
+    [15, 'כיסוי סוג דלק'],
+    [17, 'כיסוי טכנולוגיית הנעה'],
+    [19, 'כיסוי תצורת הנעה'],
+  ] as const) {
+    const known = totals.reduce((sum, row) => sum + row[index], 0);
+    const unknown = totals.reduce((sum, row) => sum + row[index + 1], 0);
+    expect(known + unknown).toBe(total);
+    await expect(page.getByRole('meter', { name })).toHaveAttribute(
+      'value',
+      String(known),
+    );
+  }
+  await page.getByText('פילוח כיסוי דלק והנעה').click();
+  await expect(
+    page.getByRole('columnheader', { name: 'תצורת הנעה ידועה' }),
+  ).toBeVisible();
 });
