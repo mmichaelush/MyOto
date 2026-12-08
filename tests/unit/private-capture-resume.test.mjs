@@ -371,7 +371,7 @@ test('hands a captured SQLite fixture to verified encrypted backup promotion', a
     primary,
     backup,
     ciphertext,
-    device: async (path) => (path.endsWith('primary') ? 1 : 2),
+    inspectVolume: async (path) => ({ disk: path, aliases: [path] }),
     capacity: async () => ({ volumeBytes: 1000000, availableBytes: 900000 }),
     async verifyRestore(path) {
       const encoded = await readFile(path);

@@ -63,6 +63,16 @@ export function windowsDiskEvidence(data) {
   return evidence(String(data.disk), data.serial, data.unique);
 }
 
+const windowsAcl = [
+  '$acl = Get-Acl -LiteralPath $env:MYOTO_CHECK_ROOT',
+  '$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
+  '$allowed = @($me, "S-1-5-18", "S-1-5-32-544")',
+  '$permissions = @($acl.Access | Where-Object { $_.AccessControlType -eq "Allow" })',
+  '$foreign = @($permissions | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -notin $allowed })',
+  '$trustedOwner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -in $allowed',
+  '$private = ($trustedOwner -and $permissions.Count -gt 0 -and $foreign.Count -eq 0)',
+];
+
 const windowsProbe = [
   '$ErrorActionPreference = "Stop"',
   '$system = @(Get-CimInstance -ClassName Win32_ComputerSystem)',
@@ -76,15 +86,53 @@ const windowsProbe = [
   'if ($d.Count -ne 1) { throw "Disk unknown" }',
   '$physical = @(Get-PhysicalDisk | Where-Object { $_.UniqueId -and $_.UniqueId -eq $d[0].UniqueId -and $_.SerialNumber -and $_.SerialNumber.Trim() -eq $d[0].SerialNumber.Trim() })',
   '$b = @(Get-BitLockerVolume -MountPoint ($v[0].DriveLetter + ":"))',
-  '$acl = Get-Acl -LiteralPath $env:MYOTO_CHECK_ROOT',
-  '$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
-  '$allowed = @($me, "S-1-5-18", "S-1-5-32-544")',
-  '$permissions = @($acl.Access | Where-Object { $_.AccessControlType -eq "Allow" })',
-  '$foreign = @($permissions | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -notin $allowed })',
-  '$trustedOwner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -in $allowed',
-  '$proof = @{bareMetal=($bare -and [string]$d[0].FriendlyName -and [string]$d[0].FriendlyName -notmatch $guestMarker); privateAcl=($trustedOwner -and $permissions.Count -gt 0 -and $foreign.Count -eq 0); media=($physical.Count -eq 1); encrypted=($b.Count -eq 1 -and [string]$b[0].ProtectionStatus -eq "On" -and [string]$b[0].VolumeStatus -eq "FullyEncrypted"); disk=[int]$d[0].Number; bus=[string]$d[0].BusType; unique=[string]$d[0].UniqueId; serial=[string]$d[0].SerialNumber}',
+  ...windowsAcl,
+  '$proof = @{bareMetal=($bare -and [string]$d[0].FriendlyName -and [string]$d[0].FriendlyName -notmatch $guestMarker); privateAcl=$private; media=($physical.Count -eq 1); encrypted=($b.Count -eq 1 -and [string]$b[0].ProtectionStatus -eq "On" -and [string]$b[0].VolumeStatus -eq "FullyEncrypted"); disk=[int]$d[0].Number; bus=[string]$d[0].BusType; unique=[string]$d[0].UniqueId; serial=[string]$d[0].SerialNumber}',
   '$proof | ConvertTo-Json -Compress',
 ].join('; ');
+
+async function runWindows(root, script, run, options) {
+  const windows = process.env.SystemRoot;
+  if (!windows) throw unknown();
+  return run(
+    join(windows, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-Command', script],
+    {
+      ...options,
+      env: { SystemRoot: windows, WINDIR: windows, MYOTO_CHECK_ROOT: root },
+    },
+  );
+}
+
+async function assertPrivatePosixDirectory(root) {
+  const info = await stat(root);
+  if (
+    !info.isDirectory() ||
+    info.uid !== process.getuid?.() ||
+    (info.mode & 0o077) !== 0
+  )
+    throw new Error('Storage directory is not private to the current runner.');
+}
+
+export async function assertPrivateDirectory(root) {
+  if (process.platform !== 'win32') return assertPrivatePosixDirectory(root);
+  try {
+    const { stdout } = await runWindows(
+      root,
+      [
+        '$ErrorActionPreference = "Stop"',
+        ...windowsAcl,
+        '$private | ConvertTo-Json',
+      ].join('; '),
+      exec,
+      { timeout: 8000, maxBuffer: 4096, windowsHide: true },
+    );
+    if (JSON.parse(stdout) === true) return;
+  } catch {
+    // Do not log account names or paths from operating system failures.
+  }
+  throw new Error('Storage directory is not private to the current runner.');
+}
 
 export async function inspectStorageVolume(
   root,
@@ -94,13 +142,7 @@ export async function inspectStorageVolume(
   try {
     if (platform === 'linux') {
       const opts = { ...options, env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' } };
-      const info = await stat(root);
-      if (
-        !info.isDirectory() ||
-        info.uid !== process.getuid() ||
-        (info.mode & 0o077) !== 0
-      )
-        throw unknown();
+      await assertPrivatePosixDirectory(root);
       // A guest's disk inventory cannot establish underlying physical media.
       const bareMetal = await run(
         '/usr/bin/systemd-detect-virt',
@@ -141,22 +183,7 @@ export async function inspectStorageVolume(
       );
     }
     if (platform === 'win32') {
-      const windows = process.env.SystemRoot;
-      if (!windows) throw unknown();
-      const { stdout } = await run(
-        join(
-          windows,
-          'System32',
-          'WindowsPowerShell',
-          'v1.0',
-          'powershell.exe',
-        ),
-        ['-NoProfile', '-NonInteractive', '-Command', windowsProbe],
-        {
-          ...options,
-          env: { SystemRoot: windows, WINDIR: windows, MYOTO_CHECK_ROOT: root },
-        },
-      );
+      const { stdout } = await runWindows(root, windowsProbe, run, options);
       return windowsDiskEvidence(JSON.parse(stdout));
     }
   } catch {

@@ -1226,8 +1226,8 @@ test('verifies backup and stages a hash-bound handoff accepted by the warehouse'
   const promoted = await runDurableCollection(options);
   const stage = join(root, 'warehouse-staging');
   const warehouseDir = join(root, 'warehouse');
-  await Promise.all([mkdir(stage), mkdir(warehouseDir)]);
-  const staged = await prepareCollectionWarehouse({
+  await Promise.all([mkdir(stage, { mode: 0o700 }), mkdir(warehouseDir)]);
+  const handoff = {
     fleet: 'heavy',
     backupRoot: backup,
     manifestId: promoted.manifest,
@@ -1235,6 +1235,24 @@ test('verifies backup and stages a hash-bound handoff accepted by the warehouse'
     passphrase: options.passphrase,
     license: 'Synthetic fixture only',
     crypt: fixtureCrypt,
+  };
+  await expect(
+    prepareCollectionWarehouse({
+      ...handoff,
+      inspectCapacity: async () => ({
+        bavail: 30n,
+        bsize: 1000n,
+        blocks: 100n,
+      }),
+      crypt() {
+        throw new Error('A rejected capacity check must not decrypt.');
+      },
+    }),
+  ).rejects.toThrow('Insufficient staging headroom');
+  expect(await readdir(stage)).toEqual([]);
+  const staged = await prepareCollectionWarehouse({
+    ...handoff,
+    inspectCapacity: async () => ({ bavail: 90n, bsize: 1000n, blocks: 100n }),
   });
   const descriptor = JSON.parse(
     await readFile(staged.sourceDescriptor, 'utf8'),

@@ -10,6 +10,7 @@ import {
 } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { assertOutsideGit } from './collection-journal.mjs';
+import { assertPrivateDirectory } from './storage-topology.mjs';
 import { verifyCollectionBackup } from './collection-state.mjs';
 import { collectionEvidence, gpg } from './run-durable-collection.mjs';
 
@@ -32,6 +33,7 @@ export async function prepareCollectionWarehouse({
   license,
   passphrase,
   crypt = gpg,
+  inspectCapacity = statfs,
 }) {
   if (
     !['private', 'heavy'].includes(fleet) ||
@@ -55,9 +57,11 @@ export async function prepareCollectionWarehouse({
   assertOutsideGit(root);
   if (under(backup, root) || under(root, backup))
     throw new Error('Warehouse staging may not overlap the backup archive.');
+  await assertPrivateDirectory(root);
   const folder = await mkdtemp(join(root, 'collection-handoff-'));
   try {
     await chmod(folder, 0o700);
+    await assertPrivateDirectory(folder);
     const input = join(
       folder,
       fleet === 'private' ? 'source.sqlite' : 'source.json',
@@ -66,7 +70,9 @@ export async function prepareCollectionWarehouse({
       backup,
       manifestId,
       async verifyRestore(ciphertext, metadata) {
-        const { bavail, bsize, blocks } = await statfs(root, { bigint: true });
+        const { bavail, bsize, blocks } = await inspectCapacity(root, {
+          bigint: true,
+        });
         // Heavy JSON is restored and transformed into a compact array (approximately
         // one source-sized write). Keep conservative spare room for both files.
         const reserve =
@@ -139,7 +145,15 @@ export async function prepareCollectionWarehouse({
     if (fleet === 'heavy') await rm(input);
     return { sourcePath, sourceDescriptor };
   } catch (error) {
-    await rm(folder, { recursive: true, force: true });
+    try {
+      await rm(folder, { recursive: true, force: true });
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [error, cleanupError],
+        'Failed warehouse handoff left private staging behind.',
+        { cause: error },
+      );
+    }
     throw error;
   }
 }

@@ -3,7 +3,14 @@ import { standardVin } from '../../scripts/vehicle-identity.mjs';
 import { verifiedEngineRows } from '../../scripts/diff-vehicle-observations.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -691,3 +698,34 @@ describe('local warehouse', () => {
     expect(coverage(db)).toHaveLength(1);
   });
 });
+
+test('SQLite backup refuses stale leases and abandoned plaintext staging before opening input', async () => {
+  const archive = join(dir, 'synthetic.myotobak');
+  const target = join(dir, 'synthetic.sqlite');
+  const lease = join(dir, '.warehouse-backup.lock');
+  await writeFile(lease, '', { flag: 'wx', mode: 0o600 });
+  await expect(
+    restoreWarehouse(dir, archive, target, 'synthetic'),
+  ).rejects.toThrow('lease already exists');
+  await rm(lease);
+  await mkdir(join(dir, '.backup-abandoned-synthetic'), { mode: 0o700 });
+  await expect(
+    restoreWarehouse(dir, archive, target, 'synthetic'),
+  ).rejects.toThrow('staging requires operator inspection');
+  await expect(readFile(target)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+test.skipIf(process.platform === 'win32')(
+  'SQLite restore rejects a staging root exposed to other local users',
+  async () => {
+    await chmod(dir, 0o755);
+    await expect(
+      restoreWarehouse(
+        dir,
+        join(dir, 'missing.myotobak'),
+        join(dir, 'restored.sqlite'),
+        'synthetic',
+      ),
+    ).rejects.toThrow('not private');
+  },
+);
