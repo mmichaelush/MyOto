@@ -62,10 +62,35 @@ function inspectBlob(path, oid) {
   return undefined;
 }
 
-// GitHub checks out a synthetic merge commit for PR tests. Scan the real head's
-// commits, including files added then removed before the final tree.
+function isExactTreeBlob(tree, path, mode, oid) {
+  const entries = git(
+    '--literal-pathspecs',
+    'ls-tree',
+    '-z',
+    '--full-tree',
+    tree,
+    '--',
+    path,
+  )
+    .toString('utf8')
+    .split('\0');
+  return entries.includes(mode + ' blob ' + oid + '\t' + path);
+}
+
+// Scan the real PR head's complete introduced history, including files removed
+// before its final tree. A first-parent merge diff also includes unchanged files
+// imported from a PR base that does not descend from that first parent.
+const introduced = new Set(lines('rev-list', `${base}..${head}`));
 const seen = new Set();
-for (const commit of lines('rev-list', `${base}..${head}`)) {
+for (const commit of introduced) {
+  const [, ...parents] = git('rev-list', '--parents', '-n', '1', commit)
+    .toString('utf8')
+    .trim()
+    .split(' ');
+  // A parent of a reachable commit omitted from base..head is base-reachable.
+  const inherited = parents
+    .slice(1)
+    .filter((parent) => !introduced.has(parent));
   const changes = git(
     'diff-tree',
     '--root',
@@ -82,8 +107,14 @@ for (const commit of lines('rev-list', `${base}..${head}`)) {
     .toString('utf8')
     .split('\0');
   for (let i = 0; i + 1 < changes.length; i += 2) {
-    const [, , , oid] = changes[i].split(' ');
+    const [, mode, , oid] = changes[i].split(' ');
     const path = changes[i + 1];
+    if (
+      inherited.length &&
+      inherited.some((parent) => isExactTreeBlob(parent, path, mode, oid)) &&
+      isExactTreeBlob(base, path, mode, oid)
+    )
+      continue;
     const key = `${oid}:${path}`;
     if (seen.has(key)) continue;
     seen.add(key);

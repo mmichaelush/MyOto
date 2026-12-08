@@ -114,3 +114,56 @@ test('accepts Astro template expressions and recognized identity labels without 
   commit();
   expect(check().status).toBe(0);
 });
+
+function mergeReviewedBaseFixture(replacement, removeFromFinalBase = false) {
+  git('switch', '-cq', 'reviewed');
+  // The fixture is deliberately non-real but the guard recognizes its field/value.
+  const value = 'FICTIONAL' + '-UNIT-CHECK';
+  const file = 'inherited.json';
+  save(file, JSON.stringify({ ['mispar_' + 'shilda']: value }));
+  commit();
+  const parent = git('rev-parse', 'HEAD');
+  if (removeFromFinalBase) {
+    git('rm', '-q', file);
+    commit();
+  }
+  const reviewed = git('rev-parse', 'HEAD');
+  git('switch', '-cq', 'topic', base);
+  save('notes.md', 'Topic work.');
+  commit();
+  git('merge', '--no-ff', '--no-commit', parent);
+  if (replacement) {
+    save(file, JSON.stringify({ ['mispar_' + 'shilda']: value + '-CHANGED' }));
+    git('add', file);
+  }
+  git('commit', '-qm', 'Integrate reviewed changes');
+  return { reviewed, value };
+}
+
+test('accepts an unchanged blob imported at its exact path from the PR base', () => {
+  const { reviewed } = mergeReviewedBaseFixture(false);
+  expect(spawnSync(process.execPath, [checker, reviewed], { cwd }).status).toBe(
+    0,
+  );
+});
+
+test.each([
+  [true, false, 'a merge resolution changes the recognized data'],
+  [false, true, 'the reviewed base has removed the inherited path'],
+])(
+  'checks merge introductions despite an inherited path: %s %s %s',
+  (replacement, removeFromFinalBase) => {
+    const { reviewed, value } = mergeReviewedBaseFixture(
+      replacement,
+      removeFromFinalBase,
+    );
+    const result = spawnSync(process.execPath, [checker, reviewed], {
+      cwd,
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('vehicle-level data');
+    expect(result.stderr).not.toContain(value);
+    expect(result.stderr).not.toContain('inherited.json');
+  },
+);
