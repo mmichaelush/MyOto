@@ -140,17 +140,19 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
   form.hidden = false;
   year.addEventListener('change', () => {
     active?.abort();
-    submit.disabled = false;
+    active = undefined;
+    submit.removeAttribute('aria-disabled');
     status.textContent = '';
     output.replaceChildren();
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    active?.abort();
+    // Keep the button focusable while blocking repeat submissions.
+    if (active) return;
     const request = new AbortController();
     active = request;
     const selected = Number(year.value);
-    submit.disabled = true;
+    submit.setAttribute('aria-disabled', 'true');
     status.textContent = 'אוסף מדגם ממאגר הרישוי…';
     output.replaceChildren();
     try {
@@ -194,7 +196,10 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
         status.textContent = 'מדגם הבעלות אינו זמין כרגע. אפשר לנסות שוב.';
       }
     } finally {
-      if (!request.signal.aborted) submit.disabled = false;
+      if (active === request) {
+        active = undefined;
+        submit.removeAttribute('aria-disabled');
+      }
     }
   });
   if (form.dataset.autoload === 'true') form.requestSubmit();
