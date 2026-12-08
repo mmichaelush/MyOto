@@ -116,7 +116,7 @@ test('accepts Astro template expressions and recognized identity labels without 
 });
 
 function mergeReviewedBaseFixture(replacement, removeFromFinalBase = false) {
-  git('switch', '-cq', 'reviewed');
+  git('switch', '-q', '-c', 'reviewed');
   // The fixture is deliberately non-real but the guard recognizes its field/value.
   const value = 'FICTIONAL' + '-UNIT-CHECK';
   const file = 'inherited.json';
@@ -128,7 +128,7 @@ function mergeReviewedBaseFixture(replacement, removeFromFinalBase = false) {
     commit();
   }
   const reviewed = git('rev-parse', 'HEAD');
-  git('switch', '-cq', 'topic', base);
+  git('switch', '-q', '-c', 'topic', base);
   save('notes.md', 'Topic work.');
   commit();
   git('merge', '--no-ff', '--no-commit', parent);
