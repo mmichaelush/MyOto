@@ -15,15 +15,17 @@ import {
 const registry = privateSources.private_cars_1.id;
 const history = privateSources.history_1.id;
 
-function privateReader(fetcher, wait) {
+function privateReader(fetcher, wait, signal) {
   return async function read(action, parameters, reserveRequest) {
     const url = new URL(action, 'https://data.gov.il/api/3/action/');
     url.search = new URLSearchParams(parameters);
     for (let attempt = 0; ; attempt++) {
+      signal?.throwIfAborted();
       reserveRequest?.();
       try {
+        const timeout = AbortSignal.timeout(45000);
         const response = await fetcher(url, {
-          signal: AbortSignal.timeout(45000),
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           redirect: 'error',
         });
         if (!response.ok)
@@ -33,6 +35,7 @@ function privateReader(fetcher, wait) {
           throw new Error('Unexpected CKAN response');
         return body.result;
       } catch (error) {
+        signal?.throwIfAborted();
         if (attempt === 2) throw error;
         await wait(1500 * 2 ** attempt);
       }
@@ -51,7 +54,7 @@ async function scan(
   db,
   key,
   consume,
-  { check, pageSize, read, wait, session, onProgress },
+  { check, pageSize, read, wait, session, onProgress, signal },
 ) {
   const { id, fields } = privateSources[key];
   const stored = session?.sourceByKey.get(key);
@@ -132,6 +135,7 @@ async function scan(
       throw new Error(
         'Private source page identity did not match the checkpoint.',
       );
+    signal?.throwIfAborted();
     const shouldReport = offset % (20 * pageSize) === 0;
     processPage(result.records, limit, true);
     if (shouldReport && onProgress)
@@ -160,6 +164,7 @@ export async function capturePrivateHistory({
   pageSize = 50000,
   inspectPlan,
   onProgress,
+  signal,
 }) {
   if (
     !path ||
@@ -169,7 +174,7 @@ export async function capturePrivateHistory({
   )
     throw new Error('Invalid private capture options.');
   const file = check ? ':memory:' : resolve(path);
-  const read = privateReader(fetcher, wait);
+  const read = privateReader(fetcher, wait, signal);
   let ownsFile = false;
   let session;
   let db;
@@ -195,7 +200,15 @@ export async function capturePrivateHistory({
       month: '2-digit',
       timeZone: 'Asia/Jerusalem',
     }).format(new Date(captured));
-    const scanOptions = { check, pageSize, read, wait, session, onProgress };
+    const scanOptions = {
+      check,
+      pageSize,
+      read,
+      wait,
+      session,
+      onProgress,
+      signal,
+    };
 
     db = new DatabaseSync(file);
     // The capture is disposable until both source scans and the integrity check finish.

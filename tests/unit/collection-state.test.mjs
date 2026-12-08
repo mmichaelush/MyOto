@@ -8,6 +8,7 @@ import {
   mkdtemp,
   mkdir,
   readFile,
+  readdir,
   rm,
   symlink,
   writeFile,
@@ -63,6 +64,40 @@ test('identifies bootstrap, unchanged and changed generations independently of a
   });
 });
 
+test('fails closed on a regressed same-resource CKAN revision without truncating precision', () => {
+  const prior = { ...source, revision: '2026-12-03T01:00:00.123456' };
+  const fields = { sources: [prior] };
+  expect(() =>
+    collectionChanges(fields, [
+      { ...source, revision: '2026-12-03T02:00:00.123455+01:00' },
+    ]),
+  ).toThrow(/predates the current/);
+  expect(
+    collectionChanges(fields, [
+      { ...source, revision: '2026-12-03T00:00:00.123457-01:00' },
+    ]).outcome,
+  ).toBe('changed');
+  expect(collectionChanges(fields, [prior]).outcome).toBe('unchanged');
+  expect(
+    collectionChanges(fields, [{ ...source, resourceId: 'replacement' }])
+      .outcome,
+  ).toBe('changed');
+});
+
+test.each([
+  '2026-12',
+  '2026-02-30T00:00:00Z',
+  '2026-12-03T01:00:00+01:67',
+  '2026-12-03T01:00:00Z\n',
+])(
+  'rejects malformed provider metadata instead of ordering it (%s)',
+  (revision) => {
+    expect(() =>
+      collectionChanges(undefined, [{ ...source, revision }]),
+    ).toThrow(/invalid collection source revision/i);
+  },
+);
+
 test('checks the concurrent peak and keeps the headroom on both volumes', () => {
   const inputs = {
     primary: { volumeBytes: 100, availableBytes: 64 },
@@ -80,6 +115,75 @@ test('checks the concurrent peak and keeps the headroom on both volumes', () => 
   expect(collectionBudget({ ...inputs, encryptedOutputBytes: 11 }).ready).toBe(
     false,
   );
+});
+
+test('a second fleet on the same physical pair must budget against fresh free space', () => {
+  const measured = {
+    primary: { volumeBytes: 100, availableBytes: 64 },
+    backup: { volumeBytes: 100, availableBytes: 62 },
+  };
+  const heavy = {
+    remainingJournalBytes: 12,
+    normalizedOutputBytes: 12,
+    encryptedOutputBytes: 10,
+    backupRestoreBytes: 20,
+  };
+  const privateFleet = {
+    remainingJournalBytes: 8,
+    normalizedOutputBytes: 8,
+    encryptedOutputBytes: 9,
+    backupRestoreBytes: 20,
+  };
+  // Independent assessments of the same initial free space both pass.
+  expect(collectionBudget({ ...measured, ...heavy }).ready).toBe(true);
+  expect(collectionBudget({ ...measured, ...privateFleet }).ready).toBe(true);
+  // The first fleet retained 10 bytes of ciphertext on each volume.
+  const afterHeavy = {
+    primary: { ...measured.primary, availableBytes: 54 },
+    backup: { ...measured.backup, availableBytes: 52 },
+  };
+  expect(collectionBudget({ ...afterHeavy, ...privateFleet })).toMatchObject({
+    ready: false,
+    primary: { peakBytes: 25, reserveBytes: 30, ready: false },
+    backup: { peakBytes: 29, reserveBytes: 30, ready: false },
+  });
+});
+
+test('capture preflight counts a second primary ciphertext, but only one backup copy', async () => {
+  const primary = join(directory, 'primary');
+  const backup = join(directory, 'backup');
+  await Promise.all([mkdir(primary), mkdir(backup)]);
+  const plan = {
+    primary,
+    backup,
+    sources: [source],
+    estimates: {
+      remainingJournalBytes: 12,
+      normalizedOutputBytes: 12,
+      encryptedOutputBytes: 10,
+      backupRestoreBytes: 20,
+    },
+    device: async (root) => root,
+  };
+
+  const inspect = (free) =>
+    inspectCollectionPlan({
+      ...plan,
+      capacity: async (root) => ({
+        volumeBytes: 100,
+        availableBytes: root === primary ? free : 60,
+      }),
+    });
+
+  await expect(inspect(73)).resolves.toMatchObject({
+    ready: false,
+    independentVolumes: true,
+    budget: {
+      primary: { peakBytes: 44, reserveBytes: 30, ready: false },
+      backup: { peakBytes: 30, reserveBytes: 30, ready: true },
+    },
+  });
+  await expect(inspect(74)).resolves.toMatchObject({ ready: true });
 });
 
 test('the read-only plan surfaces a shared volume without writing a snapshot', async () => {
@@ -281,9 +385,76 @@ test('promotes only a verified encrypted backup and preserves the old pointer on
   expect(await readLatestComplete(fixture.primary)).toEqual(manifest);
 }, 30000);
 
+test('a later capture never advances the pointer to an older provider revision', async () => {
+  const fixture = await encryptedFixture();
+  const prior = await promoteCollection(fixture);
+  const manifests = await readdir(join(fixture.backup, 'manifests'));
+  let restores = 0;
+  const revision = '2026-12-02T01:00:00Z';
+  await expect(
+    promoteCollection({
+      ...fixture,
+      capturedAt: '2026-12-04T02:00:00Z',
+      receipt: { ...fixture.receipt, sources: [{ ...source, revision }] },
+      async verifyRestore() {
+        restores++;
+        return fixture.verifyRestore(fixture.ciphertext);
+      },
+    }),
+  ).rejects.toMatchObject({ code: 'MYOTO_SOURCE_REVISION_REGRESSED' });
+  expect(restores).toBe(0);
+  expect(await readLatestComplete(fixture.primary)).toEqual(prior);
+  expect(await readdir(join(fixture.backup, 'manifests'))).toEqual(manifests);
+  expect(await readdir(fixture.primary)).not.toContain(
+    'collection-promotion.lock',
+  );
+});
+
 test('refuses redirected artifact directories before creating a manifest', async () => {
   const fixture = await encryptedFixture();
   await symlink(fixture.backup, join(fixture.primary, 'objects'), 'junction');
   await expect(promoteCollection(fixture)).rejects.toThrow('redirected paths');
   expect(await readLatestComplete(fixture.primary)).toBeUndefined();
+});
+
+test('distinguishes a failed pre-commit restore from a failed post-rename directory sync', async () => {
+  const fixture = await encryptedFixture();
+  const prior = await promoteCollection(fixture);
+  const capturedAt = '2026-12-04T02:00:00Z';
+  let syncs = 0;
+  const syncPublishedPointer = async () => {
+    syncs++;
+    throw new Error('fixture directory sync failure');
+  };
+  await expect(
+    promoteCollection({
+      ...fixture,
+      capturedAt,
+      syncPublishedPointer,
+      verifyRestore: async () => null,
+    }),
+  ).rejects.toThrow('plaintext checksum or schema');
+  expect(syncs).toBe(0);
+  expect(await readLatestComplete(fixture.primary)).toEqual(prior);
+  await expect(
+    promoteCollection({ ...fixture, capturedAt, syncPublishedPointer }),
+  ).rejects.toMatchObject({ code: 'MYOTO_COMMIT_UNCERTAIN' });
+  expect(syncs).toBe(1);
+  const visible = await readLatestComplete(fixture.primary);
+  expect(visible.capturedAt).toBe(capturedAt);
+  expect(visible.id).not.toBe(prior.id);
+  for (const root of [fixture.primary, fixture.backup]) {
+    expect((await readdir(join(root, 'manifests'))).sort()).toEqual(
+      [prior.id, visible.id].map((id) => id + '.json').sort(),
+    );
+    expect(await readdir(join(root, 'objects'))).toEqual([
+      visible.encrypted.sha256 + '.encrypted',
+    ]);
+  }
+  expect(
+    await verifyCollectionBackup({ ...fixture, manifestId: visible.id }),
+  ).toEqual(visible);
+  expect(await readdir(fixture.primary)).not.toContain(
+    'collection-promotion.lock',
+  );
 });
