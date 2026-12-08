@@ -23,9 +23,7 @@ const snapshots = paths.map((path) => {
       FROM observations WHERE plate = ?
       LIMIT 2
     `);
-    const matches = reportExport
-      ? [query.get(Number(plate))].filter(Boolean)
-      : query.all(Number(plate));
+    const matches = query.all(Number(plate));
     return {
       capture,
       row: matches.length === 1 ? matches[0] : undefined,
@@ -40,18 +38,17 @@ const rows = snapshots.flatMap(({ capture, row }) =>
 );
 if (new Set(rows.map((row) => Date.parse(row.observedAt))).size !== rows.length)
   throw new Error('Use distinct snapshot dates');
-if (new Set(rows.map((row) => row.vin)).size > 1)
+const mixedIdentity = new Set(rows.map(({ vin }) => vin)).size > 1;
+if (reportExport && mixedIdentity)
   throw new Error(
     'The plate belongs to different vehicle identities across the snapshots',
   );
 
-const chronology = rows.sort(
+const chronology = (mixedIdentity ? [] : rows).sort(
   (a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt),
 );
-let lastEngine;
 let lastReading;
 const readings = [];
-const legacyEngineChanges = [];
 for (const row of chronology) {
   if (
     Number.isSafeInteger(row.odometer) &&
@@ -66,16 +63,6 @@ for (const row of chronology) {
       difference: lastReading ? row.odometer - lastReading.odometer : null,
     });
     lastReading = row;
-  }
-  if (reportExport && row.engine) {
-    if (lastEngine && row.engine !== lastEngine.engine)
-      legacyEngineChanges.push({
-        from: lastEngine.observedAt,
-        to: row.observedAt,
-        previousModel: lastEngine.engineModel,
-        currentModel: row.engineModel,
-      });
-    lastEngine = row;
   }
 }
 function captureInstant(value) {
@@ -181,7 +168,7 @@ function localEngineEvidence(ordered) {
 }
 
 const latest = chronology.at(-1);
-const ordered = reportExport ? null : orderedEngineSlots(snapshots);
+const ordered = orderedEngineSlots(snapshots);
 console.log(
   JSON.stringify(
     {
@@ -193,10 +180,12 @@ console.log(
         }),
       vehicle: latest ? { maker: latest.maker, model: latest.model } : null,
       readings,
-      engineChanges: reportExport
-        ? legacyEngineChanges
-        : localEngineChanges(ordered),
-      ...(!reportExport && { engineEvidence: localEngineEvidence(ordered) }),
+      engineChanges: mixedIdentity ? [] : localEngineChanges(ordered),
+      ...(!reportExport && {
+        engineEvidence: mixedIdentity
+          ? { schema: 1, status: 'mixed-identity', windows: [] }
+          : localEngineEvidence(ordered),
+      }),
     },
     null,
     2,

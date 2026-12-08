@@ -29,12 +29,12 @@ test('compares dated snapshots in the same month without exposing vehicle identi
         for (let index = 0; index < 25; index++) {
           add.run(
             100000 + index,
-            `IDENTITY-${index}`,
+            `ZZZGM0000X${5000000 + index}`,
             'Example',
             'Sedan',
             'MODEL-A',
             '2026-10-15',
-            isLater && index < 5 ? 'REPLACEMENT' : 'ORIGINAL',
+            isLater && index < 5 ? 'CD0456' : 'AB0123',
             50_000,
           );
         }
@@ -60,7 +60,7 @@ test('compares dated snapshots in the same month without exposing vehicle identi
       changed: 5,
       byModel: [{ engineModel: 'MODEL-A', changed: 5, observedKm: 50_000 }],
     });
-    expect(json).not.toMatch(/IDENTITY-|REPLACEMENT|ORIGINAL|100000/);
+    expect(json).not.toMatch(/ZZZGM0000X|CD0456|AB0123|100000/);
 
     const local = JSON.parse(
       execFileSync(
@@ -193,14 +193,7 @@ test('qualifies consecutive local engine windows without altering the report exp
       },
     ]);
     expect(JSON.parse(inspect([d, b, a])).engineChanges).toEqual([]);
-    expect(JSON.parse(inspect([d, b, a], ['--report'])).engineChanges).toEqual([
-      {
-        from: dates[0],
-        to: dates[3],
-        previousModel: 'MODEL-A',
-        currentModel: 'MODEL-A',
-      },
-    ]);
+    expect(JSON.parse(inspect([d, b, a], ['--report'])).engineChanges).toEqual([]);
 
     const duplicate = capture(dates[0].replace('Z', '.000Z'), []);
     const invalid = JSON.parse(inspect([a, duplicate, d]));
@@ -222,7 +215,18 @@ test('qualifies consecutive local engine windows without altering the report exp
     });
     expect(
       JSON.parse(inspect([a, ambiguous, c], ['--report'])).engineChanges,
-    ).toHaveLength(2);
+    ).toEqual([]);
+
+    const differentVin = capture(dates[1], [second], 'ZZZGM0000X5679877');
+    expect(JSON.parse(inspect([a, differentVin, c]))).toMatchObject({
+      vehicle: null,
+      readings: [],
+      engineChanges: [],
+      engineEvidence: { schema: 1, status: 'mixed-identity', windows: [] },
+    });
+    expect(() => inspect([a, differentVin, c], ['--report'])).toThrow(
+      /different vehicle identities/,
+    );
 
     const unknown = dates
       .slice(0, 3)
