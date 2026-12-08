@@ -1,4 +1,5 @@
 import {
+  contractFor,
   createSourceClient,
   registry,
   valueContracts,
@@ -12,7 +13,15 @@ function rowId(row) {
   return Number.isSafeInteger(number) && number >= 0 ? number : undefined;
 }
 
-async function query(client, name, parameters) {
+function keyMatchesType(value, type) {
+  if (type === 'numeric')
+    return typeof value === 'number' && Number.isFinite(value);
+  if (type === 'text')
+    return typeof value === 'string' && Boolean(value.trim());
+  return false;
+}
+
+async function query(client, name, parameters, selected) {
   const response = await client.probe('datastore_search', {
     include_total: 'false',
     ...parameters,
@@ -33,9 +42,28 @@ async function query(client, name, parameters) {
     !Array.isArray(response.result.records)
   )
     throw new Error('Invalid schema response');
-  const { records } = response.result;
-  if (records.length > Number(parameters.limit))
+  const { fields, records, total, total_was_estimated } = response.result;
+  const limit = Number(parameters.limit);
+  const offset = Number(parameters.offset ?? 0);
+  const received = new Map(fields.map((field) => [field?.id, field?.type]));
+  const expected = contractFor(name).fields;
+  if (
+    received.size !== fields.length ||
+    selected.some((field) => received.get(field) !== expected[field])
+  )
+    throw new Error('Unexpected source field contract');
+  if (records.length > limit)
     throw new Error('Source page exceeds requested limit');
+  // This probe asks to omit totals. Only a volunteered, explicitly exact
+  // count constrains the page length; estimates and absent counts do not.
+  if (
+    total_was_estimated === false &&
+    total !== undefined &&
+    (!Number.isSafeInteger(total) ||
+      total < 0 ||
+      records.length !== Math.min(limit, Math.max(0, total - offset)))
+  )
+    throw new Error('Source page contradicts provider-reported exact count');
   let previous;
   for (const row of records) {
     const id = rowId(row);
@@ -53,15 +81,10 @@ export async function checkSource(name, client = createSourceClient()) {
   const fields = contracts[name];
   const selected = ['_id', ...fields];
   const params = { fields: selected.join(','), sort: '_id asc' };
-  const sample = await query(client, name, { ...params, limit: '2' });
-  const present = new Set(sample.fields.map((field) => field.id));
-  const missing = fields.filter((field) => !present.has(field));
-  if (missing.length) throw new Error(`Missing ${missing.join(', ')}`);
+  const sample = await query(client, name, { ...params, limit: '2' }, selected);
+  const expected = contractFor(name).fields;
   const samples = sample.records.filter((row) =>
-    fields.every(
-      (field) =>
-        row[field] !== null && row[field] !== undefined && row[field] !== '',
-    ),
+    fields.every((field) => keyMatchesType(row[field], expected[field])),
   );
   if (!samples.length) throw new Error('No replayable sample keys');
   const singleField = fields.length === 1 || name === 'recall';
@@ -71,18 +94,25 @@ export async function checkSource(name, client = createSourceClient()) {
   const filters = singleField
     ? { [key]: keys }
     : Object.fromEntries(fields.map((field) => [field, samples[0][field]]));
-  const replay = await query(client, name, {
-    ...params,
-    filters: JSON.stringify(filters),
-    limit: '20',
-  });
+  const replay = await query(
+    client,
+    name,
+    {
+      ...params,
+      filters: JSON.stringify(filters),
+      limit: '20',
+    },
+    selected,
+  );
   if (
     !replay.records.length ||
     replay.records.some((row) =>
-      replayFields.some((field) =>
-        singleField
-          ? !keys.includes(row[field])
-          : row[field] !== filters[field],
+      replayFields.some(
+        (field) =>
+          !keyMatchesType(row[field], expected[field]) ||
+          (singleField
+            ? !keys.includes(row[field])
+            : row[field] !== filters[field]),
       ),
     )
   )
@@ -93,12 +123,17 @@ export async function checkSource(name, client = createSourceClient()) {
   )
     throw new Error('An exact array value was missing');
   if (name === 'offRoad_2' && keys.length === 2) {
-    const next = await query(client, name, {
-      ...params,
-      filters: JSON.stringify(filters),
-      limit: '1',
-      offset: '1',
-    });
+    const next = await query(
+      client,
+      name,
+      {
+        ...params,
+        filters: JSON.stringify(filters),
+        limit: '1',
+        offset: '1',
+      },
+      selected,
+    );
     const expected = replay.records[1];
     const actual = next.records[0];
     if (

@@ -8,7 +8,10 @@ import {
 
 const exact = registry.offRoad_2.id;
 const other = registry.offRoad_3.id;
-const fields = [{ id: '_id' }, { id: 'mispar_rechev' }];
+const fields = [
+  { id: '_id', type: 'int' },
+  { id: 'mispar_rechev', type: 'text' },
+];
 const rows = [
   { _id: 1, mispar_rechev: 'test-a' },
   { _id: 2, mispar_rechev: 'test-b' },
@@ -16,7 +19,12 @@ const rows = [
 
 const sampleOrReplay = (phase) => (phase === 2 ? [rows[1]] : rows);
 
-function mockClient(badPhase, mode, recordsFor = sampleOrReplay) {
+function mockClient(
+  badPhase,
+  mode,
+  recordsFor = sampleOrReplay,
+  metadataFor = () => ({}),
+) {
   const requests = [];
   const client = createSourceClient({
     wait: async () => {},
@@ -27,6 +35,7 @@ function mockClient(badPhase, mode, recordsFor = sampleOrReplay) {
       const result = {
         fields,
         records: recordsFor(phase),
+        ...metadataFor(phase),
       };
       if (phase !== badPhase || mode !== 'missing')
         result.resource_id = phase === badPhase ? other : exact;
@@ -135,4 +144,89 @@ describe('source value audit resource identity', () => {
       expect(requests).toHaveLength(phase + 1);
     });
   }
+
+  it('rejects metadata declaring the known text key as numeric', async () => {
+    const { client, requests } = mockClient(
+      undefined,
+      undefined,
+      sampleOrReplay,
+      () => ({
+        fields: [fields[0], { ...fields[1], type: 'numeric' }],
+      }),
+    );
+    await expect(checkSource('offRoad_2', client)).rejects.toThrow(
+      'Unexpected source field contract',
+    );
+    expect(requests).toHaveLength(1);
+  });
+
+  it('rejects boolean and array sample keys under the text contract', async () => {
+    const { client, requests } = mockClient(undefined, undefined, () => [
+      { ...rows[0], mispar_rechev: true },
+      { ...rows[1], mispar_rechev: ['synthetic'] },
+    ]);
+    await expect(checkSource('offRoad_2', client)).rejects.toThrow(
+      'No replayable sample keys',
+    );
+    expect(requests).toHaveLength(1);
+  });
+
+  for (const absent of [null, undefined, '']) {
+    it(`leaves an optional ${String(absent)} key out of the replay`, async () => {
+      const { client, requests } = mockClient(undefined, undefined, (phase) =>
+        phase === 0
+          ? [rows[0], { ...rows[1], mispar_rechev: absent }]
+          : [rows[0]],
+      );
+      expect(await checkSource('offRoad_2', client)).toBe('exact array');
+      expect(requests).toHaveLength(2);
+      expect(JSON.parse(requests[1].get('filters'))).toEqual({
+        mispar_rechev: ['test-a'],
+      });
+    });
+  }
+
+  it('rejects a page contradicting a volunteered exact total', async () => {
+    const { client, requests } = mockClient(
+      undefined,
+      undefined,
+      sampleOrReplay,
+      () => ({
+        total: 0,
+        total_was_estimated: false,
+      }),
+    );
+    await expect(checkSource('offRoad_2', client)).rejects.toThrow(
+      'Source page contradicts provider-reported exact count',
+    );
+    expect(requests).toHaveLength(1);
+  });
+
+  it('accepts a matching total and retains a legitimate offset row', async () => {
+    const { client, requests } = mockClient(
+      undefined,
+      undefined,
+      sampleOrReplay,
+      () => ({
+        total: 2,
+        total_was_estimated: false,
+      }),
+    );
+    expect(await checkSource('offRoad_2', client)).toBe('exact array');
+    expect(requests).toHaveLength(3);
+  });
+
+  it('does not treat an estimate as an exact total', async () => {
+    const { client, requests } = mockClient(
+      undefined,
+      undefined,
+      sampleOrReplay,
+      () => ({
+        total: 0,
+        total_was_estimated: true,
+      }),
+    );
+    expect(await checkSource('offRoad_2', client)).toBe('exact array');
+    expect(requests).toHaveLength(3);
+  });
 });
