@@ -10,6 +10,15 @@ function gitBlobSha(bytes) {
     .digest('hex');
 }
 
+function isCalendarDay(value) {
+  if (typeof value !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value))
+    return false;
+  const day = new Date(`${value}T00:00:00.000Z`);
+  return (
+    Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === value
+  );
+}
+
 function evidenceSet(section, keys, label, count) {
   if (!Array.isArray(section?.verified) || !Array.isArray(section?.interrupted))
     throw new Error(`Missing evidence lists: ${label}`);
@@ -50,10 +59,11 @@ export function buildSourceEvidence(registryBytes, ledger) {
     !Number.isInteger(ledger.historical?.exactKeyOperabilityCount) ||
     ledger.historical.exactKeyOperabilityCount < 0 ||
     ledger.historical.exactKeyOperabilityCount > names.size ||
-    ledger.historical.packageAssociationWasExact !== false ||
-    !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(ledger.checkpoint?.asOf ?? '')
+    ledger.historical.packageAssociationWasExact !== false
   )
     throw new Error('Invalid registry or historical checkpoint.');
+  if (!isCalendarDay(ledger.checkpoint?.asOf))
+    throw new Error('Invalid checkpoint calendar date.');
   const memberships = evidenceSet(
     ledger.canonicalMembership,
     names,
