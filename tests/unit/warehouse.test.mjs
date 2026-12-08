@@ -10,13 +10,17 @@ import {
   readFile,
   rm,
   stat,
+  symlink,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  backupSealedWarehouse,
   backupWarehouse,
   restoreWarehouse,
 } from '../../scripts/warehouse/backup.mjs';
@@ -826,4 +830,132 @@ it('checks live reserve again before writing a restore chunk', async () => {
   ).rejects.toMatchObject({ code: 'MYOTO_WAREHOUSE_RESTORE_CAPACITY' });
   expect(probes).toBe(3);
   await expect(stat(restored)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+async function sealedWarehouseFixture() {
+  const path = join(dir, 'sealed.sqlite');
+  const sealed = openWarehouse(path);
+  sealed.close();
+  const bytes = await readFile(path);
+  return {
+    path,
+    bytes,
+    options: {
+      ...fixtureRestoreCapacity,
+      expectedBytes: bytes.length,
+      expectedSha256: createHash('sha256').update(bytes).digest('hex'),
+    },
+  };
+}
+
+it('creates an authenticated backup directly from an approved sealed SQLite file', async () => {
+  const seal = await sealedWarehouseFixture();
+  const output = join(dir, 'sealed.myotobak');
+  const restored = join(dir, 'sealed-restored.sqlite');
+  const phrase = 'synthetic sealed producer';
+  await backupSealedWarehouse(dir, seal.path, output, phrase, seal.options);
+  await restoreWarehouse(dir, output, restored, phrase, fixtureRestoreCapacity);
+  expect(await readFile(restored)).toEqual(seal.bytes);
+  expect(await readFile(seal.path)).toEqual(seal.bytes);
+});
+
+it('fails closed on an unexpected seal, sidecar or backup reserve', async () => {
+  const seal = await sealedWarehouseFixture();
+  const output = join(dir, 'sealed-blocked.myotobak');
+  const phrase = 'synthetic sealed rejection';
+  await expect(
+    backupSealedWarehouse(dir, seal.path, output, phrase, {
+      ...seal.options,
+      expectedSha256: '0'.repeat(64),
+    }),
+  ).rejects.toThrow('do not match approved evidence');
+  await writeFile(seal.path + '-wal', '', { flag: 'wx', mode: 0o600 });
+  await expect(
+    backupSealedWarehouse(dir, seal.path, output, phrase, seal.options),
+  ).rejects.toThrow('must not have SQLite sidecars');
+  await rm(seal.path + '-wal');
+  await expect(
+    backupSealedWarehouse(dir, seal.path, output, phrase, {
+      ...seal.options,
+      inspectCapacity: async () => ({
+        blocks: 100n,
+        bsize: 4096n,
+        bavail: 30n,
+      }),
+    }),
+  ).rejects.toMatchObject({ code: 'MYOTO_WAREHOUSE_BACKUP_CAPACITY' });
+  await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it.skipIf(process.platform === 'win32')(
+  'rejects a redirected sealed SQLite path even when its target has the approved hash',
+  async () => {
+    const seal = await sealedWarehouseFixture();
+    const redirected = join(dir, 'redirected.sqlite');
+    const output = join(dir, 'redirected.myotobak');
+    await symlink(seal.path, redirected);
+    await expect(
+      backupSealedWarehouse(
+        dir,
+        redirected,
+        output,
+        'synthetic redirected',
+        seal.options,
+      ),
+    ).rejects.toThrow('must be a regular file');
+    await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
+  },
+);
+
+it('checks the sealed input metadata again after streaming and before publishing', async () => {
+  const seal = await sealedWarehouseFixture();
+  const output = join(dir, 'seal-change.myotobak');
+  let changed = false;
+  await expect(
+    backupSealedWarehouse(dir, seal.path, output, 'synthetic seal change', {
+      ...seal.options,
+      async inspectCapacity() {
+        if (!changed) {
+          changed = true;
+          const historical = new Date('2001-01-01T00:00:00Z');
+          await utimes(seal.path, historical, historical);
+        }
+        return fixtureRestoreCapacity.inspectCapacity();
+      },
+    }),
+  ).rejects.toThrow('changed while backing up');
+  await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('reports a failed sealed backup CLI without logging private paths or the secret', () => {
+  const script = fileURLToPath(
+    new URL('../../scripts/warehouse/backup-sealed.mjs', import.meta.url),
+  );
+  const phrase = 'synthetic CLI secret';
+  let failure;
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        script,
+        dir,
+        'missing.sqlite',
+        'should-not-exist.myotobak',
+        '4096',
+        '0'.repeat(64),
+      ],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, MYOTO_WAREHOUSE_PASSPHRASE: phrase },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+  } catch (error) {
+    failure = error;
+  }
+  expect(failure?.status).toBe(1);
+  expect(failure?.stdout).toBe('');
+  expect(failure?.stderr).toMatch(/Sealed warehouse backup failed/);
+  expect(failure?.stderr).not.toContain(dir);
+  expect(failure?.stderr).not.toContain(phrase);
 });

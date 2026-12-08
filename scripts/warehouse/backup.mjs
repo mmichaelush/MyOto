@@ -5,10 +5,11 @@ import {
   randomBytes,
   scryptSync,
 } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { constants, createReadStream, createWriteStream } from 'node:fs';
 import {
   appendFile,
   link,
+  lstat,
   mkdtemp,
   open,
   opendir,
@@ -19,11 +20,13 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
+import { Transform } from 'node:stream';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
+import { assertOutsideGit } from '../collection-journal.mjs';
 import { withPreservedCleanup } from '../private-staging.mjs';
 import { assertPrivateDirectory } from '../storage-topology.mjs';
 import { warehouseId, warehouseVersion } from './schema.mjs';
@@ -147,7 +150,7 @@ function restoreCapacityError() {
   );
 }
 
-async function readRestoreCapacity(directory, inspectCapacity) {
+async function readStorageCapacity(directory, inspectCapacity, failure) {
   const { blocks, bsize, bavail } = await inspectCapacity(directory, {
     bigint: true,
   });
@@ -160,10 +163,10 @@ async function readRestoreCapacity(directory, inspectCapacity) {
     bavail < 0n ||
     bavail > blocks
   )
-    throw restoreCapacityError();
+    throw failure();
   const reserve = (blocks * bsize * 3n + 9n) / 10n;
   const room = bavail * bsize - reserve;
-  if (room < bsize) throw restoreCapacityError();
+  if (room < bsize) throw failure();
   return { bsize, room };
 }
 
@@ -176,20 +179,29 @@ async function writeBoundedCandidate(
   candidate,
   stream,
   inspectCapacity,
+  failure = restoreCapacityError,
 ) {
-  const initial = await readRestoreCapacity(directory, inspectCapacity);
+  const initial = await readStorageCapacity(
+    directory,
+    inspectCapacity,
+    failure,
+  );
   const handle = await open(candidate, 'wx', 0o600);
   let written = 0n;
   await withPreservedCleanup(
     async () => {
       for await (const chunk of stream) {
         const next = written + BigInt(chunk.byteLength);
-        const current = await readRestoreCapacity(directory, inspectCapacity);
-        if (current.bsize !== initial.bsize) throw restoreCapacityError();
+        const current = await readStorageCapacity(
+          directory,
+          inspectCapacity,
+          failure,
+        );
+        if (current.bsize !== initial.bsize) throw failure();
         const already = allocatedBytes(written, current.bsize);
         const allocated = allocatedBytes(next, current.bsize);
         if (allocated > initial.room || allocated - already > current.room)
-          throw restoreCapacityError();
+          throw failure();
         for (let offset = 0; offset < chunk.byteLength;) {
           const { bytesWritten } = await handle.write(
             chunk,
@@ -198,7 +210,7 @@ async function writeBoundedCandidate(
             null,
           );
           if (!bytesWritten)
-            throw new Error('Warehouse restore write made no progress.');
+            throw new Error('Warehouse candidate write made no progress.');
           offset += bytesWritten;
         }
         written = next;
@@ -206,9 +218,39 @@ async function writeBoundedCandidate(
       await handle.sync();
     },
     () => handle.close(),
-    'Warehouse restore candidate could not be closed.',
+    'Warehouse candidate could not be closed.',
     'MYOTO_WAREHOUSE_CANDIDATE_CLEANUP',
   );
+}
+
+function verifyWarehouseFile(file) {
+  // Read the self-contained file without creating WAL/SHM sidecars.
+  const db = new DatabaseSync(
+    pathToFileURL(file).href + '?mode=ro&immutable=1',
+    { readOnly: true },
+  );
+  try {
+    const schema = db.prepare('PRAGMA user_version').get().user_version;
+    if (
+      schema < 1 ||
+      schema > warehouseVersion ||
+      db.prepare('PRAGMA application_id').get().application_id !==
+        warehouseId ||
+      db.prepare('PRAGMA foreign_key_check').get() ||
+      !db
+        .prepare('PRAGMA quick_check')
+        .all()
+        .every((row) => row.quick_check === 'ok')
+    )
+      throw new Error('Restored warehouse failed integrity checks');
+    verifyRawObjects(db);
+    return (
+      db.prepare('PRAGMA page_count').get().page_count *
+      db.prepare('PRAGMA page_size').get().page_size
+    );
+  } finally {
+    db.close();
+  }
 }
 
 export function restoreWarehouse(
@@ -220,7 +262,7 @@ export function restoreWarehouse(
 ) {
   return staged(directory, ['candidate'], async (candidate) => {
     // The encrypted archive already occupies this filesystem; bavail accounts for it.
-    await readRestoreCapacity(directory, inspectCapacity);
+    await readStorageCapacity(directory, inspectCapacity, restoreCapacityError);
     const file = await open(input, 'r');
     await withPreservedCleanup(
       async () => {
@@ -259,29 +301,157 @@ export function restoreWarehouse(
       'Warehouse backup input could not be closed.',
       'MYOTO_WAREHOUSE_INPUT_CLEANUP',
     );
-    // The authenticated candidate is sealed here; prevent WAL/SHM side writes.
-    const db = new DatabaseSync(
-      pathToFileURL(candidate).href + '?mode=ro&immutable=1',
-      { readOnly: true },
-    );
-    try {
-      const schema = db.prepare('PRAGMA user_version').get().user_version;
-      if (
-        schema < 1 ||
-        schema > warehouseVersion ||
-        db.prepare('PRAGMA application_id').get().application_id !==
-          warehouseId ||
-        db.prepare('PRAGMA foreign_key_check').get() ||
-        !db
-          .prepare('PRAGMA quick_check')
-          .all()
-          .every((row) => row.quick_check === 'ok')
-      )
-        throw new Error('Restored warehouse failed integrity checks');
-      verifyRawObjects(db);
-    } finally {
-      db.close();
-    }
+    verifyWarehouseFile(candidate);
     await link(candidate, output);
+  });
+}
+
+function sealedCapacityError() {
+  return Object.assign(
+    new Error('Insufficient headroom for the encrypted warehouse backup.'),
+    { code: 'MYOTO_WAREHOUSE_BACKUP_CAPACITY' },
+  );
+}
+
+function sameImage(first, second) {
+  return (
+    first.isFile() &&
+    second.isFile() &&
+    first.ino !== 0n &&
+    first.ino === second.ino &&
+    first.dev === second.dev &&
+    first.size === second.size &&
+    first.ctimeNs === second.ctimeNs &&
+    first.mtimeNs === second.mtimeNs
+  );
+}
+
+async function assertNoDatabaseSidecars(path) {
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    const exists = await lstat(path + suffix).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (exists)
+      throw new Error('Sealed warehouse input must not have SQLite sidecars.');
+  }
+}
+
+async function* authenticatedEnvelope(header, source, cipher) {
+  yield header;
+  yield* source;
+  yield cipher.getAuthTag();
+}
+
+/** Explicitly supplied operator-approved single-file snapshot; no live DB copy. */
+export async function backupSealedWarehouse(
+  directory,
+  input,
+  output,
+  passphrase,
+  { expectedBytes, expectedSha256, inspectCapacity = statfs } = {},
+) {
+  if (
+    !isAbsolute(directory ?? '') ||
+    !isAbsolute(input ?? '') ||
+    !isAbsolute(output ?? '') ||
+    !/^[a-z0-9][a-z0-9._-]*\.sqlite$/i.test(basename(input)) ||
+    !/^[a-z0-9][a-z0-9_-]*\.myotobak$/i.test(basename(output)) ||
+    !Number.isSafeInteger(expectedBytes) ||
+    expectedBytes < 512 ||
+    typeof expectedSha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(expectedSha256) ||
+    !passphrase
+  )
+    throw new Error('Expected an approved sealed file and its exact evidence.');
+  const root = await realpath(directory);
+  assertOutsideGit(root);
+  const snapshot = join(root, basename(input));
+  if (
+    (await realpath(dirname(input))) !== root ||
+    (await realpath(dirname(output))) !== root
+  )
+    throw new Error(
+      'Sealed backup paths must share the approved private root.',
+    );
+
+  return staged(root, ['encrypted'], async (encrypted) => {
+    await assertNoDatabaseSidecars(snapshot);
+    const initial = await lstat(snapshot, { bigint: true });
+    if (!initial.isFile())
+      throw new Error('Sealed warehouse input must be a regular file.');
+    if (initial.size !== BigInt(expectedBytes))
+      throw new Error(
+        'Sealed warehouse input does not match its approved size.',
+      );
+    const file = await open(
+      snapshot,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+    );
+    return withPreservedCleanup(
+      async () => {
+        if (!sameImage(initial, await file.stat({ bigint: true })))
+          throw new Error('Sealed warehouse input changed before reading.');
+        const header = Buffer.concat([
+          signature,
+          randomBytes(16),
+          randomBytes(12),
+        ]);
+        const cipher = cipherFor(header, passphrase);
+        const sha = createHash('sha256');
+        let bytes = 0;
+        const digest = new Transform({
+          transform(chunk, _encoding, cb) {
+            bytes += chunk.byteLength;
+            sha.update(chunk);
+            cb(null, chunk);
+          },
+        });
+        await pipeline(
+          file.createReadStream({
+            start: 0,
+            end: expectedBytes - 1,
+            autoClose: false,
+          }),
+          digest,
+          createGzip({ chunkSize: 128 * 1024 }),
+          cipher,
+          (source) =>
+            writeBoundedCandidate(
+              root,
+              encrypted,
+              authenticatedEnvelope(header, source, cipher),
+              inspectCapacity,
+              sealedCapacityError,
+            ),
+        );
+        if (bytes !== expectedBytes || sha.digest('hex') !== expectedSha256)
+          throw new Error(
+            'Sealed warehouse bytes do not match approved evidence.',
+          );
+        const requireUnchanged = async () => {
+          await assertNoDatabaseSidecars(snapshot);
+          if (
+            !sameImage(initial, await file.stat({ bigint: true })) ||
+            !sameImage(initial, await lstat(snapshot, { bigint: true }))
+          )
+            throw new Error(
+              'The sealed warehouse input changed while backing up.',
+            );
+        };
+        await requireUnchanged();
+        if (verifyWarehouseFile(snapshot) !== expectedBytes)
+          throw new Error(
+            'Sealed warehouse SQLite page geometry does not match.',
+          );
+        await requireUnchanged();
+        // The encrypted stage and destination are on the same approved volume.
+        // This atomic no-overwrite link does not claim directory crash durability.
+        await link(encrypted, join(root, basename(output)));
+      },
+      () => file.close(),
+      'Sealed warehouse source could not be closed.',
+      'MYOTO_WAREHOUSE_SEALED_SOURCE_CLEANUP',
+    );
   });
 }
