@@ -1,11 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { realpathSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { execFileSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const normalize = (value) =>
-  typeof value === "string"
-    ? value.normalize("NFKC").trim().replace(/\s+/g, " ").toUpperCase()
-    : "";
+  typeof value === 'string'
+    ? value.normalize('NFKC').trim().replace(/\s+/g, ' ').toUpperCase()
+    : '';
 const validCode = /^[A-Z0-9][A-Z0-9 ./_-]{1,39}$/;
 const pair = (left, right) => JSON.stringify([left, right]);
 
@@ -17,31 +17,31 @@ export function auditModelEngineLinks(catalog, engine) {
   const makeIds = new Set();
   for (const make of catalog.makes) {
     if (
-      typeof make.id !== "string" ||
+      typeof make.id !== 'string' ||
       !segment.test(make.id) ||
       makeIds.has(make.id)
     )
-      throw new Error("Invalid or duplicate make route key");
+      throw new Error('Invalid or duplicate make route key');
     makeIds.add(make.id);
     const modelIds = new Set();
     for (const model of make.models) {
       if (
-        typeof model.id !== "string" ||
+        typeof model.id !== 'string' ||
         !segment.test(model.id) ||
         modelIds.has(model.id)
       )
-        throw new Error("Invalid or duplicate model route key");
+        throw new Error('Invalid or duplicate model route key');
       modelIds.add(model.id);
       for (const row of model.records) {
         if (
-          typeof row.id !== "string" ||
-          row.id === "" ||
+          typeof row.id !== 'string' ||
+          row.id === '' ||
           row.id.trim() !== row.id ||
           !Number.isInteger(row.year) ||
           row.year <= 0
         )
-          throw new Error("Invalid catalog variant key or model year");
-        const path = [make.id, model.id, row.year].join("/");
+          throw new Error('Invalid catalog variant key or model year');
+        const path = [make.id, model.id, row.year].join('/');
         modelYears.add(path);
         catalogRows.push(row);
         if (!positions.has(row.id)) positions.set(row.id, []);
@@ -80,7 +80,7 @@ export function auditModelEngineLinks(catalog, engine) {
 
     for (const [id, count] of variants) {
       if (
-        typeof id !== "string" ||
+        typeof id !== 'string' ||
         id.length === 0 ||
         !Number.isSafeInteger(count) ||
         count <= 0
@@ -165,16 +165,16 @@ const invoked =
 if (invoked) {
   // Full hexadecimal SHA only, then read only the two committed public aggregates.
   const revision = process.argv[2];
-  if (process.argv.length !== 3 || !/^[0-9a-f]{40}$/.test(revision ?? "")) {
+  if (process.argv.length !== 3 || !/^[0-9a-f]{40}$/.test(revision ?? '')) {
     console.error(
-      "Usage: node scripts/audit-model-engine-links.mjs FULL_COMMIT_SHA",
+      'Usage: node scripts/audit-model-engine-links.mjs FULL_COMMIT_SHA',
     );
     process.exitCode = 2;
   } else {
     const read = (path) =>
       JSON.parse(
-        execFileSync("git", ["show", revision + ":" + path], {
-          encoding: "utf8",
+        execFileSync('git', ['show', revision + ':' + path], {
+          encoding: 'utf8',
           maxBuffer: 48 * 1024 * 1024,
         }),
       );
@@ -183,8 +183,8 @@ if (invoked) {
         {
           revision,
           ...auditModelEngineLinks(
-            read("src/data/catalog.json"),
-            read("src/data/engine-catalog.json"),
+            read('src/data/catalog.json'),
+            read('src/data/engine-catalog.json'),
           ),
         },
         null,

@@ -1,20 +1,20 @@
-import { expect, test } from "vitest";
-import { auditModelEngineLinks } from "../../scripts/audit-model-engine-links.mjs";
+import { expect, test } from 'vitest';
+import { auditModelEngineLinks } from '../../scripts/audit-model-engine-links.mjs';
 
-test("counts exact links and reports absent or ambiguous source keys without leaking them", () => {
+test('counts exact links and reports absent or ambiguous source keys without leaking them', () => {
   const report = auditModelEngineLinks(
     {
       makes: [
         {
-          id: "fictional-make",
+          id: 'fictional-make',
           models: [
             {
-              id: "fictional-model",
+              id: 'fictional-model',
               records: [
-                { id: "qualified-a", year: 2020 },
-                { id: "qualified-b", year: 2020 },
-                { id: "ambiguous-a", year: 2021 },
-                { id: "ambiguous-a", year: 2022 },
+                { id: 'qualified-a', year: 2020 },
+                { id: 'qualified-b', year: 2020 },
+                { id: 'ambiguous-a', year: 2021 },
+                { id: 'ambiguous-a', year: 2022 },
               ],
             },
           ],
@@ -24,20 +24,20 @@ test("counts exact links and reports absent or ambiguous source keys without lea
     {
       entries: [
         [
-          "AA1",
+          'AA1',
           [
-            ["qualified-a", 3],
-            ["qualified-b", 2],
-            ["ambiguous-a", 4],
-            ["qualified-a ", 5],
+            ['qualified-a', 3],
+            ['qualified-b', 2],
+            ['ambiguous-a', 4],
+            ['qualified-a ', 5],
           ],
         ],
-        [" aa1 ", [["qualified-a", 12]]],
+        [' aa1 ', [['qualified-a', 12]]],
         [
-          "BB1",
+          'BB1',
           [
-            ["qualified-b", 1],
-            ["qualified-b", 0],
+            ['qualified-b', 1],
+            ['qualified-b', 0],
           ],
         ],
       ],
@@ -69,19 +69,19 @@ test("counts exact links and reports absent or ambiguous source keys without lea
   expect(JSON.stringify(report)).not.toMatch(/fictional|qualified-a|AA1|BB1/);
 });
 
-test("separates duplicate entries and codes from distinct pair denominators", () => {
+test('separates duplicate entries and codes from distinct pair denominators', () => {
   const report = auditModelEngineLinks(
     { makes: [] },
     {
       entries: [
         [
-          "AA1",
+          'AA1',
           [
-            ["fictional-key", 1],
-            ["fictional-key", 2],
+            ['fictional-key', 1],
+            ['fictional-key', 2],
           ],
         ],
-        ["AA1", [["fictional-key", 3]]],
+        ['AA1', [['fictional-key', 3]]],
       ],
     },
   );
@@ -95,20 +95,20 @@ test("separates duplicate entries and codes from distinct pair denominators", ()
   });
 });
 
-test("rejects malformed and duplicate route identifiers", () => {
-  const make = { id: "valid-make", models: [] };
+test('rejects malformed and duplicate route identifiers', () => {
+  const make = { id: 'valid-make', models: [] };
   expect(() =>
     auditModelEngineLinks({ makes: [make, make] }, { entries: [] }),
   ).toThrow(/make route/);
   expect(() =>
     auditModelEngineLinks(
-      { makes: [{ id: "unsafe/path", models: [] }] },
+      { makes: [{ id: 'unsafe/path', models: [] }] },
       { entries: [] },
     ),
   ).toThrow(/make route/);
   expect(() =>
     auditModelEngineLinks(
-      { makes: [{ ...make, models: [{ id: "unsafe/path", records: [] }] }] },
+      { makes: [{ ...make, models: [{ id: 'unsafe/path', records: [] }] }] },
       { entries: [] },
     ),
   ).toThrow(/model route/);

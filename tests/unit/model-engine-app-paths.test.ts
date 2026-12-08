@@ -1,17 +1,17 @@
-import { expect, test } from "vitest";
-import { catalog } from "../../src/data/catalog";
+import { expect, test } from 'vitest';
+import { catalog } from '../../src/data/catalog';
 import {
   engineCodesForKeys,
   engineModels,
   engineSnapshot,
   engines,
-} from "../../src/data/engine-catalog";
+} from '../../src/data/engine-catalog';
 import {
   auditModelEngineLinks,
   compareApplicationRouteLinks,
-} from "../../scripts/audit-model-engine-links.mjs";
+} from '../../scripts/audit-model-engine-links.mjs';
 
-test("both actual catalog helpers expose the same model-year and engine routes", () => {
+test('both actual catalog helpers expose the same model-year and engine routes', () => {
   const forward = new Set<string>();
   for (const make of catalog.makes)
     for (const model of make.models) {
@@ -40,9 +40,9 @@ test("both actual catalog helpers expose the same model-year and engine routes",
   console.log(JSON.stringify(result));
 });
 
-test("application consistency detects a missing inverse or forward link", () => {
+test('application consistency detects a missing inverse or forward link', () => {
   expect(
-    compareApplicationRouteLinks(new Set(["a", "b"]), new Set(["b", "c"])),
+    compareApplicationRouteLinks(new Set(['a', 'b']), new Set(['b', 'c'])),
   ).toEqual({
     forwardPairs: 2,
     inversePairs: 2,
