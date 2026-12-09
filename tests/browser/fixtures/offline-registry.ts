@@ -18,7 +18,8 @@ export type OfflineRegistryHandler = (
 type Options = {
   appOrigin: string;
   registry: ReadonlyMap<string, OfflineRegistryHandler>;
-  onAppRequest?: (path: string) => void;
+  onAppRequest?: (path: string) => void | Promise<void>;
+  allowInitialBlankPage?: boolean;
 };
 
 const registryOrigin = 'https://data.gov.il';
@@ -28,7 +29,7 @@ const registryPath = '/api/3/action/datastore_search';
 // installed on it: page routes can take precedence over context routes.
 export async function installOfflineRegistry(
   context: BrowserContext,
-  { appOrigin, registry, onAppRequest }: Options,
+  { appOrigin, registry, onAppRequest, allowInitialBlankPage }: Options,
 ) {
   const app = new URL(appOrigin);
   if (
@@ -36,7 +37,9 @@ export async function installOfflineRegistry(
     app.protocol !== 'http:' ||
     !['127.0.0.1', '[::1]'].includes(app.hostname) ||
     !app.port ||
-    context.pages().length ||
+    context
+      .pages()
+      .some((page) => !allowInitialBlankPage || page.url() !== 'about:blank') ||
     context.serviceWorkers().length
   ) {
     throw new Error('Offline registry requires a fresh loopback-only context');
@@ -63,7 +66,7 @@ export async function installOfflineRegistry(
       (method === 'GET' || method === 'HEAD')
     ) {
       try {
-        onAppRequest?.(url.pathname);
+        await onAppRequest?.(url.pathname);
         const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
         if (response.status() >= 300 && response.status() < 400)
           return deny('app redirect');
