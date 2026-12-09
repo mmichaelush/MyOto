@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { modelSources, primary, resources } from '../../src/data/sources';
+import { formatPlate } from '../../src/domain/plate';
 import {
   installOfflineRegistry,
   type OfflineRegistryHandler,
@@ -195,7 +196,7 @@ for (const width of [390, 1366]) {
     await expect(page.locator('#vehicle-form input')).toHaveCount(1);
     await expect(page.locator('#vehicle-form select')).toHaveCount(0);
     await expect(page).toHaveScreenshot(`home-${width}.png`);
-    await page.getByLabel('מספר רישוי או צמ״ה').fill('112-34-567');
+    await page.getByLabel('מספר רישוי או צמ״ה').fill(formatPlate(registration));
     await page.getByLabel('מספר רישוי או צמ״ה').press('Enter');
     await expect(
       page.getByRole('heading', { name: 'היסטוריית בעלויות' }),

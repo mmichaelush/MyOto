@@ -98,6 +98,7 @@ for (const [label, entries] of [
         );
         await link.click();
         await expect(page).toHaveURL(/\/MyOto\/models\/toyota\/auris\/2017\/$/);
+        await page.waitForLoadState('networkidle');
         expect(shardPaths).toEqual(['/MyOto/models/lookup/4.json']);
         expect(modelApi.sort()).toEqual([...modelSources].sort());
       } else {

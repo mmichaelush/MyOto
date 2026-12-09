@@ -65,15 +65,29 @@ export async function installOfflineRegistry(
       !/%2f|%5c/i.test(url.pathname) &&
       (method === 'GET' || method === 'HEAD')
     ) {
+      let status: number;
+      let headers: Record<string, string>;
+      let body:
+        | Awaited<ReturnType<Awaited<ReturnType<typeof route.fetch>>['body']>>
+        | undefined;
       try {
         await onAppRequest?.(url.pathname);
         const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
-        if (response.status() >= 300 && response.status() < 400)
-          return deny('app redirect');
-        return route.fulfill({ response });
+        status = response.status();
+        if (status >= 300 && status < 400) return deny('app redirect');
+        headers = response.headers();
+        if (method !== 'HEAD' && status !== 204 && status !== 205) {
+          body = await response.body();
+          delete headers['content-encoding'];
+          delete headers['content-length'];
+        }
+        delete headers['transfer-encoding'];
       } catch {
         return deny('app request failed');
       }
+      // Materialize before fulfilling: Playwright may dispose its temporary
+      // fetch response while a navigation is finishing. No UID is sent here.
+      return route.fulfill({ status, headers, body });
     }
     if (
       url.origin !== registryOrigin ||
