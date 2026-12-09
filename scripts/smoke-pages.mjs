@@ -1,3 +1,4 @@
+import { fetchStaticForQa, isKnownQaResource } from './qa-fetch-static.mjs';
 import { strict as assert } from 'node:assert';
 import { chromium, expect } from '@playwright/test';
 import registry from '../src/data/resources.json' with { type: 'json' };
@@ -45,15 +46,15 @@ async function go(page, path) {
 async function withSyntheticPage(probe, options = {}) {
   const context = await browser.newContext({
     viewport: { width: 320, height: 800 },
+    serviceWorkers: 'block',
     ...options,
   });
   try {
-    const page = await context.newPage();
-    await page.route('**/*', (route) =>
-      new URL(route.request().url()).origin === base.origin
-        ? route.continue()
-        : route.abort(),
+    await context.routeWebSocket(/.*/, (socket) =>
+      socket.close({ code: 1008 }),
     );
+    const page = await context.newPage();
+    await page.route('**/*', (route) => fetchStaticForQa(route, base.origin));
     await probe(page);
   } finally {
     await context.close();
@@ -583,10 +584,14 @@ try {
           baalut: 'SMOKEPRINT' + index,
         }));
         const canary = 'synthetic-smoke-print-raw-canary';
+        // Local fixture selector; never a road-registration lookup.
+        const printSelector = '0067';
         await page.route(
           'https://data.gov.il/api/3/action/datastore_search?**',
           async (route) => {
+            if (route.request().method() !== 'GET') return route.abort();
             const params = new URL(route.request().url()).searchParams;
+            if (!isKnownQaResource(params, registry)) return route.abort();
             const source = params.get('resource_id');
             const limit = Number(params.get('limit') ?? 100);
             const offset = Number(params.get('offset') ?? 0);
@@ -617,6 +622,7 @@ try {
               json: {
                 success: true,
                 result: {
+                  resource_id: source,
                   records: records.slice(offset, offset + limit),
                   total: records.length,
                 },
@@ -625,7 +631,7 @@ try {
           },
         );
         await go(page, '');
-        await page.getByLabel('מספר רישוי או צמ״ה').fill('0123456');
+        await page.getByLabel('מספר רישוי או צמ״ה').fill(printSelector);
         await page.getByRole('button', { name: 'חיפוש רכב' }).click();
         await page
           .getByRole('navigation', { name: 'ניווט בתוך הדוח' })
@@ -678,56 +684,65 @@ try {
   await check(
     `320px ${isPreview ? 'preview' : 'cross-origin'} sandboxed embed and report`,
     async () => {
-      // A synthetic host and lookup avoid sending a real plate through this test.
-      const host = new URL('__myoto_embed_host__', base);
-      // A public host cannot frame a loopback preview in current Chromium.
-      // Verify the actual cross-origin deployment only on the public URL.
-      if (!isPreview) host.hostname = 'example.invalid';
-      await page.route(host.href, (route) =>
-        route.fulfill({
-          contentType: 'text/html',
-          body: `<iframe title="MyOto smoke" width="320" height="720"
-        src="${new URL('embed/', base)}" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>`,
-        }),
-      );
-      await page.route(
-        'https://data.gov.il/api/3/action/datastore_search?**',
-        async (route) => {
-          const resource = new URL(route.request().url()).searchParams.get(
-            'resource_id',
-          );
-          const records =
-            resource === registry.private_cars_1.id
-              ? [
-                  {
-                    mispar_rechev: 123456,
-                    tozeret_nm: 'יצרן בדיקה',
-                    shnat_yitzur: 2022,
-                  },
-                ]
-              : [];
-          await route.fulfill({
-            headers: { 'access-control-allow-origin': '*' },
-            json: { success: true, result: { records } },
-          });
-        },
-      );
-      await page.goto(host.href, { timeout: 20000 });
-      const frame = page.frameLocator('iframe');
-      await expect(frame.locator('html')).toHaveAttribute('dir', 'rtl');
-      await frame.getByLabel('מספר רישוי או צמ״ה').fill('0123456');
-      await frame.getByRole('button', { name: 'חיפוש רכב' }).click();
-      await expect(frame.locator('.vehicle-report')).toContainText(
-        'יצרן בדיקה',
-        {
-          timeout: 15000,
-        },
-      );
-      assert(
-        await frame
-          .locator('html')
-          .evaluate((element) => element.scrollWidth <= 320),
-      );
+      await withSyntheticPage(async (page) => {
+        // A synthetic host and lookup avoid sending a real plate through this test.
+        const host = new URL('__myoto_embed_host__', base);
+        const embedSelector = '0068';
+        // A public host cannot frame a loopback preview in current Chromium.
+        // Verify the actual cross-origin deployment only on the public URL.
+        if (!isPreview) host.hostname = 'example.invalid';
+        await page.route(host.href, (route) =>
+          route.fulfill({
+            contentType: 'text/html',
+            body: `<iframe title="MyOto smoke" width="320" height="720"
+          src="${new URL('embed/', base)}" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>`,
+          }),
+        );
+        await page.route(
+          'https://data.gov.il/api/3/action/datastore_search?**',
+          async (route) => {
+            if (route.request().method() !== 'GET') return route.abort();
+            const params = new URL(route.request().url()).searchParams;
+            if (!isKnownQaResource(params, registry)) return route.abort();
+            const resource = params.get('resource_id');
+            const lookup = JSON.parse(params.get('filters') ?? '{}');
+            const records =
+              resource === registry.private_cars_1.id &&
+              lookup?.mispar_rechev === Number(embedSelector)
+                ? [
+                    {
+                      mispar_rechev: lookup.mispar_rechev,
+                      tozeret_nm: 'יצרן בדיקה',
+                      shnat_yitzur: 2022,
+                    },
+                  ]
+                : [];
+            await route.fulfill({
+              headers: { 'access-control-allow-origin': '*' },
+              json: {
+                success: true,
+                result: { resource_id: resource, records },
+              },
+            });
+          },
+        );
+        await page.goto(host.href, { timeout: 20000 });
+        const frame = page.frameLocator('iframe');
+        await expect(frame.locator('html')).toHaveAttribute('dir', 'rtl');
+        await frame.getByLabel('מספר רישוי או צמ״ה').fill(embedSelector);
+        await frame.getByRole('button', { name: 'חיפוש רכב' }).click();
+        await expect(frame.locator('.vehicle-report')).toContainText(
+          'יצרן בדיקה',
+          {
+            timeout: 15000,
+          },
+        );
+        assert(
+          await frame
+            .locator('html')
+            .evaluate((element) => element.scrollWidth <= 320),
+        );
+      });
     },
   );
 } finally {

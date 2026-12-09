@@ -1,3 +1,4 @@
+import { fetchStaticForQa, isKnownQaResource } from './qa-fetch-static.mjs';
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -6,28 +7,29 @@ import { createServer } from 'node:http';
 import sources from '../src/data/resources.json' with { type: 'json' };
 
 const widths = [1440, 1366, 1024, 768, 430, 390, 360];
+// Short selectors address only the intercepted local UI audit fixtures.
 const cases = [
   ['home'],
-  ['private', '11234567', 'private_cars_1'],
-  ['motorcycle', '21234567', 'twoWheeled'],
-  ['truck', '31234567', 'heavy'],
-  ['bus', '41234567', 'publicTransport'],
-  ['equipment', '51234567', 'cme'],
-  ['cancelled', '61234567', 'offRoad_1'],
-  ['partial', '71234567', 'private_cars_1'],
+  ['private', '0070', 'private_cars_1'],
+  ['motorcycle', '0071', 'twoWheeled'],
+  ['truck', '0072', 'heavy'],
+  ['bus', '0073', 'publicTransport'],
+  ['equipment', '0074', 'cme'],
+  ['cancelled', '0075', 'offRoad_1'],
+  ['partial', '0076', 'private_cars_1'],
   ['comparison'],
   ['catalog'],
   ['model-year'],
-  ['missing', '81234567'],
-  ['commercial', '10234567', 'private_cars_1'],
-  ['import', '20234567', 'personalImport'],
-  ['frozen', '30234567', 'frozen_with_model'],
-  ['recall', '40234567', 'private_cars_1'],
-  ['permit', '50234567', 'private_cars_1'],
-  ['ownership', '60234567', 'private_cars_1'],
-  ['historic', '00123456', 'offRoad_2'],
-  ['collision', '90234567', 'private_cars_1'],
-  ['arrangement', '11234567', 'private_cars_1'],
+  ['missing', '0077'],
+  ['commercial', '0078', 'private_cars_1'],
+  ['import', '0079', 'personalImport'],
+  ['frozen', '0080', 'frozen_with_model'],
+  ['recall', '0081', 'private_cars_1'],
+  ['permit', '0082', 'private_cars_1'],
+  ['ownership', '0083', 'private_cars_1'],
+  ['historic', '0084', 'offRoad_2'],
+  ['collision', '0085', 'private_cars_1'],
+  ['arrangement', '0086', 'private_cars_1'],
 ];
 const names = {
   private: 'טויוטה',
@@ -108,13 +110,27 @@ async function captureFields(page, legacy) {
 try {
   for (const edition of editions) {
     await mkdir(new URL(edition + '/', root), { recursive: true });
-    const context = await browser.newContext({ reducedMotion: 'reduce' });
+    const base =
+      edition === 'legacy'
+        ? 'http://127.0.0.1:4324/'
+        : (process.env.MYOTO_PREVIEW_BASE ?? 'http://127.0.0.1:4322/MyOto/');
+    const origin = new URL(base).origin;
+    const context = await browser.newContext({
+      reducedMotion: 'reduce',
+      serviceWorkers: 'block',
+    });
+    await context.routeWebSocket(/.*/, (socket) =>
+      socket.close({ code: 1008 }),
+    );
+    await context.route('**/*', (route) => fetchStaticForQa(route, origin));
     await context.route(
       (url) =>
-        url.hostname === 'data.gov.il' &&
-        url.pathname.endsWith('/datastore_search'),
+        url.origin === 'https://data.gov.il' &&
+        url.pathname === '/api/3/action/datastore_search',
       async (route) => {
+        if (route.request().method() !== 'GET') return route.abort();
         const params = new URL(route.request().url()).searchParams;
+        if (!isKnownQaResource(params, sources)) return route.abort();
         const filter = JSON.parse(params.get('filters') ?? '{}');
         const values = Object.values(filter).flat().map(String);
         if (params.has('q')) values.push(params.get('q'));
@@ -155,8 +171,8 @@ try {
           tokef_dt: '2027-09-26',
           mivchan_acharon_dt: '2026-09-15',
           baalut: 'פרטי',
-          misgeret: 'MYOTODEMO11234567',
-          mispar_manoa: 'ENG123456',
+          misgeret: 'synthetic-audit-chassis',
+          mispar_manoa: 'synthetic-audit-engine-1',
           nefach_manoa: 1798,
           koah_sus: 122,
           tzeva_rechev: 'לבן',
@@ -192,7 +208,7 @@ try {
           rows = [
             {
               mispar_rechev: Number(plate),
-              mispar_manoa: 'ENG123456',
+              mispar_manoa: 'synthetic-audit-engine-1',
               kilometer_test_aharon: 86541,
               rishum_rishon_dt: '2021-01-20',
             },
@@ -233,7 +249,14 @@ try {
           replies.push({ source: resource, rows });
           returned.set(page, replies);
         }
-        const body = { success: true, result: { limit: 50, records: rows } };
+        const body = {
+          success: true,
+          result: {
+            resource_id: params.get('resource_id'),
+            limit: 50,
+            records: rows,
+          },
+        };
         const callback = params.get('callback');
         if (callback && /^\w+$/.test(callback)) {
           return route.fulfill({
@@ -284,14 +307,9 @@ try {
               width,
               height: width < 500 ? 844 : 900,
             });
-            const base =
-              edition === 'legacy'
-                ? 'http://127.0.0.1:4324/'
-                : (process.env.MYOTO_PREVIEW_BASE ??
-                  'http://127.0.0.1:4322/MyOto/');
             const suffix =
               name === 'comparison'
-                ? 'compare/?a=11234567&b=21234567'
+                ? 'compare/?a=0070&b=0071'
                 : name === 'catalog'
                   ? 'models/'
                   : name === 'model-year'

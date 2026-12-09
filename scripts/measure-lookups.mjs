@@ -1,3 +1,4 @@
+import { fetchStaticForQa, isKnownQaResource } from './qa-fetch-static.mjs';
 import { randomInt } from 'node:crypto';
 import { chromium } from 'playwright';
 import { readFile } from 'node:fs/promises';
@@ -10,10 +11,11 @@ const referenceBase = process.env.MYOTO_REFERENCE_BASE;
 const verifyFields = process.argv.includes('--verify-fields');
 const controlled = process.argv.includes('--controlled');
 const random = process.argv.includes('--random');
+// Controlled selectors are never sent to the registry.
 const testPlates = new Map([
-  ['רישוי עם מאגר ארכיוני איטי', '11234567'],
-  ['חפיפה עם צמ״ה', '21234567'],
-  ['ריקול עצמאי', '31234567'],
+  ['רישוי עם מאגר ארכיוני איטי', '0064'],
+  ['חפיפה עם צמ״ה', '0065'],
+  ['ריקול עצמאי', '0066'],
 ]);
 const scenarios = [
   ['פרטי', 'private_cars_1', 'mispar_rechev', { sug_degem: 'P' }],
@@ -69,7 +71,15 @@ async function sample(source, field, filter) {
 }
 
 async function measure(browser, plate, address = base) {
-  const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 850 },
+    ...(controlled ? { serviceWorkers: 'block' } : {}),
+  });
+  if (controlled) {
+    const origin = new URL(address).origin;
+    await page.routeWebSocket(/.*/, (socket) => socket.close({ code: 1008 }));
+    await page.route('**/*', (route) => fetchStaticForQa(route, origin));
+  }
   const responses = [];
   let requests = 0;
   if (controlled) await simulatedData(page, plate);
@@ -132,32 +142,36 @@ async function simulatedData(page, plate) {
     shnat_yitzur: 2021,
   };
   const records = new Map([
-    ...(plate === '31234567'
+    ...(plate === '0066'
       ? [
           [resources.recall.id, [{ MISPAR_RECHEV: number, RECALL_ID: 501 }]],
           [resources.campaigns.id, [{ RECALL_ID: 501 }]],
         ]
       : [[resources.private_cars_1.id, [car]]]),
-    ...(plate === '21234567'
+    ...(plate === '0065'
       ? [[resources.cme.id, [{ mispar_tzama: number, sug_tzama_nm: 'מחפר' }]]]
       : []),
   ]);
   await page.route(
-    (url) => url.href.startsWith(endpoint),
+    (url) => url.origin + url.pathname === endpoint,
     async (route) => {
-      const source = new URL(route.request().url()).searchParams.get(
-        'resource_id',
-      );
+      if (route.request().method() !== 'GET') return route.abort();
+      const params = new URL(route.request().url()).searchParams;
+      if (!isKnownQaResource(params, resources)) return route.abort();
+      const source = params.get('resource_id');
       const delay =
-        source === resources.offRoad_3.id && plate === '11234567'
+        source === resources.offRoad_3.id && plate === '0064'
           ? 1600
-          : source === resources.anchors.id && plate !== '11234567'
+          : source === resources.anchors.id && plate !== '0064'
             ? 1200
             : 150;
       await setTimeout(delay);
       await route.fulfill({
         headers: { 'access-control-allow-origin': '*' },
-        json: { success: true, result: { records: records.get(source) ?? [] } },
+        json: {
+          success: true,
+          result: { resource_id: source, records: records.get(source) ?? [] },
+        },
       });
     },
   );
