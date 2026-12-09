@@ -1,5 +1,10 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
+import {
+  minimumPublicSampleSize,
+  publicSampleBuckets,
+  publicSampleNamedLabels,
+} from '../src/domain/public-sample-buckets.ts';
 import { mileageSummary, sampleWindows } from '../src/domain/statistics.ts';
 
 const file = (name) => new URL(`../src/data/${name}.json`, import.meta.url);
@@ -97,21 +102,17 @@ function distribution(sample, field) {
     const label = String(row[field] ?? '').trim() || 'לא ידוע';
     values.set(label, (values.get(label) ?? 0) + 1);
   }
-  const published = [...values]
-    .filter(([, count]) => count >= 5)
-    .sort((a, b) => b[1] - a[1]);
-  const remainder =
-    sample.length - published.reduce((sum, [, count]) => sum + count, 0);
-  if (remainder) published.push(['קטגוריות נוספות', remainder]);
-  return published;
+  return publicSampleBuckets(values, sample.length);
 }
 
-function ownershipByTrim(sample) {
+function ownershipByTrim(sample, publishedTrims, publishedOwners) {
+  const trims = publicSampleNamedLabels(publishedTrims);
+  const owners = publicSampleNamedLabels(publishedOwners);
   const counts = new Map();
   for (const row of sample) {
     const trim = String(row.ramat_gimur ?? '').trim();
     const ownership = String(row.baalut ?? '').trim();
-    if (!trim || !ownership) continue;
+    if (!trims.has(trim) || !owners.has(ownership)) continue;
     const key = JSON.stringify([trim, ownership]);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
@@ -201,7 +202,7 @@ for (const [make, slug, year] of cohorts) {
         .map((row) => [row.mispar_rechev, row]),
     ).values(),
   ];
-  if (sample.length < 20) continue;
+  if (sample.length < minimumPublicSampleSize) continue;
   const plates = sample.map((row) => row.mispar_rechev);
   const mileage = [];
   for (let offset = 0; offset < plates.length; offset += 50) {
@@ -220,16 +221,18 @@ for (const [make, slug, year] of cohorts) {
       mileage.push(row);
     }
   }
+  const ownership = distribution(sample, 'baalut');
+  const trims = distribution(sample, 'ramat_gimur');
   result.cohorts[`${make}/${slug}/${year}`] = {
     fetchedAt: observedAt,
     variantKeys: [...keys],
     n: sample.length,
     frameSize: frame.total,
     colors: distribution(sample, 'tzeva_rechev'),
-    ownership: distribution(sample, 'baalut'),
-    ownershipByTrim: ownershipByTrim(sample),
+    ownership,
+    ownershipByTrim: ownershipByTrim(sample, trims, ownership),
     fuel: distribution(sample, 'sug_delek_nm'),
-    trims: distribution(sample, 'ramat_gimur'),
+    trims,
     mileage: mileageSummary(mileage, 20, true),
   };
   refreshed++;

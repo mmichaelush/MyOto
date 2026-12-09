@@ -6,7 +6,7 @@ type FrameFault = 'nonempty' | 'nonboolean' | 'missing-estimate' | 'estimated';
 type Case =
   | { phase: 'count' | 'records'; fault: 'missing' | 'different' }
   | { phase: 'frame'; fault: FrameFault }
-  | { phase: 'empty' | 'valid'; fault?: never };
+  | { phase: 'empty' | 'valid' | 'pooled'; fault?: never };
 
 async function runLookup(page: Page, scenario: Case) {
   // No live requests, including if a future catalog mount autoloads a sample.
@@ -64,7 +64,16 @@ async function runLookup(page: Page, scenario: Case) {
     tozeret_cd: Number(make),
     degem_cd: Number(model),
     shnat_yitzur: Number(year),
-    baalut: i < 15 ? 'בעלות סינתטית א׳' : 'בעלות סינתטית ב׳',
+    baalut:
+      scenario.phase === 'pooled'
+        ? i < 11
+          ? 'בעלות סינתטית א׳'
+          : i < 16
+            ? 'בעלות סינתטית ב׳'
+            : 'בעלות סינתטית ג׳'
+        : i < 15
+          ? 'בעלות סינתטית א׳'
+          : 'בעלות סינתטית ב׳',
   }));
   await form.getByRole('button', { name: 'בדיקת מדגם עדכני' }).click();
   return {
@@ -103,6 +112,26 @@ test('matched empty ownership source remains a small sample, not an error', asyn
   expect(requests()).toBe(1);
 });
 
+test('ownership chart groups a small residual without exposing its count or the companion category', async ({
+  page,
+}) => {
+  const { status, output, requests } = await runLookup(page, {
+    phase: 'pooled',
+  });
+  await expect(status).toHaveText(/מדגם של 20.*לא מכלל הצי/);
+  const chart = output
+    .getByRole('heading', { name: 'בעלות', exact: true })
+    .locator('..');
+  await expect(chart.getByRole('listitem')).toHaveCount(2);
+  await expect(chart.getByText(/בעלות סינתטית א׳.*55%/)).toBeVisible();
+  await expect(chart.getByText(/קטגוריות שאוחדו.*45%/)).toBeVisible();
+  await expect(chart.getByText(/בעלות סינתטית [בג]׳/)).toHaveCount(0);
+  const pooled = chart.locator('meter[aria-label="קטגוריות שאוחדו מתוך 20"]');
+  await expect(pooled).toHaveAttribute('value', '9');
+  await expect(pooled).toHaveAttribute('max', '20');
+  expect(requests()).toBe(2);
+});
+
 for (const fault of [
   'nonempty',
   'nonboolean',
@@ -127,7 +156,9 @@ test('explicitly exact empty count frame preserves a valid sample', async ({
   const { status, output, requests } = await runLookup(page, {
     phase: 'valid',
   });
-  await expect(status).toHaveText('שנתון 2010 · מדגם של 20 כלי רכב פעילים');
+  await expect(status).toHaveText(
+    'שנתון 2010 · מדגם של 20 כלי רכב פעילים ממאגר הרישוי, לא מכלל הצי',
+  );
   await expect(output.locator('meter')).not.toHaveCount(0);
   expect(requests()).toBe(2);
 });
