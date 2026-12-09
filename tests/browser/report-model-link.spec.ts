@@ -40,6 +40,8 @@ for (const [label, entries] of [
     const shardPaths: string[] = [];
     const modelApi: SourceId[] = [];
     let registryHits = 0;
+    let ownershipCountHits = 0;
+    let catalogNavigationStarted = false;
     const rejectedFixtureQueries: string[] = [];
     const targets: SourceId[] = [
       ...primary,
@@ -62,6 +64,39 @@ for (const [label, entries] of [
           // parameters or records. The guard will still abort this request.
           rejectedFixtureQueries.push(`${target}: ${reason}`);
           throw new Error(reason);
+        }
+        if (target === 'private_cars_1' && catalogNavigationStarted) {
+          // This catalog year has no saved ownership sample, so the year page
+          // submits exactly one count request. Zero rows means no data request.
+          if (
+            new URL(page.url()).pathname !== '/MyOto/models/toyota/auris/2017/'
+          )
+            reject('ownership count outside model-year page');
+          const countParameters = {
+            fields: 'mispar_rechev',
+            offset: '0',
+            limit: '0',
+            sort: 'mispar_rechev asc,_id asc',
+            include_total: 'true',
+            total_estimation_threshold: '1000000',
+            filters: JSON.stringify({
+              kinuy_mishari: 'AURIS',
+              shnat_yitzur: 2017,
+              tozeret_cd: [686, 430],
+            }),
+          };
+          if (
+            [...query.keys()].length !==
+            Object.keys(countParameters).length + 1
+          )
+            reject('unexpected ownership parameter count');
+          for (const [parameter, expected] of Object.entries(countParameters)) {
+            const values = query.getAll(parameter);
+            if (values.length !== 1 || values[0] !== expected)
+              reject(`unexpected ownership ${parameter}`);
+          }
+          ownershipCountHits++;
+          return { records: [], total: 0, total_was_estimated: false };
         }
         for (const [parameter, expected] of Object.entries({
           offset: '0',
@@ -123,16 +158,22 @@ for (const [label, entries] of [
         // report requests settle before navigating away from that document.
         await page.waitForLoadState('networkidle');
         expect(rejectedFixtureQueries).toEqual([]);
+        catalogNavigationStarted = true;
         await link.click();
         await expect(page).toHaveURL(/\/MyOto\/models\/toyota\/auris\/2017\/$/);
         await page.waitForLoadState('networkidle');
         expect(shardPaths).toEqual(['/MyOto/models/lookup/4.json']);
         expect(modelApi.sort()).toEqual([...modelSources].sort());
+        await expect(
+          page.locator('.ownership-sample-form [role="status"]'),
+        ).toContainText(/המדגם קטן מדי להצגת אחוזים/);
+        expect(ownershipCountHits).toBe(1);
       } else {
         await page.waitForLoadState('networkidle');
         await expect(link).toHaveCount(0);
         expect(shardPaths).toEqual([]);
         expect(modelApi).toEqual([]);
+        expect(ownershipCountHits).toBe(0);
       }
       expect(registryHits).toBe(1);
     } catch (cause) {
