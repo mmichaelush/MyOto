@@ -230,3 +230,10 @@ body:has(.catalog-heading) {
 .catalog-facets .catalog-filters {
   margin-block: 0.5rem;
 }
+
+.catalog-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-block-start: 0.5rem;
+}
