@@ -49,6 +49,12 @@ test('counts tuples, preserving zero, missing values and unknown transmission', 
   );
   expect(total).toEqual({
     tuples: 6,
+    fuelKnown: 0,
+    fuelUnknown: 6,
+    propulsionKnown: 0,
+    propulsionUnknown: 6,
+    driveKnown: 0,
+    driveUnknown: 6,
     safetyKnown: 3,
     safetyMissing: 3,
     safetyLevels: [1, 0, 1, 0, 0, 0, 0, 0, 1],
@@ -81,6 +87,12 @@ test('current catalog totals reconcile without using active/inactive vehicle cou
     expect(coverageSource.countsUpdatedAt).toBe('2026-11-25T03:35:12.077476');
     expect(total).toMatchObject({
       tuples: 102664,
+      fuelKnown: 100251,
+      fuelUnknown: 2413,
+      propulsionKnown: 102664,
+      propulsionUnknown: 0,
+      driveKnown: 99824,
+      driveUnknown: 2840,
       safetyKnown: 47991,
       safetyMissing: 54673,
       automatic: 89999,
@@ -90,6 +102,9 @@ test('current catalog totals reconcile without using active/inactive vehicle cou
   }
   expect(groups.reduce((sum, row) => sum + row.tuples, 0)).toBe(total.tuples);
   for (const row of [total, ...groups]) {
+    expect(row.fuelKnown + row.fuelUnknown).toBe(row.tuples);
+    expect(row.propulsionKnown + row.propulsionUnknown).toBe(row.tuples);
+    expect(row.driveKnown + row.driveUnknown).toBe(row.tuples);
     expect(row.safetyKnown + row.safetyMissing).toBe(row.tuples);
     expect(row.safetyLevels.reduce((sum, value) => sum + value, 0)).toBe(
       row.safetyKnown,
@@ -98,4 +113,39 @@ test('current catalog totals reconcile without using active/inactive vehicle cou
       row.tuples,
     );
   }
+});
+
+test('treats blank, missing and explicit unknown source labels as unknown coverage', () => {
+  const { total } = specificationCoverage(
+    snapshot([
+      record({
+        variants: [
+          [
+            null,
+            ' לא ידוע   קוד ',
+            null,
+            null,
+            { propulsion: 'PLUG IN', drive: '4X2' },
+          ],
+          [
+            null,
+            'בנזין',
+            null,
+            null,
+            { propulsion: 'לא ידוע קוד', drive: ' ' },
+          ],
+          [null, null, null, null],
+        ],
+      }),
+    ]),
+  );
+  expect(total).toMatchObject({
+    tuples: 3,
+    fuelKnown: 1,
+    fuelUnknown: 2,
+    propulsionKnown: 1,
+    propulsionUnknown: 2,
+    driveKnown: 1,
+    driveUnknown: 2,
+  });
 });

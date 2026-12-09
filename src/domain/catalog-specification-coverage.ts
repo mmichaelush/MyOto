@@ -2,6 +2,12 @@ import type { Make } from '../data/catalog';
 
 export type CoverageCounts = {
   tuples: number;
+  fuelKnown: number;
+  fuelUnknown: number;
+  propulsionKnown: number;
+  propulsionUnknown: number;
+  driveKnown: number;
+  driveUnknown: number;
   safetyKnown: number;
   safetyMissing: number;
   safetyLevels: number[];
@@ -17,6 +23,12 @@ export const safetyLevels = Object.freeze(
 function emptyCounts(): CoverageCounts {
   return {
     tuples: 0,
+    fuelKnown: 0,
+    fuelUnknown: 0,
+    propulsionKnown: 0,
+    propulsionUnknown: 0,
+    driveKnown: 0,
+    driveUnknown: 0,
     safetyKnown: 0,
     safetyMissing: 0,
     safetyLevels: safetyLevels.map(() => 0),
@@ -24,6 +36,12 @@ function emptyCounts(): CoverageCounts {
     nonAutomatic: 0,
     transmissionMissing: 0,
   };
+}
+
+function hasCatalogLabel(value: unknown) {
+  if (typeof value !== 'string') return false;
+  const label = value.trim().replace(/\s+/g, ' ');
+  return label !== '' && label !== 'לא ידוע קוד';
 }
 
 export function specificationCoverage(makes: readonly Make[]) {
@@ -53,10 +71,19 @@ export function specificationCoverage(makes: readonly Make[]) {
           row = { year, type, ...emptyCounts() };
           groups.set(key, row);
         }
-        for (const [, , , transmission, extra] of record.variants) {
+        for (const [, fuel, , transmission, extra] of record.variants) {
           const safety = extra?.safety;
           for (const target of [row, total]) {
             target.tuples++;
+            target[hasCatalogLabel(fuel) ? 'fuelKnown' : 'fuelUnknown']++;
+            target[
+              hasCatalogLabel(extra?.propulsion)
+                ? 'propulsionKnown'
+                : 'propulsionUnknown'
+            ]++;
+            target[
+              hasCatalogLabel(extra?.drive) ? 'driveKnown' : 'driveUnknown'
+            ]++;
             if (
               typeof safety === 'number' &&
               Number.isInteger(safety) &&
@@ -94,6 +121,29 @@ export const coverageHeader = [
   'transmission_automatic',
   'transmission_non_automatic_flag',
   'transmission_missing',
+  'snapshot_fetched_at',
+  'source_updated_at',
+  'source_url',
+  'catalog_counts_updated_at',
+  'catalog_counts_source_url',
+] as const;
+
+export const coverageHeaderV2 = [
+  'production_year',
+  'vehicle_type_code',
+  'specification_tuples',
+  'safety_known',
+  'safety_missing',
+  ...safetyLevels.map((level) => `safety_level_${level}`),
+  'transmission_automatic',
+  'transmission_non_automatic_flag',
+  'transmission_missing',
+  'fuel_known',
+  'fuel_unknown_or_missing',
+  'propulsion_known',
+  'propulsion_unknown_or_missing',
+  'drive_known',
+  'drive_unknown_or_missing',
   'snapshot_fetched_at',
   'source_updated_at',
   'source_url',

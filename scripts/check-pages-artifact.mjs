@@ -70,6 +70,32 @@ const legacyElectricHeader = '"מחוז","נפה","בעלות","כמות"';
 const registrationsHeader = 'month,with_model_code,without_model_code,total';
 const registrationsTrendHeader =
   '"month","previous_month","current_total","previous_total","change_percent","source_with_model","source_without_model","with_model_revision","without_model_revision","snapshot_fetched_at","population"';
+const specificationCoverageExportV2 =
+  'fleet/specification-coverage/counts-v2.csv';
+const specificationCoverageHeaderV2 = [
+  'production_year',
+  'vehicle_type_code',
+  'specification_tuples',
+  'safety_known',
+  'safety_missing',
+  ...Array.from({ length: 9 }, (_, level) => `safety_level_${level}`),
+  'transmission_automatic',
+  'transmission_non_automatic_flag',
+  'transmission_missing',
+  'fuel_known',
+  'fuel_unknown_or_missing',
+  'propulsion_known',
+  'propulsion_unknown_or_missing',
+  'drive_known',
+  'drive_unknown_or_missing',
+  'snapshot_fetched_at',
+  'source_updated_at',
+  'source_url',
+  'catalog_counts_updated_at',
+  'catalog_counts_source_url',
+]
+  .map((name) => JSON.stringify(name))
+  .join(',');
 const metadataExport = 'electric/counts-with-metadata.csv';
 const metadataHeader = [
   'מחוז',
@@ -131,6 +157,7 @@ async function walk(path = '') {
         aggregatePath.test(file) ||
         file === annualMileageExport ||
         file === specificationCoverageExport ||
+        file === specificationCoverageExportV2 ||
         file === 'release.json'
       )
     ) {
@@ -181,8 +208,10 @@ async function walk(path = '') {
     if (file === annualMileageExport && csvHeader !== annualMileageHeader)
       throw new Error('Unexpected annual mileage aggregate columns.');
     if (
-      file === specificationCoverageExport &&
-      csvHeader !== specificationCoverageHeader
+      (file === specificationCoverageExport &&
+        csvHeader !== specificationCoverageHeader) ||
+      (file === specificationCoverageExportV2 &&
+        csvHeader !== specificationCoverageHeaderV2)
     )
       throw new Error('Unexpected specification coverage aggregate columns.');
     if (file === 'electric/counts.csv' && csvHeader !== legacyElectricHeader)
