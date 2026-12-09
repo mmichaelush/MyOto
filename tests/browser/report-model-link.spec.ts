@@ -40,6 +40,7 @@ for (const [label, entries] of [
     const shardPaths: string[] = [];
     const modelApi: SourceId[] = [];
     let registryHits = 0;
+    const rejectedFixtureQueries: string[] = [];
     const targets: SourceId[] = [
       ...primary,
       'private_cars_2',
@@ -56,16 +57,38 @@ for (const [label, entries] of [
     const registry = new Map<string, OfflineRegistryHandler>();
     for (const target of targets) {
       registry.set(resources[target].id, (query) => {
-        expect(query.getAll('offset')).toEqual(['0']);
-        expect(query.getAll('limit')).toEqual(['50']);
-        expect(query.getAll('sort')).toEqual(['_id asc']);
+        function reject(reason: string): never {
+          // Report only the checked-in source class and contract field, not URL
+          // parameters or records. The guard will still abort this request.
+          rejectedFixtureQueries.push(`${target}: ${reason}`);
+          throw new Error(reason);
+        }
+        for (const [parameter, expected] of Object.entries({
+          offset: '0',
+          limit: '50',
+          sort: '_id asc',
+        })) {
+          const values = query.getAll(parameter);
+          if (values.length !== 1 || values[0] !== expected)
+            reject(`unexpected ${parameter}`);
+        }
         if (modelSources.some((key) => key === target)) modelApi.push(target);
         if (target !== 'private_cars_1') return { records: [], total: 0 };
-        registryHits++;
         const filters = query.getAll('filters');
-        expect(filters).toHaveLength(1);
-        const requested = JSON.parse(filters[0]);
-        expect(requested).toEqual({ mispar_rechev: Number(searchInput) });
+        if (filters.length !== 1) reject('unexpected filter count');
+        let requested;
+        try {
+          requested = JSON.parse(filters[0]);
+        } catch {
+          reject('invalid filter JSON');
+        }
+        if (
+          !requested ||
+          Object.keys(requested).length !== 1 ||
+          requested.mispar_rechev !== Number(searchInput)
+        )
+          reject('unexpected lookup selector');
+        registryHits++;
         const records = entries.map((tuple) => ({
           ...common,
           ...tuple,
@@ -96,6 +119,10 @@ for (const [label, entries] of [
           '/MyOto/models/toyota/auris/2017/',
           { timeout: 15000 },
         );
+        // The link can appear at the progressive render. Let all mocked
+        // report requests settle before navigating away from that document.
+        await page.waitForLoadState('networkidle');
+        expect(rejectedFixtureQueries).toEqual([]);
         await link.click();
         await expect(page).toHaveURL(/\/MyOto\/models\/toyota\/auris\/2017\/$/);
         await page.waitForLoadState('networkidle');
@@ -108,9 +135,17 @@ for (const [label, entries] of [
         expect(modelApi).toEqual([]);
       }
       expect(registryHits).toBe(1);
+    } catch (cause) {
+      if (rejectedFixtureQueries.length)
+        throw new Error(
+          `Registry fixture rejected: ${rejectedFixtureQueries.join(', ')}`,
+          { cause },
+        );
+      throw cause;
     } finally {
       await context.close();
-      guard.assertNoUnexpectedTraffic();
     }
+    expect(rejectedFixtureQueries).toEqual([]);
+    guard.assertNoUnexpectedTraffic();
   });
 }
