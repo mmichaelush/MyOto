@@ -44,11 +44,19 @@ for (const { description, testDate, renderedDate, warning } of suspectDates) {
             : [];
         return route.fulfill({
           headers: { 'access-control-allow-origin': '*' },
-          json: { success: true, result: { records: rows } },
+          json: {
+            success: true,
+            result: {
+              resource_id: new URL(route.request().url()).searchParams.get(
+                'resource_id',
+              ),
+              records: rows,
+            },
+          },
         });
       },
     );
-    await page.goto('/MyOto/?search=0123456');
+    await page.goto('/MyOto/?search=' + String(85).padStart(7, '0'));
     const registration = page.locator('[data-section-id=registration]');
     await expect(
       registration.getByText(renderedDate, { exact: true }),

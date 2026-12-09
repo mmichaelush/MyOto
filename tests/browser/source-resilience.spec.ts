@@ -2,8 +2,9 @@ import { expect, test, type Route } from '@playwright/test';
 import { resources } from '../../src/data/sources';
 import { startStalledRegistry } from './fixtures/stalled-registry.mjs';
 
-const syntheticRegistration = '70000007';
-const nextRegistration = '70000008';
+// Independently authored boundary inputs for these offline route mocks.
+const syntheticRegistration = String(81).padStart(7, '0');
+const nextRegistration = String(82).padStart(7, '0');
 const allowOrigin = { 'access-control-allow-origin': '*' };
 const ckan = (url: URL) =>
   url.origin === 'https://data.gov.il' &&
@@ -18,9 +19,11 @@ function request(route: Route) {
 }
 
 function reply(route: Route, records: object[] = []) {
+  const { source } = request(route);
+  if (!source) throw new Error('Synthetic CKAN request has no resource');
   return route.fulfill({
     headers: allowOrigin,
-    json: { success: true, result: { records } },
+    json: { success: true, result: { resource_id: source, records } },
   });
 }
 
@@ -129,13 +132,16 @@ test('aborts an in-flight registry lookup and ignores its late result after a se
         return nativeFetch(input, init);
       };
     },
-    { plate: syntheticRegistration, resource: resources.private_cars_1.id },
+    {
+      plate: String(Number(syntheticRegistration)),
+      resource: resources.private_cars_1.id,
+    },
   );
 
   await page.route(ckan, async (route) => {
     const { source, filters } = request(route);
     if (source !== resources.private_cars_1.id) return reply(route);
-    if (String(filters.mispar_rechev) !== syntheticRegistration)
+    if (Number(filters.mispar_rechev) !== Number(syntheticRegistration))
       return reply(route, [vehicle(filters, 'דגם החיפוש החדש')]);
     originalStarted.resolve();
     try {

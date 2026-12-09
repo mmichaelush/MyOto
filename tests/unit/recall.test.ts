@@ -9,9 +9,11 @@ import type { Row } from '../../src/data/types';
 import { recallView } from '../../src/presentation/recall-view';
 
 const signal = () => new AbortController().signal;
-const reply = (...records: Row[]) =>
-  Response.json({ success: true, result: { records } });
-const plate = '11234567';
+const reply = (resource_id: string | null, ...records: Row[]) =>
+  Response.json({ success: true, result: { resource_id, records } });
+// Offline fixture: independently authored small positive boundary inputs, not registry data.
+const plate = String(71).padStart(7, '0');
+const unmatchedMockValue = 72;
 const recall = {
   MISPAR_RECHEV: Number(plate),
   RECALL_ID: 501,
@@ -24,22 +26,22 @@ test('automatic lookup queries all 20 plate sources and links recall campaigns b
     const filter = JSON.parse(params.get('filters') ?? '{}');
     if (params.get('resource_id') === resources.recall.id) {
       expect(filter).toEqual({ MISPAR_RECHEV: Number(plate) });
-      return reply(recall);
+      return reply(params.get('resource_id'), recall);
     }
     if (params.get('resource_id') === resources.campaigns.id) {
       expect(filter).toEqual({ RECALL_ID: [501] });
-      return reply({
+      return reply(params.get('resource_id'), {
         RECALL_ID: 501,
         OFEN_TIKUN: 'החלפת רכיב',
         YEVUAN_TEUR: 'יבואן א׳',
       });
     }
-    return reply();
+    return reply(params.get('resource_id'));
   });
   const {
     reports: [report],
   } = await new VehicleEngine(new CkanClient(fetcher)).discover(
-    '112-34-567',
+    [plate.slice(0, 3), plate.slice(3, 5), plate.slice(5)].join('-'),
     signal(),
   );
   const requested = fetcher.mock.calls.map(([url]) =>
@@ -84,7 +86,7 @@ test.each([false, true])(
     const fetcher = vi.fn<typeof fetch>(async (url) =>
       failed && String(url).includes(resources.recall.id)
         ? new Response(null, { status: 404 })
-        : reply(),
+        : reply(new URL(String(url)).searchParams.get('resource_id')),
     );
     const {
       reports: [report],
@@ -100,8 +102,11 @@ test.each([false, true])(
 test('never accepts recall rows from another registration number', async () => {
   const fetcher = vi.fn<typeof fetch>(async (url) =>
     String(url).includes(resources.recall.id)
-      ? reply({ ...recall, MISPAR_RECHEV: 99999999 })
-      : reply(),
+      ? reply(new URL(String(url)).searchParams.get('resource_id'), {
+          ...recall,
+          MISPAR_RECHEV: unmatchedMockValue,
+        })
+      : reply(new URL(String(url)).searchParams.get('resource_id')),
   );
   const {
     reports: [report],
@@ -120,12 +125,15 @@ test('never accepts recall rows from another registration number', async () => {
 test('discovers plate-based recalls independently of missing vehicle identity', async () => {
   const fetcher = vi.fn<typeof fetch>(async (input) => {
     const source = new URL(String(input)).searchParams.get('resource_id');
-    if (source === resources.recall.id) return reply(recall);
+    if (source === resources.recall.id) return reply(source, recall);
     if (source === resources.cme.id)
-      return reply({ mispar_tzama: Number(plate), sug_tzama_nm: 'מחפר' });
+      return reply(source, {
+        mispar_tzama: Number(plate),
+        sug_tzama_nm: 'מחפר',
+      });
     if (source === resources.campaigns.id)
       return new Response(null, { status: 404 });
-    return reply();
+    return reply(source);
   });
   const discovery = await new VehicleEngine(new CkanClient(fetcher)).discover(
     plate,
@@ -150,12 +158,17 @@ test('keeps each campaign scoped to its own confirmed repair and importer data',
   const fetcher = vi.fn<typeof fetch>(async (url) => {
     const params = new URL(String(url)).searchParams;
     if (params.get('resource_id') === resources.recall.id)
-      return reply(recall, { ...recall, RECALL_ID: 502, SUG_TAKALA: 'היגוי' });
+      return reply(params.get('resource_id'), recall, {
+        ...recall,
+        RECALL_ID: 502,
+        SUG_TAKALA: 'היגוי',
+      });
     if (params.get('resource_id') === resources.campaigns.id) {
       expect(JSON.parse(params.get('filters') ?? '{}')).toEqual({
         RECALL_ID: [501, 502],
       });
       return reply(
+        params.get('resource_id'),
         {
           RECALL_ID: 501,
           OFEN_TIKUN: 'החלפת רכיב',
@@ -165,7 +178,7 @@ test('keeps each campaign scoped to its own confirmed repair and importer data',
         { RECALL_ID: 502, WEBSITE: 'https://other.example/steering' },
       );
     }
-    return reply();
+    return reply(params.get('resource_id'));
   });
   const {
     reports: [report],

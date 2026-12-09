@@ -69,7 +69,11 @@ function snapshot(report: Report, side: string) {
         element('dt', title),
         element(
           'dd',
-          field ? displayValue(key, field.chosen.value) : 'לא זמין',
+          field?.conflicting
+            ? 'מקורות סותרים'
+            : field
+              ? displayValue(key, field.chosen.value)
+              : 'לא זמין',
         ),
       );
     }

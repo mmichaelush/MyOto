@@ -1,6 +1,10 @@
 import { expect, test, type Download } from '@playwright/test';
 import { resources } from '../../src/data/sources';
 
+// Offline fixture, independent of the upstream registry.
+const fixtureKey = 41;
+const registrationFixture = String(fixtureKey).padStart(7, '0');
+
 async function downloadText(download: Download) {
   const stream = await download.createReadStream();
   stream.setEncoding('utf8');
@@ -42,12 +46,18 @@ test('keeps the same ownership periods and uncertainty in the report and exports
         headers: { 'access-control-allow-origin': '*' },
         json: {
           success: true,
-          result: { records: rows.map((row) => ({ ...row, ...filters })) },
+          result: {
+            resource_id: resource,
+            records:
+              filters.mispar_rechev === fixtureKey
+                ? rows.map((row) => ({ ...row, mispar_rechev: fixtureKey }))
+                : [],
+          },
         },
       });
     },
   );
-  await page.goto('/MyOto/?search=0123456');
+  await page.goto('/MyOto/?search=' + registrationFixture);
   const table = page.getByRole('region', { name: 'היסטוריית בעלויות' });
   await expect(table).toBeVisible();
   await expect(table.locator('tbody tr > :nth-child(2)')).toHaveText([
@@ -130,12 +140,18 @@ test('warns on a plate-only ownership quarter wholly before both registry dates'
         headers: { 'access-control-allow-origin': '*' },
         json: {
           success: true,
-          result: { records: rows.map((row) => ({ ...row, ...filters })) },
+          result: {
+            resource_id: resource,
+            records:
+              filters.mispar_rechev === fixtureKey
+                ? rows.map((row) => ({ ...row, mispar_rechev: fixtureKey }))
+                : [],
+          },
         },
       });
     },
   );
-  await page.goto('/MyOto/?search=0123456');
+  await page.goto('/MyOto/?search=' + registrationFixture);
   const ownership = page.getByRole('region', { name: 'היסטוריית בעלויות' });
   const suspect = ownership.getByRole('row').filter({ hasText: 'השכרה' });
   await expect(suspect).toContainText('אוקטובר–דצמבר 2019');

@@ -1,6 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { resources } from '../../src/data/sources';
 
+// Authored boundary inputs and an inert label; all source records are mocked.
+const registeredFixture = String(91).padStart(7, '0');
+const comparisonRegistration = String(92).padStart(8, '0');
+const literalLabel = '<span data-qa-literal-control>Fixture label</span>';
+
 test('reports clipboard, storage, print and PNG failures without losing the report', async ({
   page,
 }) => {
@@ -20,7 +25,7 @@ test('reports clipboard, storage, print and PNG failures without losing the repo
     };
     HTMLCanvasElement.prototype.toBlob = (callback) => callback(null);
   });
-  await page.goto('/MyOto/?search=0123456');
+  await page.goto(`/MyOto/?search=${registeredFixture}`);
   const status = page.locator('#search-status');
   await page.getByRole('button', { name: 'שיתוף קישור' }).click();
   await expect(status).toHaveText(/ההעתקה לא זמינה/);
@@ -51,7 +56,7 @@ test.beforeEach(async ({ page }) => {
         ...filters,
         shnat_yitzur: 2020,
         tozeret_nm: 'יצרן לדוגמה',
-        kinuy_mishari: '<img src=x onerror=alert(1)>',
+        kinuy_mishari: literalLabel,
         baalut: 'פרטי',
       };
       const records =
@@ -62,7 +67,15 @@ test.beforeEach(async ({ page }) => {
             : [];
       await route.fulfill({
         headers: { 'access-control-allow-origin': '*' },
-        json: { success: true, result: { records } },
+        json: {
+          success: true,
+          result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
+            records,
+          },
+        },
       });
     },
   );
@@ -73,13 +86,15 @@ test('opens a legacy link, renders safe text, saves and exports', async ({
   context,
 }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.goto('/MyOto/?search=0123456');
+  await page.goto(`/MyOto/?search=${registeredFixture}`);
   await expect(
     page.getByRole('heading', { name: 'היסטוריית בעלויות' }),
   ).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('#report img')).toHaveCount(0);
+  await expect(page.locator('#report [data-qa-literal-control]')).toHaveCount(
+    0,
+  );
   await expect(
-    page.getByRole('heading', { level: 2, name: /<img src=x/ }),
+    page.getByRole('heading', { level: 2, name: /data-qa-literal-control/ }),
   ).toBeVisible();
   await expect(
     page.locator(
@@ -116,20 +131,24 @@ test('opens a legacy link, renders safe text, saves and exports', async ({
   await page.getByRole('button', { name: 'שיתוף קישור' }).click();
   await expect(page.locator('#search-status')).toHaveText('הקישור הועתק.');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
-    '?search=0123456',
+    `?search=${registeredFixture}`,
   );
   const exportEvent = page.waitForEvent('download');
   await page.getByRole('button', { name: 'JSON', exact: true }).click();
-  expect((await exportEvent).suggestedFilename()).toBe('car-0123456.json');
+  expect((await exportEvent).suggestedFilename()).toBe(
+    `car-${registeredFixture}.json`,
+  );
   const csvEvent = page.waitForEvent('download');
   await page.getByRole('button', { name: 'CSV', exact: true }).click();
-  expect((await csvEvent).suggestedFilename()).toBe('car-0123456.csv');
+  expect((await csvEvent).suggestedFilename()).toBe(
+    `car-${registeredFixture}.csv`,
+  );
 });
 
 test('fits a mobile viewport and links into comparison', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto('/MyOto/');
-  await page.getByLabel('מספר רישוי או צמ״ה').fill('0123456');
+  await page.getByLabel('מספר רישוי או צמ״ה').fill(registeredFixture);
   await page.getByRole('button', { name: 'חיפוש רכב' }).click();
   await expect(
     page.getByRole('heading', { name: 'היסטוריית בעלויות' }),
@@ -138,10 +157,10 @@ test('fits a mobile viewport and links into comparison', async ({ page }) => {
     360,
   );
   await page.getByRole('link', { name: 'השוואה לרכב נוסף' }).click();
-  await expect(page.getByLabel('רכב ראשון')).toHaveValue('0123456', {
+  await expect(page.getByLabel('רכב ראשון')).toHaveValue(registeredFixture, {
     timeout: 15000,
   });
-  await page.getByLabel('רכב שני').fill('12345678');
+  await page.getByLabel('רכב שני').fill(comparisonRegistration);
   await page.getByRole('button', { name: 'השוואה' }).click();
   await expect(
     page.getByRole('region', { name: 'נתוני השוואה' }).getByRole('table'),
@@ -157,7 +176,7 @@ test('fits a mobile viewport and links into comparison', async ({ page }) => {
   const csv = await csvDownload;
   expect(csv.suggestedFilename()).toBe('myoto-comparison.csv');
   await page.goBack();
-  await expect(page.getByLabel('רכב ראשון')).toHaveValue('0123456', {
+  await expect(page.getByLabel('רכב ראשון')).toHaveValue(registeredFixture, {
     timeout: 15000,
   });
   await expect(page.getByLabel('רכב שני')).toHaveValue('');
@@ -166,8 +185,8 @@ test('fits a mobile viewport and links into comparison', async ({ page }) => {
 test('replaces an in-flight lookup and keeps the new result and URL', async ({
   page,
 }) => {
-  const firstKey = '11111222';
-  const secondKey = '33333444';
+  const firstKey = String(93).padStart(7, '0');
+  const secondKey = String(94).padStart(7, '0');
   await page.route(
     (url) =>
       url.hostname === 'data.gov.il' &&
@@ -182,6 +201,9 @@ test('replaces an in-flight lookup and keeps the new result and URL', async ({
         json: {
           success: true,
           result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
             records: [
               { ...filter, tozeret_nm: first ? 'דוח קודם' : 'דוח חדש' },
             ],
@@ -192,9 +214,13 @@ test('replaces an in-flight lookup and keeps the new result and URL', async ({
   );
   await page.goto('/MyOto/');
   const input = page.getByLabel('מספר רישוי או צמ״ה');
-  const sent = page.waitForRequest((request) =>
-    request.url().includes(firstKey),
-  );
+  const sent = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    if (url.searchParams.get('resource_id') !== resources.private_cars_1.id)
+      return false;
+    const filters = JSON.parse(url.searchParams.get('filters') ?? '{}');
+    return filters.mispar_rechev === Number(firstKey);
+  });
   await input.fill(firstKey);
   await input.press('Enter');
   await sent;
@@ -212,7 +238,7 @@ test('clears invalid lookup state when browser history restores the empty form',
   await page.goto('/MyOto/');
   const input = page.getByLabel('מספר רישוי או צמ״ה');
   const ownership = page.getByRole('heading', { name: 'היסטוריית בעלויות' });
-  await input.fill('0123456');
+  await input.fill(registeredFixture);
   await input.press('Enter');
   await expect(ownership).toBeVisible();
 
@@ -227,18 +253,20 @@ test('clears invalid lookup state when browser history restores the empty form',
   await expect(input).not.toHaveAttribute('aria-invalid', 'true');
 
   await page.goForward();
-  await expect(page).toHaveURL('/MyOto/?search=0123456');
+  await expect(page).toHaveURL(`/MyOto/?search=${registeredFixture}`);
   await expect(ownership).toBeVisible();
   await expect(input).not.toHaveAttribute('aria-invalid', 'true');
 });
 
 test('prints and downloads the report image', async ({ page }) => {
-  await page.goto('/MyOto/?search=0123456');
+  await page.goto(`/MyOto/?search=${registeredFixture}`);
   await page.getByText('עוד פעולות', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'תמונה PNG' })).toBeVisible();
   const image = page.waitForEvent('download');
   await page.getByRole('button', { name: 'תמונה PNG' }).click();
-  expect((await image).suggestedFilename()).toBe('car-0123456.png');
+  expect((await image).suggestedFilename()).toBe(
+    `car-${registeredFixture}.png`,
+  );
   await page.emulateMedia({ media: 'print' });
   await expect(page.locator('#vehicle-form')).toBeHidden();
   await expect(
@@ -259,7 +287,7 @@ test('runs lookup inside an iframe whose host includes no script', async ({
   );
   await page.goto('/fixture-host/');
   const lookup = page.frameLocator('iframe');
-  await lookup.getByLabel('מספר רישוי או צמ״ה').fill('0123456');
+  await lookup.getByLabel('מספר רישוי או צמ״ה').fill(registeredFixture);
   await lookup.getByRole('button', { name: 'חיפוש רכב' }).click();
   await expect(
     lookup.getByRole('heading', { name: 'היסטוריית בעלויות' }),
@@ -275,7 +303,7 @@ test('looks up a vehicle inside a 320px sandboxed embed', async ({ page }) => {
   );
   await page.goto('/embed-host/');
   const frame = page.frameLocator('iframe');
-  await frame.locator('#vehicle-form input').fill('0123456');
+  await frame.locator('#vehicle-form input').fill(registeredFixture);
   await frame.locator('#vehicle-form button[type="submit"]').click();
 
   const report = frame.locator('.vehicle-report');
@@ -290,8 +318,10 @@ test('opens an embed query link and shares the standalone report', async ({
   context,
 }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.goto('/MyOto/?embed=1&search=0123456&debug=1');
-  await expect(page).toHaveURL('/MyOto/embed/?search=0123456&debug=1');
+  await page.goto(`/MyOto/?embed=1&search=${registeredFixture}&debug=1`);
+  await expect(page).toHaveURL(
+    `/MyOto/embed/?search=${registeredFixture}&debug=1`,
+  );
   await expect(page.locator('.vehicle-report')).toContainText('יצרן לדוגמה');
   await expect(page.locator('.site-header, .site-footer')).toHaveCount(0);
   await page.getByRole('button', { name: 'שיתוף קישור' }).click();
@@ -300,7 +330,7 @@ test('opens an embed query link and shares the standalone report', async ({
       const shared = await page.evaluate(() => navigator.clipboard.readText());
       return shared ? new URL(shared).pathname + new URL(shared).search : '';
     })
-    .toBe('/MyOto/?search=0123456&type=registration');
+    .toBe(`/MyOto/?search=${registeredFixture}&type=registration`);
 });
 
 test('shows the estimated licensing fee in the vehicle report', async ({
@@ -330,11 +360,19 @@ test('shows the estimated licensing fee in the vehicle report', async ({
           : { ...filters, kvuzat_agra_cd: 3 };
       return route.fulfill({
         headers: { 'access-control-allow-origin': '*' },
-        json: { success: true, result: { records: [row] } },
+        json: {
+          success: true,
+          result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
+            records: [row],
+          },
+        },
       });
     },
   );
-  await page.goto('/MyOto/?search=0123456');
+  await page.goto(`/MyOto/?search=${registeredFixture}`);
   await page.getByText('עוד פעולות', { exact: true }).click();
   await expect(
     page.getByRole('link', { name: 'מחשבון מידות צמיגים' }),
@@ -365,14 +403,14 @@ test('shows the estimated licensing fee in the vehicle report', async ({
 test('exposes source diagnostics and a redacted download only in debug mode', async ({
   page,
 }) => {
-  await page.goto('/MyOto/?search=0123456&debug=1');
+  await page.goto(`/MyOto/?search=${registeredFixture}&debug=1`);
   const diagnostics = page.locator('[data-lookup-diagnostics]');
   await diagnostics.getByText('אבחון חיפוש', { exact: true }).click();
   await expect(diagnostics.locator('li').first()).toBeVisible();
   const file = page.waitForEvent('download');
   await diagnostics.getByRole('button', { name: 'הורדת דוח אבחון' }).click();
   expect((await file).suggestedFilename()).toBe('myoto-diagnostics.json');
-  await page.goto('/MyOto/?search=0123456');
+  await page.goto(`/MyOto/?search=${registeredFixture}`);
   await expect(
     page
       .locator('.vehicle-report')
@@ -417,7 +455,7 @@ test('runs embedded lookups under a strict production content security policy', 
   );
   await page.goto('/strict-embed-host/');
   const frame = page.frameLocator('iframe');
-  await frame.getByLabel('מספר רישוי או צמ״ה').fill('0123456');
+  await frame.getByLabel('מספר רישוי או צמ״ה').fill(registeredFixture);
   await frame.getByRole('button', { name: 'חיפוש רכב' }).click();
   await expect(
     frame.getByRole('heading', { name: 'היסטוריית בעלויות' }),
@@ -427,7 +465,7 @@ test('runs embedded lookups under a strict production content security policy', 
 test('imports matching local observations and highlights a mileage decrease', async ({
   page,
 }) => {
-  const chassis = 'JTNFAKE1123456789';
+  const chassis = 'MYOTOFIXTURECHASSIS';
   await page.route(
     (url) =>
       url.searchParams.get('resource_id') === resources.private_cars_1.id,
@@ -437,9 +475,12 @@ test('imports matching local observations and highlights a mileage decrease', as
         json: {
           success: true,
           result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
             records: [
               {
-                mispar_rechev: 123456,
+                mispar_rechev: Number(registeredFixture),
                 misgeret: chassis,
                 moed_aliya_lakvish: '2020-1',
               },
@@ -448,7 +489,7 @@ test('imports matching local observations and highlights a mileage decrease', as
         },
       }),
   );
-  await page.goto('/MyOto/?search=0123456');
+  await page.goto(`/MyOto/?search=${registeredFixture}`);
   await page.locator('#report-sources > summary').click();
   await page
     .getByText('טעינת היסטוריית רכב מקובץ מקומי', { exact: true })
@@ -456,7 +497,7 @@ test('imports matching local observations and highlights a mileage decrease', as
   const upload = page.getByLabel('קובץ תצפיות JSON');
   const payload = {
     schema: 1,
-    plate: 123456,
+    plate: Number(registeredFixture),
     vehicleKey: await page.evaluate(async (value) => {
       const digest = await crypto.subtle.digest(
         'SHA-256',

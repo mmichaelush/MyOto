@@ -1,13 +1,31 @@
 import { expect, test, type Page } from '@playwright/test';
-import { resources } from '../../src/data/sources';
+import { modelSources, primary, resources } from '../../src/data/sources';
+import { formatPlate } from '../../src/domain/plate';
+import {
+  installOfflineRegistry,
+  type OfflineRegistryHandler,
+} from './fixtures/offline-registry';
 
-const registration = '11234567';
-const bike = '21234567';
-const collision = '91234567';
-const missing = '81234567';
-const partial = '71234567';
-const onlyRecall = '61234567';
-const dataHost = 'https://data.gov.il';
+const registration = '00000061';
+const bike = '00000062';
+const collision = '00000063';
+const missing = '00000064';
+const partial = '00000065';
+const onlyRecall = '00000066';
+// These selectors are confined to this mock; they are not declared reserved registrations.
+const selectors = new Map(
+  [registration, bike, collision, missing, partial, onlyRecall].map((value) => [
+    Number(value),
+    value,
+  ]),
+);
+test.use({ serviceWorkers: 'block' });
+
+const guards = new WeakMap<
+  Page,
+  Awaited<ReturnType<typeof installOfflineRegistry>>
+>();
+test.afterEach(({ page }) => guards.get(page)?.assertNoUnexpectedTraffic());
 
 async function fixtures(
   page: Page,
@@ -15,34 +33,48 @@ async function fixtures(
   expiry = '2027-04-07',
 ) {
   await page.clock.setFixedTime(new Date('2026-11-23T10:00:00Z'));
-  await page.route(
-    (url) =>
-      url.origin === dataHost && url.pathname.endsWith('/datastore_search'),
-    async (route) => {
-      const search = new URL(route.request().url()).searchParams;
+  const baseURL = test.info().project.use.baseURL;
+  if (!baseURL) throw new Error('Expected an offline loopback preview');
+  const hold = {
+    anchors: undefined as Promise<void> | undefined,
+    shard: undefined as Promise<void> | undefined,
+    failRecall: false,
+  };
+  const registry = new Map<string, OfflineRegistryHandler>();
+  const targets = [
+    ...primary,
+    ...modelSources,
+    'private_cars_2',
+    'history_1',
+    'history_2',
+    'disabledPermit',
+    'safetyDiscount',
+    'filters',
+    'busFleet',
+    'anchors',
+    'recall',
+    'campaigns',
+  ] as const;
+  for (const key of targets) {
+    const source = resources[key].id;
+    registry.set(source, async (search) => {
       const query = JSON.parse(search.get('filters') ?? '{}');
-      const source = search.get('resource_id');
-      if (source) requested.push(source);
-      const plate = String(
-        query.mispar_rechev ?? query.mispar_tzama ?? query.MISPAR_RECHEV ?? '',
+      requested.push(source);
+      const plate = selectors.get(
+        Number(
+          query.mispar_rechev ??
+            query.mispar_tzama ??
+            query.MISPAR_RECHEV ??
+            '',
+        ),
       );
-      if (plate === partial && source === resources.private_cars_1.id) {
-        await route.fulfill({
-          status: 404,
-          headers: { 'access-control-allow-origin': '*' },
-        });
-        return;
-      }
-      if (plate === partial && source === resources.recall.id) {
-        await route.fulfill({
-          status: 404,
-          headers: { 'access-control-allow-origin': '*' },
-        });
-        return;
-      }
+      if (key === 'anchors') await hold.anchors;
+      if (plate === partial && key === 'private_cars_1') return { status: 404 };
+      if ((plate === partial || hold.failRecall) && key === 'recall')
+        return { status: 404 };
       const records = [];
       if (
-        [registration, collision].includes(plate) &&
+        (plate === registration || plate === collision) &&
         source === resources.private_cars_1.id
       ) {
         records.push({
@@ -55,9 +87,9 @@ async function fixtures(
           kinuy_mishari: 'COROLLA',
           degem_nm: 'E210',
           baalut: 'פרטי',
-          misgeret: 'JTNFAKE1123456789',
-          shilda: 'JTNFAKE1123456789',
-          mispar_manoa: 'ME1234567',
+          misgeret: 'synthetic-qa-v001',
+          shilda: 'synthetic-qa-v001',
+          mispar_manoa: 'synthetic-e1',
           sug_delek_nm: 'בנזין',
           tzeva_rechev: 'לבן',
           nefach_manoa: 1798,
@@ -97,7 +129,7 @@ async function fixtures(
       if (plate === registration && source === resources.history_1.id) {
         records.push({
           mispar_rechev: Number(plate),
-          mispar_manoa: 'ME1234567',
+          mispar_manoa: 'synthetic-e1',
           kilometer_test_aharon: 86541,
         });
       }
@@ -112,7 +144,7 @@ async function fixtures(
         );
       }
       if (
-        [registration, onlyRecall].includes(plate) &&
+        (plate === registration || plate === onlyRecall) &&
         source === resources.recall.id
       ) {
         records.push({
@@ -129,7 +161,7 @@ async function fixtures(
           OFEN_TIKUN: 'החלפת רכיב במערכת הבלימה',
           YEVUAN_TEUR: 'שם היבואן',
           TELEPHONE: '03-555-5555',
-          WEBSITE: 'javascript:alert(1)',
+          WEBSITE: 'mailto:offline-fixture@example.invalid',
         });
       }
       if (source === resources.modelDetails.id && query.degem_cd === 218) {
@@ -140,12 +172,19 @@ async function fixtures(
           kosher_grira_bli_blamim: 0,
         });
       }
-      await route.fulfill({
-        headers: { 'access-control-allow-origin': '*' },
-        json: { success: true, result: { records } },
-      });
+      return { records };
+    });
+  }
+  const guard = await installOfflineRegistry(page.context(), {
+    appOrigin: new URL(baseURL).origin,
+    allowInitialBlankPage: true,
+    registry,
+    async onAppRequest(path) {
+      if (path === '/MyOto/models/lookup/8.json') await hold.shard;
     },
-  );
+  });
+  guards.set(page, guard);
+  return hold;
 }
 
 for (const width of [390, 1366]) {
@@ -157,7 +196,7 @@ for (const width of [390, 1366]) {
     await expect(page.locator('#vehicle-form input')).toHaveCount(1);
     await expect(page.locator('#vehicle-form select')).toHaveCount(0);
     await expect(page).toHaveScreenshot(`home-${width}.png`);
-    await page.getByLabel('מספר רישוי או צמ״ה').fill('112-34-567');
+    await page.getByLabel('מספר רישוי או צמ״ה').fill(formatPlate(registration));
     await page.getByLabel('מספר רישוי או צמ״ה').press('Enter');
     await expect(
       page.getByRole('heading', { name: 'היסטוריית בעלויות' }),
@@ -308,18 +347,12 @@ for (const [label, plate] of [
   test(`shows proven ${label} while a secondary source is still pending`, async ({
     page,
   }) => {
-    await fixtures(page);
+    const hold = await fixtures(page);
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    await page.route(
-      (url) => url.searchParams.get('resource_id') === resources.anchors.id,
-      async (route) => {
-        await pending;
-        await route.fallback();
-      },
-    );
+    hold.anchors = pending;
     try {
       await page.goto(`/MyOto/?search=${plate}`);
       const report = page.locator('#report');
@@ -347,15 +380,8 @@ for (const [label, plate] of [
 test('explains a failed recall check when both vehicle registries are empty', async ({
   page,
 }) => {
-  await fixtures(page);
-  await page.route(
-    (url) => url.searchParams.get('resource_id') === resources.recall.id,
-    (route) =>
-      route.fulfill({
-        status: 404,
-        headers: { 'access-control-allow-origin': '*' },
-      }),
-  );
+  const hold = await fixtures(page);
+  hold.failRecall = true;
   await page.goto(`/MyOto/?search=${missing}`);
   await expect(
     page.getByRole('heading', { name: 'לא נמצאה התאמה' }),
@@ -402,13 +428,10 @@ test('comparison keeps plate-based recall and reports missing Clipboard support'
 test('report controls keep their location and section order survives reload', async ({
   page,
 }) => {
-  await fixtures(page);
+  const hold = await fixtures(page);
   let releaseModel!: () => void;
   const pendingModel = new Promise<void>((resolve) => (releaseModel = resolve));
-  await page.route('**/models/lookup/8.json', async (route) => {
-    await pendingModel;
-    await route.continue();
-  });
+  hold.shard = pendingModel;
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto(`/MyOto/?search=${registration}`);
   const more = page.locator('.report-more > summary');
@@ -505,13 +528,10 @@ test('legacy local readings are removed and do not trigger mileage warnings', as
 test('lazy catalog actions and mileage comparisons stay with their own report', async ({
   page,
 }) => {
-  await fixtures(page);
+  const hold = await fixtures(page);
   let release!: () => void;
   const pending = new Promise<void>((resolve) => (release = resolve));
-  await page.route('**/models/lookup/8.json', async (route) => {
-    await pending;
-    await route.continue().catch(() => {});
-  });
+  hold.shard = pending;
   await page.goto(`/MyOto/?search=${registration}`);
   const comparison = page.getByRole('heading', {
     name: 'נסועה בהשוואה למדגם השנתון',
@@ -619,6 +639,7 @@ test('catalog and comparison render on a narrow tablet and print stays readable'
 });
 
 test('catalog controls fit all audited widths', async ({ page }) => {
+  await fixtures(page);
   await page.goto('/MyOto/models/');
   for (const width of [1440, 1366, 1024, 768, 430, 390, 360]) {
     await page.setViewportSize({ width, height: 850 });

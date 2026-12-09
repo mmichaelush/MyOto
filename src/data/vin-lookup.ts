@@ -1,7 +1,7 @@
 import type { Report } from '../domain/report';
 import { parsePlate } from '../domain/plate';
 import { CkanClient, RequestBudget } from './ckan';
-import { resources } from './sources';
+import { chassisEvidence, resources } from './sources';
 
 export function parseVin(input: string): string | undefined {
   const value = input.trim();
@@ -26,12 +26,15 @@ export function confirmsVin(report: Report, expectedVin: string): boolean {
     reply !== undefined &&
     !reply.issue &&
     reply.rows.length > 0 &&
-    reply.rows.every(
-      (row) =>
+    reply.rows.every((row) => {
+      const evidence = chassisEvidence(row, 'private_cars_1');
+      return (
         String(row.mispar_rechev) === report.plate &&
-        typeof row.misgeret === 'string' &&
-        parseVin(row.misgeret) === expectedVin,
-    )
+        evidence.kind === 'vin' &&
+        'value' in evidence &&
+        evidence.value === expectedVin
+      );
+    })
   );
 }
 
@@ -56,7 +59,15 @@ export async function lookupVin(
   for (const row of reply.rows) {
     const raw = String(row.mispar_rechev ?? '');
     const plate = /^\d{7,8}$/.test(raw) && parsePlate(raw);
-    if (row.misgeret !== vin || !plate) return { kind: 'unavailable' };
+    const evidence = chassisEvidence(row, 'private_cars_1');
+    if (
+      row.misgeret !== vin ||
+      !plate ||
+      evidence.kind !== 'vin' ||
+      !('value' in evidence) ||
+      evidence.value !== vin
+    )
+      return { kind: 'unavailable' };
     plates.add(plate);
   }
   if (plates.size > 1) return { kind: 'ambiguous' };

@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { resources } from '../../src/data/sources';
+import { installOfflineRegistry } from './fixtures/offline-registry';
 
 test('finds a model with a Hebrew alias and opens a year', async ({ page }) => {
   await page.goto('/MyOto/models/');
@@ -63,49 +65,73 @@ test('downloads facet data only for facet filters and opens a matching year', as
 });
 
 test('model overview shows fleet statistics and samples ownership for the selected year', async ({
-  page,
+  browser,
+  baseURL,
 }) => {
-  await page.goto('/MyOto/models/mitsubishi/lancer/');
-  await expect(
-    page.getByRole('heading', { name: 'התפלגות כלי הרכב הפעילים' }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('heading', { name: 'סוגי בעלות נוכחית' }),
-  ).toBeVisible();
-  const select = page.getByLabel('שנתון למדגם');
-  await select.selectOption('2010');
-  const [type, make, code, year] = JSON.parse(
-    (await select.locator('option[value="2010"]').getAttribute('data-codes'))!,
-  )[0].split('/');
-  await page.route(
-    'https://data.gov.il/api/3/action/datastore_search?**',
-    async (route) => {
-      const params = new URL(route.request().url()).searchParams;
-      expect(JSON.parse(params.get('filters')!)).toMatchObject({
-        kinuy_mishari: 'LANCER',
-        shnat_yitzur: 2010,
-      });
-      const records =
-        params.get('limit') === '0'
-          ? []
-          : Array.from({ length: 40 }, (_, i) => ({
-              mispar_rechev: 10000000 + i,
+  if (!baseURL) throw new Error('Expected a local preview URL');
+  const context = await browser.newContext({
+    baseURL,
+    serviceWorkers: 'block',
+  });
+  const phases: string[] = [];
+  let selectedCodes: string[] = [];
+  const resource = resources.private_cars_1.id;
+  const guard = await installOfflineRegistry(context, {
+    appOrigin: new URL(baseURL).origin,
+    registry: new Map([
+      [
+        resource,
+        (params) => {
+          expect(JSON.parse(params.get('filters')!)).toMatchObject({
+            kinuy_mishari: 'LANCER',
+            shnat_yitzur: 2010,
+          });
+          const isCount = params.get('limit') === '0';
+          expect(params.get('include_total')).toBe(String(isCount));
+          phases.push(isCount ? 'count' : 'rows');
+          if (isCount)
+            return { total: 40, records: [], total_was_estimated: false };
+          expect(params.get('limit')).toBe('40');
+          const [type, make, code, year] = selectedCodes;
+          return {
+            records: Array.from({ length: 40 }, (_, i) => ({
+              mispar_rechev: String(i + 1).padStart(4, '0'),
               sug_degem: type,
               tozeret_cd: Number(make),
               degem_cd: Number(code),
               shnat_yitzur: Number(year),
               baalut: i < 30 ? 'פרטי' : 'השכרה',
-            }));
-      await route.fulfill({
-        headers: { 'access-control-allow-origin': '*' },
-        json: { success: true, result: { total: 40, records } },
-      });
-    },
-  );
-  await page.getByRole('button', { name: 'בדיקת מדגם עדכני' }).click();
-  await expect(page.getByRole('status')).toHaveText(/מדגם של 40/);
-  await expect(page.getByText(/פרטי.*75%/)).toBeVisible();
-  await expect(page.getByText(/השכרה.*25%/)).toBeVisible();
+            })),
+          };
+        },
+      ],
+    ]),
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto('/MyOto/models/mitsubishi/lancer/');
+    await expect(
+      page.getByRole('heading', { name: 'התפלגות כלי הרכב הפעילים' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'סוגי בעלות נוכחית' }),
+    ).toBeVisible();
+    const select = page.getByLabel('שנתון למדגם');
+    await select.selectOption('2010');
+    selectedCodes = JSON.parse(
+      (await select
+        .locator('option[value="2010"]')
+        .getAttribute('data-codes'))!,
+    )[0].split('/');
+    await page.getByRole('button', { name: 'בדיקת מדגם עדכני' }).click();
+    await expect(page.getByRole('status')).toHaveText(/מדגם של 40/);
+    await expect(page.getByText(/פרטי.*75%/)).toBeVisible();
+    await expect(page.getByText(/השכרה.*25%/)).toBeVisible();
+    expect(phases).toEqual(['count', 'rows']);
+  } finally {
+    await context.close();
+    guard.assertNoUnexpectedTraffic();
+  }
 });
 test('filters models by powertrain from a shared URL', async ({ page }) => {
   const indexRequests: string[] = [];

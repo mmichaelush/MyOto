@@ -489,19 +489,24 @@ function showResult(report: Report, checked?: SourceReplies) {
   renderSaved();
 }
 
+const unconfirmedIdentity = (report: Report) =>
+  Boolean(report.identity && report.outcome !== 'found');
+
+const unconfirmedNotice = 'התקבלו רשומות, אך לא ניתן לאמת זהות אחת.';
+
 function resultChooser(matches: Report[], waiting = false) {
+  const unconfirmed = matches.some(unconfirmedIdentity);
   const chooser = element('section', undefined, 'panel result-chooser');
   chooser.append(
     element(
       'h2',
-      matches.every((report) => report.identity)
-        ? 'נמצאו שני כלים עם אותו מספר'
-        : 'נמצאו נתוני צמ״ה וריקול באותו מספר',
+      unconfirmed
+        ? 'התקבלו רשומות לא מאומתות לאותו מספר'
+        : matches.every((report) => report.identity)
+          ? 'נמצאו שני כלים עם אותו מספר'
+          : 'נמצאו נתוני צמ״ה וריקול באותו מספר',
     ),
-    element(
-      'p',
-      waiting ? 'פרטי ההתאמות עדיין נטענים.' : 'בחרו איזה דוח לפתוח.',
-    ),
+    element('p', waiting ? 'בדיקת הרשומות נמשכת.' : 'בחרו איזה דוח לפתוח.'),
   );
   const list = element('div', undefined, 'choice-grid');
   for (const report of matches) {
@@ -510,6 +515,11 @@ function resultChooser(matches: Report[], waiting = false) {
         navigateTo(address(report));
         displayedQuery = location.search;
         showResult(report);
+        const selectedUnconfirmed = unconfirmedIdentity(report);
+        message.classList.toggle('visually-hidden', !selectedUnconfirmed);
+        message.textContent = selectedUnconfirmed
+          ? unconfirmedNotice
+          : 'הדוח שנבחר נפתח.';
         const heading = output.querySelector<HTMLElement>(
           '.vehicle-heading h2, .recall-panel h2',
         );
@@ -536,6 +546,8 @@ function resultChooser(matches: Report[], waiting = false) {
         report.identity ? vehicleName(report) : formatPlate(report.plate),
       ),
     );
+    if (unconfirmedIdentity(report))
+      text.append(element('small', 'זהות לא אומתה'));
     item.append(text);
     list.append(item);
   }
@@ -641,13 +653,18 @@ async function search(
       discovery && Object.values(discovery.checks).includes('partial');
     if (matches.length > 1) {
       output.replaceChildren(resultChooser(matches));
-      message.textContent = 'בדיקת המספר הסתיימה.';
+      message.textContent = matches.some(unconfirmedIdentity)
+        ? unconfirmedNotice
+        : 'בדיקת המספר הסתיימה.';
     } else if (matches[0]) {
+      const unconfirmed = unconfirmedIdentity(matches[0]);
       showResult(matches[0], checked);
-      message.classList.toggle('visually-hidden', !incomplete);
-      message.textContent = incomplete
-        ? 'התקבלה התאמה. הבדיקה של אחד מסוגי הרישוי הייתה חלקית.'
-        : 'הבדיקה הסתיימה.';
+      message.classList.toggle('visually-hidden', !incomplete && !unconfirmed);
+      message.textContent = unconfirmed
+        ? unconfirmedNotice
+        : incomplete
+          ? 'התקבלה התאמה. הבדיקה של אחד מסוגי הרישוי הייתה חלקית.'
+          : 'הבדיקה הסתיימה.';
     } else if (discovery) {
       const summary = element('section', undefined, 'panel notice');
       const recallUnavailable = Boolean(registration?.sources.recall?.issue);

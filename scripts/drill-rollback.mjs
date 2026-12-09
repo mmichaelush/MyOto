@@ -1,3 +1,4 @@
+import { fetchStaticForQa, isKnownQaResource } from './qa-fetch-static.mjs';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
@@ -166,21 +167,32 @@ try {
           (await fetch(new URL(removedOnRollback, base))).status,
           root === candidate ? 200 : 404,
         );
+      // Local fixture selector stays inside the closed rollback probe.
+      const rollbackSelector = '0069';
       const context = await browser.newContext({ serviceWorkers: 'block' });
       try {
+        await context.routeWebSocket(/.*/, (socket) =>
+          socket.close({ code: 1008 }),
+        );
         await context.route('**/*', async (route) => {
           const url = new URL(route.request().url());
-          if (url.origin === origin) return route.continue();
+          if (url.origin === origin) return fetchStaticForQa(route, origin);
           if (
+            route.request().method() !== 'GET' ||
             url.origin !== 'https://data.gov.il' ||
             url.pathname !== '/api/3/action/datastore_search'
           )
             return route.abort();
+          const resource = url.searchParams.get('resource_id');
+          if (!isKnownQaResource(url.searchParams, resources))
+            return route.abort();
+          const lookup = JSON.parse(url.searchParams.get('filters') ?? '{}');
           const records =
-            url.searchParams.get('resource_id') === resources.private_cars_1.id
+            resource === resources.private_cars_1.id &&
+            lookup?.mispar_rechev === Number(rollbackSelector)
               ? [
                   {
-                    mispar_rechev: 11234567,
+                    mispar_rechev: lookup.mispar_rechev,
                     tozeret_nm: 'Rollback',
                     kinuy_mishari: 'Synthetic',
                   },
@@ -188,11 +200,11 @@ try {
               : [];
           await route.fulfill({
             headers: { 'access-control-allow-origin': '*' },
-            json: { success: true, result: { records } },
+            json: { success: true, result: { resource_id: resource, records } },
           });
         });
         const page = await context.newPage();
-        await page.goto(base + '?search=11234567');
+        await page.goto(base + '?search=' + rollbackSelector);
         await page
           .locator('.vehicle-heading', { hasText: 'Rollback' })
           .waitFor();

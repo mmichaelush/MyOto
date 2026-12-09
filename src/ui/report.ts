@@ -1,5 +1,9 @@
-import { type SourceId, resources, vin } from '../data/sources';
-import type { Report, SourceReplies } from '../domain/report';
+import { type SourceId, resources } from '../data/sources';
+import {
+  reportChassis,
+  type Report,
+  type SourceReplies,
+} from '../domain/report';
 import {
   sourceDate,
   sourceResult,
@@ -245,8 +249,7 @@ export function renderReport(report: Report, checked?: SourceReplies) {
     article.append(alerts);
   }
   const sources = sourceDetails(report, checked);
-  const registryRow = report.sources.private_cars_1?.rows[0];
-  const chassis = registryRow && vin(registryRow);
+  const chassis = reportChassis(report);
   if (
     report.identity === 'private_cars_1' &&
     chassis &&
