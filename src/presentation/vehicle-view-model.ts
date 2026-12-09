@@ -1,4 +1,4 @@
-import { chassisFieldKeys, modelFilter, resources } from '../data/sources';
+import { chassisFieldKeys, resources } from '../data/sources';
 import type { Reply, Row, Scalar } from '../data/types';
 import {
   dateOrder,
@@ -17,7 +17,14 @@ import { inspectionRates } from '../domain/inspection-fees';
 import { reportedInspectionEvidence } from '../domain/vehicle-timeline';
 import { formatPlate } from '../domain/plate';
 import { issueText } from '../domain/diagnostics';
-import { fieldPriority, type Observation, type Report } from '../domain/report';
+import {
+  fieldPriority,
+  normalizedTrim,
+  registryRows,
+  reportModelEvidence,
+  type Observation,
+  type Report,
+} from '../domain/report';
 import { fieldIcon } from './field-icons';
 
 export type VehicleKind = 'car' | 'motorcycle' | 'truck' | 'bus' | 'equipment';
@@ -245,15 +252,18 @@ export const fieldSchema: DisplayRule[] = Object.entries(fieldLabels)
   }))
   .sort((a, b) => a.order - b.order || a.label.localeCompare(b.label, 'he'));
 
-const equipmentTitle = (report: Report) =>
-  report.fields.shilda_totzar_en_nm?.chosen.value;
+function agreedField(report: Report, name: string) {
+  const field = report.fields[name];
+  return field?.conflicting ? undefined : field?.chosen.value;
+}
+
 export function vehicleName(report: Report) {
-  const { fields } = report;
   return (
     [
-      fields.tozeret_nm?.chosen.value ?? equipmentTitle(report),
-      (fields.kinuy_mishari ?? fields.degem_nm)?.chosen.value,
-      fields.shnat_yitzur?.chosen.value,
+      agreedField(report, 'tozeret_nm') ??
+        agreedField(report, 'shilda_totzar_en_nm'),
+      agreedField(report, 'kinuy_mishari') ?? agreedField(report, 'degem_nm'),
+      agreedField(report, 'shnat_yitzur'),
     ]
       .filter((value) => value !== undefined && value !== '')
       .join(' ') ||
@@ -267,7 +277,7 @@ export function vehicleName(report: Report) {
 export function vehicleKind(report: Report): VehicleKind {
   if (report.domain === 'equipment') return 'equipment';
   if (report.identity === 'twoWheeled') return 'motorcycle';
-  const type = String(report.fields.sug_rechev_nm?.chosen.value ?? '');
+  const type = String(agreedField(report, 'sug_rechev_nm') ?? '');
   if (type.includes('אוטובוס')) return 'bus';
   if (type.includes('אופנוע')) return 'motorcycle';
   if (report.identity === 'heavy' || type.includes('משאית')) return 'truck';
@@ -323,6 +333,12 @@ function fieldRow(
       source: resources[observation.source].label,
       text: textFor(rule.id, observation.value, rule.unit),
     }));
+  const sameRankConflict = observations.some(
+    (observation) =>
+      normal(observation) !== chosen &&
+      fieldPriority(rule.id, observation.source, identity) ===
+        fieldPriority(rule.id, first.source, identity),
+  );
   const overdue =
     warnExpired && rule.id === 'tokef_dt' && !differences.length
       ? expiredDays(first.value, today)
@@ -335,7 +351,9 @@ function fieldRow(
   return {
     id: rule.id,
     label: suspectTest ? 'מועד מבחן שדווח במקור' : rule.label,
-    text: textFor(rule.id, testEvidence?.date ?? first.value, rule.unit),
+    text: sameRankConflict
+      ? 'דווחו ערכים סותרים'
+      : textFor(rule.id, testEvidence?.date ?? first.value, rule.unit),
     icon: rule.icon ?? fieldIcon(rule.id, categories[rule.category].icon),
     warning: overdue
       ? `תוקף הרישיון פג לפני ${overdue === 1 ? 'יום אחד' : new Intl.NumberFormat('he-IL').format(overdue) + ' ימים'}`
@@ -360,26 +378,16 @@ function fieldRow(
 }
 
 function catalogRows(report: Report) {
-  const base = report.identity && report.sources[report.identity]?.rows[0];
-  const key = base && modelFilter(base);
-  if (!base || !key) return [];
-  const variants = (report.sources.modelDetails?.rows ?? []).filter((row) =>
-    Object.entries(key).every(
+  const model = reportModelEvidence(report);
+  const reply = report.sources.modelDetails;
+  if (!model || !reply || reply.issue) return [];
+  const variants = reply.rows.filter((row) =>
+    Object.entries(model.filter).every(
       ([field, value]) => String(row[field]) === String(value),
     ),
   );
-  const trim = String(base.ramat_gimur ?? '')
-    .normalize('NFKC')
-    .trim()
-    .toUpperCase();
-  const exact = trim
-    ? variants.filter(
-        (row) =>
-          String(row.ramat_gimur ?? '')
-            .normalize('NFKC')
-            .trim()
-            .toUpperCase() === trim,
-      )
+  const exact = model.trim
+    ? variants.filter((row) => normalizedTrim(row.ramat_gimur) === model.trim)
     : [];
   return exact.length ? exact : variants;
 }
@@ -389,7 +397,11 @@ export function licensingFeeParameters(
   today = new Date(),
 ): URLSearchParams {
   const parameters = new URLSearchParams();
-  if (report.identity !== 'private_cars_1' || report.status === 'conflicting')
+  if (
+    report.identity !== 'private_cars_1' ||
+    report.status === 'conflicting' ||
+    !registryRows(report.sources, report.identity).length
+  )
     return parameters;
 
   const registration = report.fields.moed_aliya_lakvish;
@@ -406,6 +418,7 @@ export function licensingFeeParameters(
   }
 
   const registryGroup = report.fields.kvuzat_agra_cd;
+  if (registryGroup?.conflicting) return parameters;
   const group = String(registryGroup?.chosen.value ?? '');
   if (
     registryGroup?.chosen.source === report.identity &&
@@ -415,6 +428,8 @@ export function licensingFeeParameters(
     parameters.set('group', group);
     return parameters;
   }
+  const model = reportModelEvidence(report);
+  if (!model) return parameters;
   const modelSource = report.sources.modelDetails;
   let reportedGroup = false;
   if (modelSource && !modelSource.issue) {
@@ -432,10 +447,17 @@ export function licensingFeeParameters(
   if (
     !parameters.has('group') &&
     !reportedGroup &&
+    modelSource &&
+    !modelSource.issue &&
     schedule?.year === 2026 &&
     parameters.get('year') === '2026' &&
     importers &&
-    !importers.issue
+    !importers.issue &&
+    importers.rows.every((row) =>
+      Object.entries(model.filter).every(
+        ([field, value]) => String(row[field]) === String(value),
+      ),
+    )
   ) {
     const thresholds = [117000, 141000, 167000, 188000, 244000, 347000];
     const groups = new Set(
@@ -459,7 +481,8 @@ export function estimatedLicensingFee(
 ) {
   parameters ??= licensingFeeParameters(report, today);
   const schedule = effectiveFeeSchedule(today);
-  if (!schedule) return;
+  if (!schedule || !registryRows(report.sources, report.identity).length)
+    return;
   if (['cancelled', 'inactive', 'conflicting'].includes(report.status)) return;
   const field = (key: string) => {
     const observation = report.fields[key];
@@ -541,7 +564,7 @@ function catalogField(rule: DisplayRule, variants: Row[]): DataRow | undefined {
     ...new Set(
       readings.filter((value): value is string => value !== undefined),
     ),
-  ];
+  ].sort();
   if (!values.length) return;
   return {
     id: rule.id,
@@ -764,6 +787,7 @@ export function vehicleViewModel(report: Report, today = new Date()) {
     ];
   if (
     typeof rate === 'number' &&
+    registryRows(report.sources, report.identity).length > 0 &&
     today >= new Date('2026-05-31T21:00:00Z') &&
     !['cancelled', 'inactive', 'conflicting'].includes(report.status)
   )
@@ -798,13 +822,18 @@ export function vehicleViewModel(report: Report, today = new Date()) {
     alerts.push(
       'בחלק מהמקורות מופיעים פרטי רכב אחר באותו מספר. הנתונים נשמרו בנפרד.',
     );
+  if (report.identity && report.unverified.includes(report.identity))
+    alerts.push('לא ניתן לקבוע זהות אחת מהמרשם. המפרט שמור בנתוני המקור.');
   if (Object.values(report.sources).some((reply) => reply.issue))
     alerts.push('הדוח חלקי. לפחות מאגר אחד לא היה זמין או מסר מידע חסר.');
-  if (report.sources.safetyDiscount?.rows.length)
+  if (
+    !report.sources.safetyDiscount?.issue &&
+    report.sources.safetyDiscount?.rows.length
+  )
     alerts.push(
       'הלוחית מופיעה ברשימת כלי הרכב שעשויים לקבל הנחה באגרת הרישוי לאחר התקנת מערכת בטיחות. את הזכאות בפועל בודק משרד התחבורה.',
     );
-  if (report.sources.anchors?.rows.length)
+  if (!report.sources.anchors?.issue && report.sources.anchors?.rows.length)
     alerts.push('הלוחית מופיעה במאגר חובת התקנת נקודות עיגון.');
   const tables: DataTable[] = [];
   const ownership = reportedOwnershipHistory(report, today);
@@ -818,7 +847,7 @@ export function vehicleViewModel(report: Report, today = new Date()) {
       )
       .map(({ period }) => ownershipPeriodLabel(period)),
   ).size;
-  if (dealerPeriods >= 3)
+  if (dealerPeriods >= 3 && !ownershipPartial)
     alerts.push(
       `ברישומי הלוחית מופיעה בעלות מסוג סוחר ב־${dealerPeriods} תקופות שונות. כדאי לעיין בהיסטוריית הבעלויות ולבקש תיעוד.`,
     );
@@ -883,7 +912,8 @@ export function vehicleViewModel(report: Report, today = new Date()) {
   }
   const additional = supplements
     .flatMap(([id, title, icon, map, allowMapped]) => {
-      const rows = report.sources[id]?.rows;
+      const reply = report.sources[id];
+      const rows = !reply?.issue ? reply?.rows : undefined;
       return rows?.length
         ? [supplement(id, title, icon, rows, map, allowMapped)]
         : [];
@@ -1005,9 +1035,9 @@ export function vehicleViewModel(report: Report, today = new Date()) {
     title: vehicleName(report),
     plate: kind === 'equipment' ? report.plate : formatPlate(report.plate),
     subtitle: [
-      report.fields.sug_tzama_nm?.chosen.value ??
-        report.fields.sug_rechev_nm?.chosen.value,
-      report.fields.ramat_gimur?.chosen.value,
+      agreedField(report, 'sug_tzama_nm') ??
+        agreedField(report, 'sug_rechev_nm'),
+      agreedField(report, 'ramat_gimur'),
     ]
       .filter(Boolean)
       .join(' · '),

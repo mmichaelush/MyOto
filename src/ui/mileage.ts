@@ -1,35 +1,27 @@
 import { cohorts, fetchedAt } from '../data/cohorts';
 import { mileagePercentileRange } from '../domain/statistics';
-import { modelFilter } from '../data/sources';
-import type { Report } from '../domain/report';
+import { reportModelEvidence, type Report } from '../domain/report';
 import { element, link } from './dom';
 
 export function mileageComparison(report: Report): HTMLElement | undefined {
   if (report.identity !== 'private_cars_1') return;
-  const base = report.sources.private_cars_1?.rows[0];
+  const model = reportModelEvidence(report);
   const km = report.fields.kilometer_test_aharon;
   const reading = Number(km?.chosen.value);
   if (
-    !base ||
+    !model ||
     !km ||
     km.conflicting ||
     !Number.isSafeInteger(reading) ||
     reading <= 0
   )
     return;
-  const key = modelFilter(base);
-  if (!key) return;
-  const id = [
-    key.sug_degem,
-    key.tozeret_cd,
-    key.degem_cd,
-    key.shnat_yitzur,
-  ].join('/');
-  const match = Object.entries(cohorts).find(([, cohort]) =>
-    cohort?.variantKeys.includes(id),
+  const matches = Object.entries(cohorts).filter(([, cohort]) =>
+    cohort?.variantKeys.includes(model.key),
   );
+  const [match] = matches;
   const mileage = match?.[1]?.mileage;
-  if (!match || !mileage) return;
+  if (matches.length !== 1 || !match || !mileage) return;
   const [path] = match;
   const number = new Intl.NumberFormat('he-IL');
   const view = element('section', undefined, 'panel');

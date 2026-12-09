@@ -100,12 +100,30 @@ describe('vehicle report model/year link', () => {
       'registration',
       {
         private_cars_1: reply([exact]),
-        personalImport: reply([conflict]),
+        personalImport: reply([
+          { ...conflict, misgeret: null, shilda: conflict.misgeret },
+        ]),
       },
       true,
     );
     expect(merged.fields.degem_cd.conflicting).toBe(true);
     await expect(modelLink(merged, abort)).resolves.toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('retains unexpected aliases as raw evidence without merging their values', () => {
+    const merged = buildReport(
+      '10000000',
+      'registration',
+      {
+        private_cars_1: reply([exact]),
+        personalImport: reply([conflict]),
+      },
+      true,
+    );
+    expect(merged.sources.personalImport?.rows).toEqual([conflict]);
+    expect(merged.fields.degem_cd.chosen.value).toBe(exact.degem_cd);
+    expect(merged.fields.degem_cd.conflicting).toBe(false);
+    expect(merged.separated).toContain('personalImport');
   });
 });
