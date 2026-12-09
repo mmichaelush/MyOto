@@ -65,7 +65,8 @@ async function sampleOwnership(
   }
   const frame = await query(0, 0);
   if (
-    frame.total_was_estimated ||
+    frame.records.length !== 0 ||
+    frame.total_was_estimated !== false ||
     !Number.isSafeInteger(frame.total) ||
     frame.total < 0
   )
