@@ -20,6 +20,15 @@ test('serves a keyboard-friendly RTL composition view without JS', async ({
     await expect(
       page.getByRole('region', { name: 'ארץ ייצור במצבת כלי הרכב: 2025' }),
     ).toContainText('20.5%');
+    const comparison = page.getByRole('region', {
+      name: 'השוואת שיעורי הבעלות ב־2025',
+    });
+    await expect(comparison.getByRole('row', { name: /פרטית/ })).toContainText(
+      '-32.7',
+    );
+    await expect(comparison.getByRole('row', { name: /החכר/ })).toContainText(
+      '+22.3',
+    );
     const country = page.locator('[data-composition-panel="country"]');
     await country.locator('summary', { hasText: '2021' }).focus();
     await page.keyboard.press('Space');
