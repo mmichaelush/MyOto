@@ -7,9 +7,19 @@ const maxEntries = 128;
 const maxCacheBytes = 2_000_000;
 const maxResponseBytes = 1_000_000;
 const maxRetryWait = 2_000;
+export const searchDeadlineMs = 15_000;
+let nextBudgetId = 0;
 
 export class RequestBudget {
-  constructor(private remaining: number) {}
+  readonly id = ++nextBudgetId;
+  readonly deadline: AbortSignal;
+
+  constructor(
+    private remaining: number,
+    durationMs = searchDeadlineMs,
+  ) {
+    this.deadline = AbortSignal.timeout(durationMs);
+  }
 
   claim() {
     if (this.remaining <= 0) throw new SourceError('budget');
@@ -28,9 +38,27 @@ function isRow(input: unknown): input is Row {
       (value) =>
         value === null ||
         typeof value === 'string' ||
-        typeof value === 'number' ||
+        (typeof value === 'number' && Number.isFinite(value)) ||
         typeof value === 'boolean',
     )
+  );
+}
+
+function rowId(row: Row): number | undefined {
+  const value = row._id;
+  if (value === undefined || value === null) return;
+  const id =
+    typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0)
+    throw new SourceError('schema');
+  return id;
+}
+
+function rowKey(row: Row): string {
+  return JSON.stringify(
+    Object.entries(row)
+      .filter(([key]) => key !== '_id')
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   );
 }
 
@@ -138,6 +166,8 @@ export class CkanClient {
             Array.isArray(value) ? [...new Set(value)].sort() : value,
           ]),
       );
+    // Cached validated results are reusable, but each search owns its request and time budgets.
+    const flightKey = key + '\0' + (budget?.id ?? 'shared');
     const cached = this.cache.get(key);
     if (cached) {
       this.cache.delete(key);
@@ -148,7 +178,7 @@ export class CkanClient {
       this.bytes -= cached.bytes;
     }
 
-    let flight = this.flights.get(key);
+    let flight = this.flights.get(flightKey);
     if (!flight || flight.controller.signal.aborted) {
       const controller = new AbortController();
       const promise = this.read(resource, filter, controller.signal, budget)
@@ -158,11 +188,11 @@ export class CkanClient {
           return result;
         })
         .finally(() => {
-          if (this.flights.get(key)?.controller === controller)
-            this.flights.delete(key);
+          if (this.flights.get(flightKey)?.controller === controller)
+            this.flights.delete(flightKey);
         });
       flight = { controller, promise, readers: 0 };
-      this.flights.set(key, flight);
+      this.flights.set(flightKey, flight);
     }
     const shared = flight;
     shared.readers++;
@@ -177,7 +207,7 @@ export class CkanClient {
       ]);
     } finally {
       if (onAbort) signal.removeEventListener('abort', onAbort);
-      if (--shared.readers === 0 && this.flights.get(key) === shared)
+      if (--shared.readers === 0 && this.flights.get(flightKey) === shared)
         shared.controller.abort();
     }
   }
@@ -185,6 +215,8 @@ export class CkanClient {
   private store(key: string, result: Reply, ttlMinutes: number) {
     const bytes = 2 * (key.length + JSON.stringify(result).length);
     if (bytes > maxCacheBytes) return;
+    const existing = this.cache.get(key);
+    if (existing) this.bytes -= existing.bytes;
     this.cache.set(key, {
       result,
       bytes,
@@ -234,7 +266,12 @@ export class CkanClient {
     budget?: RequestBudget,
   ): Promise<Reply> {
     const rows: Row[] = [];
-    const ids = new Set<number | string>();
+    const seenRows = new Map<string, boolean>();
+    let lastId: number | undefined;
+    let exactTotal: number | undefined;
+    const activeSignal = budget
+      ? AbortSignal.any([signal, budget.deadline])
+      : signal;
     const start = Date.now();
     const result = (issue?: Failure, status?: number): Reply => ({
       rows,
@@ -259,8 +296,8 @@ export class CkanClient {
         const request = () =>
           this.schedule(() => {
             budget?.claim();
-            return this.request(url, signal);
-          }, signal);
+            return this.request(url, activeSignal);
+          }, activeSignal);
         try {
           batch = await request();
         } catch (error) {
@@ -272,7 +309,7 @@ export class CkanClient {
           )
             throw error;
           retried = true;
-          await wait(error.retryAfter, signal);
+          await wait(error.retryAfter, activeSignal);
           batch = await request();
         }
         if (
@@ -283,21 +320,45 @@ export class CkanClient {
           )
         )
           return result('schema');
-        for (const row of batch.records) {
-          const id = row._id;
-          if (typeof id !== 'number' && typeof id !== 'string') continue;
-          if (ids.has(id)) return result('incomplete');
-          ids.add(id);
-        }
-        rows.push(...batch.records);
         if (batch.total !== undefined) {
-          if (rows.length >= batch.total) return result();
+          if (exactTotal !== undefined && batch.total !== exactTotal)
+            return result('incomplete');
+          exactTotal = batch.total;
+        }
+        const count = rows.length + batch.records.length;
+        if (exactTotal !== undefined && count > exactTotal)
+          return result('incomplete');
+
+        // Commit a page only after every record has passed validation. A string
+        // and numeric representation of the same numeric CKAN ID is one ID.
+        const pageRows = new Map<string, boolean>();
+        for (const row of batch.records) {
+          const id = rowId(row);
+          if (id !== undefined) {
+            if (lastId !== undefined && id <= lastId)
+              return result('incomplete');
+            lastId = id;
+          }
+          const key = rowKey(row);
+          if (
+            (seenRows.has(key) || pageRows.has(key)) &&
+            (id === undefined || seenRows.get(key) || pageRows.get(key))
+          )
+            return result('incomplete');
+          pageRows.set(key, id === undefined || pageRows.get(key) === true);
+        }
+        for (const [key, idMissing] of pageRows)
+          seenRows.set(key, idMissing || seenRows.get(key) === true);
+        rows.push(...batch.records);
+        if (exactTotal !== undefined) {
+          if (rows.length === exactTotal) return result();
           if (!batch.records.length) return result('incomplete');
         } else if (batch.records.length < batch.limit) return result();
       }
       return result('incomplete');
     } catch (error) {
       signal.throwIfAborted();
+      if (budget?.deadline.aborted) return result('timeout');
       return error instanceof SourceError
         ? result(error.issue, error.status)
         : result('network');
@@ -385,24 +446,30 @@ export class CkanClient {
         !body.result.records.every(isRow)
       )
         throw new SourceError('invalid-response');
-      if (
-        this.requiredResourceId !== undefined &&
-        url.searchParams.get('resource_id') === this.requiredResourceId &&
-        body.result.resource_id !== this.requiredResourceId
-      )
+      if (body.result.resource_id !== url.searchParams.get('resource_id'))
         throw new SourceError('schema');
       const { records, limit, total, total_was_estimated } = body.result;
+      if (
+        (limit !== undefined &&
+          (typeof limit !== 'number' ||
+            !Number.isSafeInteger(limit) ||
+            limit <= 0)) ||
+        (total_was_estimated !== undefined &&
+          typeof total_was_estimated !== 'boolean') ||
+        (total !== undefined &&
+          (typeof total !== 'number' ||
+            !Number.isSafeInteger(total) ||
+            total < 0))
+      )
+        throw new SourceError('schema');
+      const responseLimit =
+        typeof limit === 'number' ? Math.min(limit, pageSize) : pageSize;
+      if (records.length > responseLimit) throw new SourceError('schema');
       return {
         records,
-        limit:
-          typeof limit === 'number' && Number.isInteger(limit) && limit > 0
-            ? Math.min(limit, pageSize)
-            : pageSize,
+        limit: responseLimit,
         total:
-          !total_was_estimated &&
-          typeof total === 'number' &&
-          Number.isSafeInteger(total) &&
-          total >= 0
+          total_was_estimated !== true && typeof total === 'number'
             ? total
             : undefined,
       };

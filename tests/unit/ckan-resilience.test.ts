@@ -1,11 +1,18 @@
 import { expect, test, vi } from 'vitest';
 import { CkanClient, RequestBudget } from '../../src/data/ckan';
-import { resources } from '../../src/data/sources';
+import type { Resource } from '../../src/data/types';
 
-const resource = resources.private_cars_1;
-const filter = { mispar_rechev: 123456 };
+const resource: Resource = {
+  id: '00000000-0000-4000-8000-000000000003',
+  label: 'Synthetic transport isolation',
+  url: 'https://example.invalid/fixture',
+};
+const filter = { test_cohort: 'mock-one' };
 const ok = () =>
-  Response.json({ success: true, result: { records: [filter] } });
+  Response.json({
+    success: true,
+    result: { resource_id: resource.id, records: [filter] },
+  });
 
 test.each([429, 500, 503])('retries transient HTTP %i once', async (status) => {
   const fetcher = vi
@@ -52,18 +59,18 @@ test('shares a normalized request and removes an aborted queued job', async () =
   const client = new CkanClient(fetcher, 1);
   const active = client.lookup(
     resource,
-    { mispar_rechev: [123456, 234567] },
+    { test_cohort: ['mock-one', 'mock-two'] },
     new AbortController().signal,
   );
   const duplicate = client.lookup(
     resource,
-    { mispar_rechev: [234567, 123456, 123456] },
+    { test_cohort: ['mock-two', 'mock-one', 'mock-one'] },
     new AbortController().signal,
   );
   const controller = new AbortController();
   const queued = client.lookup(
     resource,
-    { mispar_rechev: 345678 },
+    { test_cohort: 'mock-three' },
     controller.signal,
   );
   const rejection = expect(queued).rejects.toHaveProperty('name', 'AbortError');

@@ -9,8 +9,15 @@ import { resources } from '../../src/data/sources';
 import type { Row } from '../../src/data/types';
 
 const signal = () => new AbortController().signal;
-const reply = (records: Row[]) =>
-  Response.json({ success: true, result: { records } });
+// Small positive boundary values created for the mock, never loaded from
+// a registration or equipment source. Every response is injected in-process.
+const registrationValue = 1;
+const registrationInput = String(registrationValue).padStart(4, '0');
+const namespaceValue = 2;
+const namespaceInput = String(namespaceValue).padStart(4, '0');
+
+const reply = (resource_id: string | null, records: Row[]) =>
+  Response.json({ success: true, result: { resource_id, records } });
 
 test('starts enrichments for a confirmed identity without waiting for unrelated registries', async () => {
   const ids: string[] = [];
@@ -33,10 +40,11 @@ test('starts enrichments for a confirmed identity without waiting for unrelated 
     if (source === resources.anchors.id) return anchors;
     if (source === resources.offRoad_3.id) return archive;
     return reply(
+      source,
       source === resources.private_cars_1.id
         ? [
             {
-              mispar_rechev: 12345678,
+              mispar_rechev: registrationValue,
               tozeret_nm: 'רכב לדוגמה',
               sug_degem: 'P',
               tozeret_cd: 10,
@@ -49,14 +57,14 @@ test('starts enrichments for a confirmed identity without waiting for unrelated 
   });
   const update = vi.fn<(preview: DiscoveryPreview) => void>();
   const result = new VehicleEngine(new CkanClient(fetcher)).discover(
-    '12345678',
+    registrationInput,
     signal(),
     update,
   );
   try {
     await vi.waitFor(() => expect(ids).toContain(resources.private_cars_1.id));
     expect(update).not.toHaveBeenCalled();
-    resolveCme(reply([]));
+    resolveCme(reply(resources.cme.id, []));
     await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     expect(update.mock.calls[0][0]).toMatchObject({
       kind: 'registration',
@@ -64,16 +72,18 @@ test('starts enrichments for a confirmed identity without waiting for unrelated 
     });
     await vi.waitFor(() => expect(ids).toContain(resources.modelDetails.id));
     await vi.waitFor(() => expect(ids).toContain(resources.anchors.id));
-    resolveArchive(reply([]));
-    resolveAnchors(reply([{ mispar_rechev: 12345678 }]));
+    resolveArchive(reply(resources.offRoad_3.id, []));
+    resolveAnchors(
+      reply(resources.anchors.id, [{ mispar_rechev: registrationValue }]),
+    );
     const { reports } = await result;
     expect(reports[0].sources.anchors?.rows).toHaveLength(1);
     expect(reports[0].complete).toBe(true);
     expect(ids).toHaveLength(23);
   } finally {
-    resolveCme(reply([]));
-    resolveAnchors(reply([]));
-    resolveArchive(reply([]));
+    resolveCme(reply(resources.cme.id, []));
+    resolveAnchors(reply(resources.anchors.id, []));
+    resolveArchive(reply(resources.offRoad_3.id, []));
     await result;
   }
 });
@@ -90,13 +100,17 @@ test.each([
       const params = new URL(String(input)).searchParams;
       const source = params.get('resource_id');
       if (source === resources.private_cars_1.id && registration)
-        return reply([{ mispar_rechev: 123456, tozeret_nm: 'רכב א׳' }]);
+        return reply(source, [
+          { mispar_rechev: namespaceValue, tozeret_nm: 'רכב א׳' },
+        ]);
       if (source === resources.cme.id && equipment)
-        return reply([{ mispar_tzama: 123456, sug_tzama_nm: 'מחפר' }]);
-      return reply([]);
+        return reply(source, [
+          { mispar_tzama: namespaceValue, sug_tzama_nm: 'מחפר' },
+        ]);
+      return reply(source, []);
     });
     const result = await new VehicleEngine(new CkanClient(fetcher)).discover(
-      '00123456',
+      namespaceInput,
       signal(),
     );
     expect(result.checks).toEqual({
@@ -104,8 +118,8 @@ test.each([
       equipment: equipmentCheck,
     });
     const [car, machine] = result.reports;
-    expect(car.plate).toBe('00123456');
-    expect(machine.plate).toBe('00123456');
+    expect(car.plate).toBe(namespaceInput);
+    expect(machine.plate).toBe(namespaceInput);
     expect(car.fields.sug_tzama_nm).toBeUndefined();
     expect(machine.fields.tozeret_nm).toBeUndefined();
     expect(car.sources.cme).toBeUndefined();
@@ -130,13 +144,14 @@ test('keeps a failed namespace visible alongside the result from the other one',
         headers: { 'Retry-After': '30' },
       });
     return reply(
+      source,
       source === resources.private_cars_1.id
-        ? [{ mispar_rechev: 12345678 }]
+        ? [{ mispar_rechev: registrationValue }]
         : [],
     );
   });
   const result = await new VehicleEngine(new CkanClient(fetcher)).discover(
-    '12345678',
+    registrationInput,
     signal(),
   );
   expect(result.checks).toEqual({
@@ -150,10 +165,11 @@ test('comparison fetches the full registration history and model enrichment', as
   const fetcher = vi.fn<typeof fetch>(async (input) => {
     const id = new URL(String(input)).searchParams.get('resource_id');
     return reply(
+      id,
       id === resources.private_cars_1.id
         ? [
             {
-              mispar_rechev: 12345678,
+              mispar_rechev: registrationValue,
               tozeret_cd: 10,
               degem_cd: 20,
               sug_degem: 'P',
@@ -161,12 +177,12 @@ test('comparison fetches the full registration history and model enrichment', as
             },
           ]
         : id === resources.recall.id
-          ? [{ MISPAR_RECHEV: 12345678, RECALL_ID: 90 }]
+          ? [{ MISPAR_RECHEV: registrationValue, RECALL_ID: 90 }]
           : [],
     );
   });
   const report = await new VehicleEngine(new CkanClient(fetcher)).comparison(
-    '12345678',
+    registrationInput,
     signal(),
   );
   expect(fetcher).toHaveBeenCalledTimes(23);
