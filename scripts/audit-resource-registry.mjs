@@ -49,6 +49,13 @@ function fieldCheck(key, id, data, baseline) {
   };
   const schema = schemaOf(data.result?.fields);
   const result = { datastore: statusOf(data), cors, status: 'partial' };
+  const records = data.result?.records;
+  if (!Array.isArray(records) || records.length !== 0) {
+    result.zeroLimitRows = Array.isArray(records)
+      ? 'unexpected-records'
+      : 'invalid-envelope';
+    return result;
+  }
   if (!schema) return result;
 
   const expected = compareSchema(

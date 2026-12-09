@@ -4,6 +4,7 @@ import {
   compositionSource as source,
   countryComposition,
   ownershipComposition,
+  ownershipShareComparison,
 } from '../../../domain/cbs-fleet-composition';
 import '../../../styles/catalog.css';
 
@@ -14,6 +15,12 @@ const percentage = new Intl.NumberFormat('he-IL', {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
 });
+const percentagePoint = new Intl.NumberFormat('he-IL', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+  signDisplay: 'exceptZero',
+});
+const [stock, firstRoad] = ownershipComposition;
 const panels = [
   {
     id: 'country',
@@ -86,6 +93,56 @@ const panels = [
           ? 'הורדת ארצות הייצור לכל השנים כ־CSV'
           : 'הורדת שני פילוחי הבעלות כ־CSV'}
       </button>
+      {id === 'ownership' && ownershipShareComparison.length > 0 && (
+        <>
+          <h3 id="ownership-comparison-title">השוואת שיעורי הבעלות ב־2025</h3>
+          <p>
+            הפער מחושב בנקודות אחוז: שיעור ברכב חדש פחות שיעור במצבת סוף השנה.
+            הוא מבוסס על שיעורים מעוגלים ואינו מודד מעבר בין סוגי בעלות או שינוי
+            לאורך זמן. המכנים נפרדים:{' '}
+            <bdi>{number.format(stock.denominator)}</bdi> במצבה ו־
+            <bdi>{number.format(firstRoad.denominator)}</bdi> בכלי הרכב החדשים
+            שעלו לכביש.
+          </p>
+          <div
+            class="table-scroll"
+            role="region"
+            aria-labelledby="ownership-comparison-title"
+            tabindex="0"
+          >
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">סוג בעלות</th>
+                  <th scope="col">מצבת סוף שנה</th>
+                  <th scope="col">רכב חדש שעלה לכביש</th>
+                  <th scope="col">פער בנקודות אחוז</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ownershipShareComparison.map(
+                  ({ category, stockTenths, firstRoadTenths, gapTenths }) => (
+                    <tr>
+                      <th scope="row">{category}</th>
+                      <td>
+                        <bdi>{percentage.format(stockTenths / 1000)}</bdi>
+                      </td>
+                      <td>
+                        <bdi>{percentage.format(firstRoadTenths / 1000)}</bdi>
+                      </td>
+                      <td>
+                        <bdi dir="ltr">
+                          {percentagePoint.format(gapTenths / 10)}
+                        </bdi>
+                      </td>
+                    </tr>
+                  ),
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
       {views.map(
         (
           { year, label, group, basis, denominator, sourceUrl, rows },

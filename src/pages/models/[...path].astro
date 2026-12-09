@@ -189,34 +189,34 @@ const hasApprovalOrWltp = rows.some((row) =>
       </dl>
     )}
     {model && (
-      <a
-        href={
-          import.meta.env.BASE_URL +
-          'compare-models/?a=' +
-          encodeURIComponent(
-            [make.id, model.id, year].filter(Boolean).join('/'),
-          )
-        }
-      >
-        השוואה לדגם נוסף
-      </a>
-    )}
-    {model && (
-      <a
-        href={
-          import.meta.env.BASE_URL +
-          'recalls/?' +
-          new URLSearchParams({
-            ...(!make.id.startsWith('id-') && {
-              make: make.id.replaceAll('-', ' '),
-            }),
-            model: model.name,
-            ...(year && { year: String(year) }),
-          })
-        }
-      >
-        קריאות שירות לפי דגם
-      </a>
+      <nav class="catalog-model-actions" aria-label="כלים לדגם">
+        <a
+          href={
+            import.meta.env.BASE_URL +
+            'compare-models/?a=' +
+            encodeURIComponent(
+              [make.id, model.id, year].filter(Boolean).join('/'),
+            )
+          }
+        >
+          השוואה לדגם נוסף
+        </a>
+        <a
+          href={
+            import.meta.env.BASE_URL +
+            'recalls/?' +
+            new URLSearchParams({
+              ...(!make.id.startsWith('id-') && {
+                make: make.id.replaceAll('-', ' '),
+              }),
+              model: model.name,
+              ...(year && { year: String(year) }),
+            })
+          }
+        >
+          קריאות שירות לפי דגם
+        </a>
+      </nav>
     )}
     {model && year && (
       <nav class="catalog-year-links" aria-label="שנתונים של הדגם">
@@ -431,3 +431,12 @@ const hasApprovalOrWltp = rows.some((row) =>
   {model && !year && <ModelRegistrations path={make.id + '/' + model.id} />}
   <CatalogSource />
 </Site>
+
+<style>
+  .catalog-model-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    margin-block-start: 0.5rem;
+  }
+</style>
