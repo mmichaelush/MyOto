@@ -6,8 +6,8 @@ import type { Filter, Row } from '../../src/data/types';
 import { buildReport } from '../../src/domain/report';
 import { dateLabel, quarter } from '../../src/domain/format';
 
-const valid = (records: Row[]) =>
-  Response.json({ success: true, result: { limit: 50, records } });
+const valid = (resource_id: string | null, records: Row[]) =>
+  Response.json({ success: true, result: { resource_id, limit: 50, records } });
 const fetchedAt = '2026-11-23T10:00:00Z';
 const reply = (rows: Row[]) => ({ rows, fetchedAt, durationMs: 1 });
 
@@ -94,9 +94,9 @@ test('recognizes the research response shapes and preserves ownership multiplici
     const source = search.get('resource_id');
     const filter = JSON.parse(search.get('filters') ?? '{}') as Filter;
     if (source === resources.private_cars_1.id)
-      return valid([{ mispar_rechev: 123456, tozeret_nm: 'יצרן' }]);
+      return valid(source, [{ mispar_rechev: 123456, tozeret_nm: 'יצרן' }]);
     if (source === resources.history_2.id)
-      return valid([
+      return valid(source, [
         { _id: 1, mispar_rechev: 123456, baalut_dt: 201701, baalut: 'פרטי' },
         { _id: 2, mispar_rechev: 123456, baalut_dt: 201802, baalut: 'סוחר' },
         { _id: 3, mispar_rechev: 123456, baalut_dt: 201803, baalut: 'פרטי' },
@@ -104,12 +104,12 @@ test('recognizes the research response shapes and preserves ownership multiplici
     if (source === resources.offRoad_2.id)
       return new Response('<!doctype html>', { status: 404 });
     if (source === resources.recall.id)
-      return valid([{ MISPAR_RECHEV: 123456, RECALL_ID: 15781 }]);
+      return valid(source, [{ MISPAR_RECHEV: 123456, RECALL_ID: 15781 }]);
     if (source === resources.campaigns.id) {
       expect(filter).toEqual({ RECALL_ID: [15781] });
-      return valid([{ RECALL_ID: 15781 }]);
+      return valid(source, [{ RECALL_ID: 15781 }]);
     }
-    return valid([]);
+    return valid(source, []);
   });
   const publish = vi.fn();
   const report = await new VehicleEngine(new CkanClient(fetcher)).search(
@@ -152,7 +152,7 @@ test('shares a lookup, cancels a subscriber and caches the successful reply', as
   const second = client.lookup(resources.private_cars_1, query, keep);
   const rejected = expect(first).rejects.toHaveProperty('name', 'AbortError');
   controller.abort();
-  release(valid([{ mispar_rechev: 123456 }]));
+  release(valid(resources.private_cars_1.id, [{ mispar_rechev: 123456 }]));
   await rejected;
   expect(await second).toMatchObject({ rows: [{ mispar_rechev: 123456 }] });
   expect(
@@ -173,7 +173,11 @@ test('reports timeout, malformed payload and unexpected rows separately', async 
     'invalid-response',
   );
   expect(
-    (await lookup(async () => valid([{ mispar_rechev: 654321 }]))).issue,
+    (
+      await lookup(async () =>
+        valid(resources.private_cars_1.id, [{ mispar_rechev: 654321 }]),
+      )
+    ).issue,
   ).toBe('schema');
   expect(
     (
@@ -207,6 +211,7 @@ test('checks an unmatched legacy number for equipment without mixing namespaces'
   const fetcher = vi.fn<typeof fetch>(async (input) => {
     const search = new URL(String(input)).searchParams;
     return valid(
+      search.get('resource_id'),
       search.get('resource_id') === resources.cme.id
         ? [{ mispar_tzama: 123456 }]
         : [],
@@ -237,6 +242,7 @@ test('bounds concurrent requests and fetches all ownership pages without collaps
     const plate = JSON.parse(params.get('filters') ?? '{}').mispar_rechev;
     const offset = Number(params.get('offset'));
     return valid(
+      params.get('resource_id'),
       Array.from({ length: offset === 0 ? 50 : 3 }, (_, index) => ({
         _id: offset + index,
         mispar_rechev: plate,

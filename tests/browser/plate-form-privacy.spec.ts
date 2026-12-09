@@ -65,6 +65,9 @@ test('keyboard lookup and comparison retain the app URLs without native navigati
         json: {
           success: true,
           result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
             records:
               query.get('resource_id') === resources.private_cars_1.id
                 ? [{ mispar_rechev: plate, tozeret_nm: 'יצרן סינתטי' }]

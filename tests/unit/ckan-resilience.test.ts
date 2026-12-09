@@ -5,7 +5,10 @@ import { resources } from '../../src/data/sources';
 const resource = resources.private_cars_1;
 const filter = { mispar_rechev: 123456 };
 const ok = () =>
-  Response.json({ success: true, result: { records: [filter] } });
+  Response.json({
+    success: true,
+    result: { resource_id: resource.id, records: [filter] },
+  });
 
 test.each([429, 500, 503])('retries transient HTTP %i once', async (status) => {
   const fetcher = vi

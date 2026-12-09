@@ -42,7 +42,16 @@ for (const { kind, serial, value } of readings)
               : [];
         await route.fulfill({
           headers: { 'access-control-allow-origin': '*' },
-          json: { success: true, result: { limit: 50, records } },
+          json: {
+            success: true,
+            result: {
+              resource_id: new URL(route.request().url()).searchParams.get(
+                'resource_id',
+              ),
+              limit: 50,
+              records,
+            },
+          },
         });
       },
     );

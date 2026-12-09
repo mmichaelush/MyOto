@@ -62,7 +62,15 @@ test.beforeEach(async ({ page }) => {
             : [];
       await route.fulfill({
         headers: { 'access-control-allow-origin': '*' },
-        json: { success: true, result: { records } },
+        json: {
+          success: true,
+          result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
+            records,
+          },
+        },
       });
     },
   );
@@ -182,6 +190,9 @@ test('replaces an in-flight lookup and keeps the new result and URL', async ({
         json: {
           success: true,
           result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
             records: [
               { ...filter, tozeret_nm: first ? 'דוח קודם' : 'דוח חדש' },
             ],
@@ -330,7 +341,15 @@ test('shows the estimated licensing fee in the vehicle report', async ({
           : { ...filters, kvuzat_agra_cd: 3 };
       return route.fulfill({
         headers: { 'access-control-allow-origin': '*' },
-        json: { success: true, result: { records: [row] } },
+        json: {
+          success: true,
+          result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
+            records: [row],
+          },
+        },
       });
     },
   );
@@ -437,6 +456,9 @@ test('imports matching local observations and highlights a mileage decrease', as
         json: {
           success: true,
           result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
             records: [
               {
                 mispar_rechev: 123456,

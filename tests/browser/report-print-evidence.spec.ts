@@ -42,6 +42,9 @@ test('keeps field conflicts in print without dumping opened raw responses', asyn
         json: {
           success: true,
           result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
             records: records.slice(offset, offset + limit),
             total: records.length,
           },
