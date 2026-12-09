@@ -3,7 +3,8 @@ import type { BrowserContext } from '@playwright/test';
 type RegistryRows = {
   records: Record<string, unknown>[];
   total?: number;
-  total_was_estimated?: boolean;
+  // Zero is the deliberately malformed wire value in the ownership tests.
+  total_was_estimated?: boolean | 0;
   limit?: number;
   fault?: 'wrong-resource' | 'missing-resource';
 };

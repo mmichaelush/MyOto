@@ -114,6 +114,51 @@ describe('CKAN transport validation using neutral fixtures', () => {
     });
   });
 
+  test('follows estimated counts without collapsing legitimate equal payloads with different row IDs', async () => {
+    const first = { ...alpha, _id: 1 };
+    const second = { ...alpha, _id: 2 };
+    const { lookup, fetcher } = withPages(
+      envelope([first], { total: 0, total_was_estimated: true, limit: 1 }),
+      envelope([second], { total: 99, total_was_estimated: true, limit: 1 }),
+      envelope([], { total_was_estimated: true, limit: 1 }),
+    );
+    const reply = await lookup();
+    expect(reply.rows).toEqual([first, second]);
+    expect(reply.issue).toBeUndefined();
+    expect(
+      fetcher.mock.calls.map(([url]) =>
+        new URL(String(url)).searchParams.get('offset'),
+      ),
+    ).toEqual(['0', '1', '2']);
+  });
+
+  test('a spent caller budget cannot prevent an independent lookup for the same filter', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      envelope([alpha], exact(1)),
+    );
+    const client = new CkanClient(fetcher);
+    const [spent, active] = await Promise.all([
+      client.lookup(
+        source,
+        filter,
+        new AbortController().signal,
+        1,
+        new RequestBudget(0),
+      ),
+      client.lookup(
+        source,
+        filter,
+        new AbortController().signal,
+        1,
+        new RequestBudget(1),
+      ),
+    ]);
+    expect(spent).toMatchObject({ issue: 'budget', rows: [] });
+    expect(active.issue).toBeUndefined();
+    expect(active.rows).toEqual([alpha]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   test('rejects a non-finite field without altering prior data', async () => {
     const { lookup } = withPages(
       new Response(

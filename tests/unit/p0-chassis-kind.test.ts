@@ -2,6 +2,8 @@ import { expect, test } from 'vitest';
 import {
   chassisEvidence,
   compareQualifiedChassis,
+  engineMatch,
+  engineSerial,
 } from '../../src/data/sources';
 
 test('equal normalized characters cannot verify two different identity kinds', () => {
@@ -35,4 +37,16 @@ test('the explicit test-only historical label needs its documented native field'
       'private_cars_1',
     ).kind,
   ).toBe('conflicting');
+});
+
+test('engine evidence rejects trailing punctuation and requires an exact normalized match', () => {
+  const first = { mispar_manoa: 'synthetic-engine-1' };
+  const same = { mispar_manoa: 'SYNTHETIC-ENGINE-1' };
+  const different = { mispar_manoa: 'synthetic-engine-2' };
+  const malformed = { mispar_manoa: 'synthetic-engine-1---' };
+  expect(engineSerial(first)).toBe('SYNTHETIC-ENGINE-1');
+  expect(engineMatch(first, same)).toBe(true);
+  expect(engineMatch(first, different)).toBe(false);
+  expect(engineSerial(malformed)).toBeUndefined();
+  expect(engineMatch(malformed, malformed)).toBe(false);
 });
