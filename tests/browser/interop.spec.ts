@@ -1,6 +1,10 @@
 import { expect, firefox, test, webkit } from '@playwright/test';
 import { resources } from '../../src/data/sources';
 
+// A boundary input authored for this offline mock, not a registry row.
+const fixturePlate = 95;
+const registrationInput = String(fixturePlate).padStart(7, '0');
+
 for (const engine of [firefox, webkit]) {
   test(`${engine.name()} looks up an RTL vehicle report and opens the registration archive on mobile`, async ({
     baseURL,
@@ -20,7 +24,7 @@ for (const engine of [firefox, webkit]) {
             params.get('resource_id') === resources.private_cars_1.id
               ? [
                   {
-                    mispar_rechev: 123456,
+                    mispar_rechev: fixturePlate,
                     tozeret_nm: 'יצרן בדיקה',
                     shnat_yitzur: 2022,
                   },
@@ -28,13 +32,21 @@ for (const engine of [firefox, webkit]) {
               : [];
           await route.fulfill({
             headers: { 'access-control-allow-origin': '*' },
-            json: { success: true, result: { records } },
+            json: {
+              success: true,
+              result: {
+                resource_id: new URL(route.request().url()).searchParams.get(
+                  'resource_id',
+                ),
+                records,
+              },
+            },
           });
         },
       );
       await page.goto('/MyOto/embed/');
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-      await page.getByLabel('מספר רישוי או צמ״ה').fill('0123456');
+      await page.getByLabel('מספר רישוי או צמ״ה').fill(registrationInput);
       await page.getByRole('button', { name: 'חיפוש רכב' }).click();
       await expect(page.locator('.vehicle-report')).toContainText('יצרן בדיקה');
       expect(
