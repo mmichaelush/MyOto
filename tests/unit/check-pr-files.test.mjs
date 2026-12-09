@@ -77,3 +77,93 @@ test('rejects raw records, archives and credentials from earlier commits without
   expect(result.stderr).not.toContain(example);
   expect(result.stderr).not.toContain('capture.json');
 }, 30000);
+
+test('finds provider aliases in earlier structured files and not in prose', () => {
+  const fieldNames = [
+    'mispar_shilda',
+    'misgeret',
+    'bus_license_id',
+    'MISPAR RECHEV',
+  ];
+  const fake = 'INVENTED' + '-PLACEHOLDER-FOR-TEST';
+  save('nested.json', JSON.stringify({ list: [{ [fieldNames[0]]: fake }] }));
+  save('nested.ndjson', JSON.stringify({ [fieldNames[1]]: fake }) + '\n');
+  save('import.tsv', 'notes\t' + fieldNames[2] + '\n"line\nbreak"\t' + fake);
+  save('old.csv', '\uFEFFnotes,"' + fieldNames[3] + '"\n"x,y","' + fake + '"');
+  save('config.js', 'const labels = {"' + fieldNames[0] + '":"מספר שלדה"};');
+  save('contract.json', JSON.stringify({ [fieldNames[1]]: { type: 'text' } }));
+  commit();
+  for (const file of ['nested.json', 'nested.ndjson', 'import.tsv', 'old.csv'])
+    git('rm', '-q', file);
+  commit();
+  const result = check();
+  expect(result.status).toBe(1);
+  expect(result.stderr.match(/vehicle-level data/g)).toHaveLength(4);
+  expect(result.stderr).not.toContain(fake);
+});
+
+test('accepts Astro template expressions and recognized identity labels without treating them as data', () => {
+  save(
+    'history.astro',
+    '---\nconst entry = { kind: "demo" };\n---\n<li data-history-kind={entry.kind}>מספר רישוי</li>',
+  );
+  save(
+    'labels.js',
+    'const labels = {misgeret: "מספר שלדה", bus_license_id: filter};',
+  );
+  commit();
+  expect(check().status).toBe(0);
+});
+
+function mergeReviewedBaseFixture(replacement, removeFromFinalBase = false) {
+  git('switch', '-q', '-c', 'reviewed');
+  // The fixture is deliberately non-real but the guard recognizes its field/value.
+  const value = 'FICTIONAL' + '-UNIT-CHECK';
+  const file = 'inherited.json';
+  save(file, JSON.stringify({ ['mispar_' + 'shilda']: value }));
+  commit();
+  const parent = git('rev-parse', 'HEAD');
+  if (removeFromFinalBase) {
+    git('rm', '-q', file);
+    commit();
+  }
+  const reviewed = git('rev-parse', 'HEAD');
+  git('switch', '-q', '-c', 'topic', base);
+  save('notes.md', 'Topic work.');
+  commit();
+  git('merge', '--no-ff', '--no-commit', parent);
+  if (replacement) {
+    save(file, JSON.stringify({ ['mispar_' + 'shilda']: value + '-CHANGED' }));
+    git('add', file);
+  }
+  git('commit', '-qm', 'Integrate reviewed changes');
+  return { reviewed, value };
+}
+
+test('accepts an unchanged blob imported at its exact path from the PR base', () => {
+  const { reviewed } = mergeReviewedBaseFixture(false);
+  expect(spawnSync(process.execPath, [checker, reviewed], { cwd }).status).toBe(
+    0,
+  );
+});
+
+test.each([
+  [true, false, 'a merge resolution changes the recognized data'],
+  [false, true, 'the reviewed base has removed the inherited path'],
+])(
+  'checks merge introductions despite an inherited path: %s %s %s',
+  (replacement, removeFromFinalBase) => {
+    const { reviewed, value } = mergeReviewedBaseFixture(
+      replacement,
+      removeFromFinalBase,
+    );
+    const result = spawnSync(process.execPath, [checker, reviewed], {
+      cwd,
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('vehicle-level data');
+    expect(result.stderr).not.toContain(value);
+    expect(result.stderr).not.toContain('inherited.json');
+  },
+);

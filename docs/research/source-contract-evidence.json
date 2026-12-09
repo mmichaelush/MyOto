@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "registry": {
+    "gitBlobSha": "f04086670a4fc071f8205f6261a2f3f3b75c85de",
+    "resourceCount": 30
+  },
+  "historical": {
+    "metadataAndSchemaCount": 30,
+    "exactKeyOperabilityCount": 24,
+    "metadataEvidence": "https://github.com/mmichaelush/MyOto/pull/19",
+    "exactKeyEvidence": "https://github.com/mmichaelush/MyOto/blob/cc88fe3e4f0a89d058feffd9e979e5badf8b0a5a/docs/source-coverage.md#L28",
+    "packageAssociationWasExact": false
+  },
+  "checkpoint": {
+    "asOf": "2026-12-08",
+    "evidence": "https://github.com/mmichaelush/MyOto/issues/12",
+    "canonicalMembershipCount": 17,
+    "minimalSchemaCount": 16
+  },
+  "canonicalMembership": {
+    "verified": [
+      "private_cars_1",
+      "history_1",
+      "history_2",
+      "personalImport",
+      "heavy",
+      "twoWheeled",
+      "publicTransport",
+      "frozen_with_model",
+      "frozen_no_model",
+      "modelDetails",
+      "recall",
+      "cme",
+      "importers",
+      "filters",
+      "safetyDiscount",
+      "busFleet",
+      "anchors"
+    ],
+    "interrupted": [
+      "offRoad_1",
+      "offRoad_2",
+      "offRoad_3",
+      "modelCounts",
+      "disabledPermit",
+      "campaigns"
+    ]
+  },
+  "minimalSchema": {
+    "verified": [
+      "personalImport",
+      "heavy",
+      "twoWheeled",
+      "offRoad_1",
+      "offRoad_2",
+      "frozen_with_model",
+      "frozen_no_model",
+      "modelDetails",
+      "modelCounts",
+      "recall",
+      "cme",
+      "importers",
+      "filters",
+      "safetyDiscount",
+      "busFleet",
+      "disabledPermit"
+    ],
+    "interrupted": ["offRoad_3", "publicTransport", "anchors", "campaigns"]
+  }
+}

@@ -60,7 +60,7 @@ python -B scripts/research/local-mileage-study.py --audit-extract '<private outp
 python -B -m unittest discover -s scripts/research -p 'test_local_mileage*.py' -v
 ```
 
-The local extract includes original row and source references, SHA-256 fingerprints of both inputs, positive readings, registry evidence, aliases, separate observation and candidate date fields, plus per-plate assessments and eligible comparisons. It contains identifiers and stays local. Modern Python and SQLite with a configurable private temp store and same-volume hard links are required for the extractor. The original databases open read-only and the destination cannot overwrite a prior extract. Use the small analysis command for follow-up totals without reopening either source.
+The local extract includes original row and source references, SHA-256 fingerprints of both inputs, positive readings, registry evidence, aliases, separate observation and candidate date fields, plus per-plate assessments and eligible comparisons. It contains identifiers and stays local. Modern Python and SQLite with a configurable private temp store and same-volume hard links are required for the extractor. The original databases open read-only and the destination cannot overwrite a prior extract. Both SQLite and OVER extracts are created with owner-only permission bits on POSIX. On Windows, use a destination whose ACL and inherited permissions restrict the extract to authorized local users; the POSIX mode does not establish or verify a Windows ACL. Use the small analysis command for follow-up totals without reopening either source.
 
 The tool excludes blank, repeated, sequential, artificial and placeholder VINs from linkage. It checks observed VINs against **all** matching plate groups in both recovered databases, including plates outside the mileage cohort. A VIN on several plates with overlapping observation spans is an identity conflict requiring review. Ordered non-overlapping spans with no conflicting VIN on either plate are a possible plate change. Neither case proves an administrative event. A unique VIN across groups earns registry corroboration only with a dated matching registry row and a distinct source ID. The original attribution in those inputs still requires caution because the local odometer table may have been enriched from registry evidence before this audit.
 
@@ -119,3 +119,53 @@ Run the #32 audit once against an authorized local copy and preserve the part ID
 Use the [multipart warehouse handoff](parquet-footer-audit.md#minimum-contract-for-24-ingest) with one snapshot descriptor and one manifest entry per original file. The warehouse preserves exact part bytes, part keys and row ordinals. Provider-shaped Parquet may use per-part column mappings. Rows without VIN stay in normalized unresolved storage, with no guessed identity. Keep registration, road entry, observation and measurement as distinct fields. If an archive supplies only a capture range, qualify an observation anchor and retain the source precision, bounds and rights separately.
 
 A Windows synthetic drill used two provider-shaped parts with three records and one exact duplicate. The canonical input contained two records with null VIN and test date. The existing CLI ingested both as unresolved, returned `unchanged` on reimport with the same descriptor, and left both originals byte-identical. This exercised the canonical handoff and idempotence without tracing an unsupported vehicle identity.
+
+## July–December comparable DuckDB (private)
+
+The comparable table is a separate population from the legacy and consolidated SQLite
+cohorts above. Use the same study entry point and the pinned DuckDB wheel already used
+in CI. The default writes no file and emits counts only:
+
+```powershell
+python -B scripts/research/local-mileage-study.py --over-comparable '<private comparable DuckDB>'
+```
+
+Use `--over-output '<approved private directory>'` only when a local extract is needed.
+It creates `over-comparable-evidence-v1.jsonl` without replacing any file. The output
+contains plate keys and source readings and is not eligible for Git, Pages, or cloud
+transfer. Use a directory protected by local filesystem permissions and enough space
+for the completed extract. Inputs must be closed and outside all MyOto worktrees.
+The adapter opens the file read-only and does not execute external-source queries.
+It reads a precomputed comparable table rather than loading another raw snapshot.
+The new JSONL format has its own schema version; the legacy SQLite
+`--audit-extract` mode is not an auditor for this version.
+
+Each row preserves both readings, separate observation and snapshot days, source
+capture time when available, and the source's first-registration field. “Latest
+test” labels the source value, not a known date. The underlying plate pair has
+no verified measurement day or direct VIN; the adapter fails closed on unexpected
+claims of either. A matching reported engine serial is not proof of identity.
+Later registry VIN corroboration from November–December is a separate assessment,
+not in the comparable input, and is not retroactively assigned to July.
+The extract retains decreases, contradictory deltas and conflicting registration
+or serial evidence as review flags. None asserts a rollback or a replacement.
+Before filtering or emitting candidates, the full table must have one row per
+non-null exact plate key. Any duplicate, even an identical or unchanged row,
+stops the audit or extract without modifying the DuckDB input. Padded aliases
+are not merged. The summary separates full source rows and exact plate keys
+from candidate rows; none of these counts proves distinct vehicle identities.
+Unchanged pairs are skipped unless the source delta contradicts the values.
+The summary reports skipped unchanged rows and keeps quality flag counters even
+when they are zero. The counters describe emitted comparisons only; an invalid
+input contract still fails without a partial export.
+
+For comparisons, the supplied registration label and both typed dates are
+preserved. Disagreement with the label is flagged separately from two differing
+dates. The July provider timestamp is converted only to its UTC capture day; a
+difference from the supplied observation day is a review flag, not a changed
+observation or measurement day. Missing or unrepresentable capture time is
+reported as unavailable. The December capture manifest is external to this
+table, which contains no row-level source editions, verified measurement dates
+or direct VIN.
+
+The test data for this adapter is synthetic; no real records accompany the code.

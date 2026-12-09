@@ -57,7 +57,7 @@ function replies(
         fields,
         total,
         total_was_estimated: true,
-        records: ['record not emitted'],
+        records: [],
       },
       origin,
     ),

@@ -1,0 +1,31 @@
+name: Collection recovery validation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/collection-recovery-validation.yml'
+      - '.github/workflows/engine-observations.yml'
+      - 'scripts/*collection*.mjs'
+      - 'scripts/*capture*.mjs'
+      - 'tests/unit/*capture*.test.mjs'
+      - 'tests/unit/collection-state.test.mjs'
+permissions:
+  contents: read
+jobs:
+  recovery-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Restore both production formats with throwaway GPG passphrases
+        env:
+          MYOTO_TEST_GPG: '1'
+        run: |
+          gpg --version
+          npx vitest run tests/unit/{collection-state,heavy-capture-resume}.test.mjs

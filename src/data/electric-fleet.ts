@@ -27,6 +27,17 @@ export const electricFleetProvenance = {
   penetrationCoverage:
     'אין במקור מכנה תואם של כלל כלי הרכב הפעילים, ולכן לא מוצג שיעור החשמליים מכלל הצי.',
 };
+const ownershipCounts = new Map<string, number>();
+for (const [, , ownership, count] of electricFleet.rows) {
+  const category = ownership.trim();
+  ownershipCounts.set(category, (ownershipCounts.get(category) ?? 0) + count);
+}
+export const electricOwnership = [...ownershipCounts]
+  .map(([category, total]) => ({ category, total }))
+  .sort(
+    (a, b) => b.total - a.total || a.category.localeCompare(b.category, 'he'),
+  );
+
 const grouped = new Map<string, ElectricRow[]>();
 for (const row of electricFleet.rows) {
   const entries = grouped.get(row[0]) ?? [];
