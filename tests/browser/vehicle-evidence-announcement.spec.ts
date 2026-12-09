@@ -89,3 +89,50 @@ for (const [scenario, suffix, equipment, row] of [
     }
   });
 }
+
+for (const selection of ['confirmed', 'unconfirmed'] as const) {
+  test(`chooser announces the selected ${selection} report, not the list status`, async ({
+    browser,
+    baseURL,
+  }) => {
+    if (!baseURL) throw new Error('Expected a local preview URL.');
+    const context = await browser.newContext({
+      baseURL,
+      serviceWorkers: 'block',
+      viewport: { width: 320, height: 760 },
+    });
+    const guard = await installOfflineRegistry(context, {
+      appOrigin: new URL(baseURL).origin,
+      registry: identityReportFixtures({
+        selector,
+        registration: [conflicting],
+        equipment: 'confirmed',
+      }),
+    });
+    const page = await context.newPage();
+    try {
+      await page.goto(`/MyOto/?search=${selector}`);
+      const live = page.locator('#search-status');
+      await expect(live).toHaveText(unconfirmed);
+      const choice = page.getByRole('button', {
+        name: selection === 'confirmed' ? /^צמ״ה/ : /זהות לא אומתה/,
+      });
+      await expect(choice).toBeEnabled();
+      await choice.focus();
+      await choice.press('Enter');
+      await expect(page.locator('.result-chooser')).toHaveCount(0);
+      if (selection === 'confirmed') {
+        await expect(live).toHaveText('הדוח שנבחר נפתח.');
+        await expect(live).toHaveClass(/visually-hidden/);
+        await expect(page.locator('.vehicle-heading h2')).toBeFocused();
+      } else {
+        await expect(live).toHaveText(unconfirmed);
+        await expect(live).not.toHaveClass(/visually-hidden/);
+        await expect(page.locator('.report-sections')).toHaveCount(0);
+      }
+      guard.assertNoUnexpectedTraffic();
+    } finally {
+      await context.close();
+    }
+  });
+}

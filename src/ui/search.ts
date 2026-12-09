@@ -515,6 +515,11 @@ function resultChooser(matches: Report[], waiting = false) {
         navigateTo(address(report));
         displayedQuery = location.search;
         showResult(report);
+        const selectedUnconfirmed = unconfirmedIdentity(report);
+        message.classList.toggle('visually-hidden', !selectedUnconfirmed);
+        message.textContent = selectedUnconfirmed
+          ? unconfirmedNotice
+          : 'הדוח שנבחר נפתח.';
         const heading = output.querySelector<HTMLElement>(
           '.vehicle-heading h2, .recall-panel h2',
         );
