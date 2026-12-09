@@ -12,7 +12,7 @@ const exact = {
   tozeret_cd: 301,
   degem_cd: 146,
   shnat_yitzur: 2017,
-  misgeret: 'SYNTHETICVIN00001',
+  misgeret: 'synthetic-qa-model-link-a',
 };
 const incomplete = { ...exact, degem_cd: null };
 const conflict = { ...exact, degem_cd: 147, shnat_yitzur: 2021 };
@@ -71,7 +71,7 @@ describe('vehicle report model/year link', () => {
     ['incomplete duplicate reversed', [incomplete, exact]],
     [
       'separated identity',
-      [exact, { ...exact, misgeret: 'SYNTHETICVIN00002' }],
+      [exact, { ...exact, misgeret: 'synthetic-qa-model-link-b' }],
     ],
     ['unverified identity', [exact, { ...exact, misgeret: null }]],
     ['missing model code', [{ ...exact, degem_cd: 9999 }]],
@@ -100,12 +100,29 @@ describe('vehicle report model/year link', () => {
       'registration',
       {
         private_cars_1: reply([exact]),
-        personalImport: reply([conflict]),
+        personalImport: reply([
+          { ...conflict, misgeret: null, shilda: conflict.misgeret },
+        ]),
       },
       true,
     );
     expect(merged.fields.degem_cd.conflicting).toBe(true);
     await expect(modelLink(merged, abort)).resolves.toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
+  });
+  it('retains a non-native chassis alias without combining catalog evidence', () => {
+    const merged = buildReport(
+      'local-model-link',
+      'registration',
+      {
+        private_cars_1: reply([exact]),
+        personalImport: reply([conflict]),
+      },
+      true,
+    );
+    expect(merged.sources.personalImport?.rows).toEqual([conflict]);
+    expect(merged.fields.degem_cd.chosen.value).toBe(exact.degem_cd);
+    expect(merged.fields.degem_cd.conflicting).toBe(false);
+    expect(merged.separated).toContain('personalImport');
   });
 });

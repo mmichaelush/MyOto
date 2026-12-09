@@ -26,9 +26,9 @@ test('deduplicates equivalent chassis fields without deleting source values', ()
     'registration',
     {
       private_cars_1: reply({
-        misgeret: 'ABC-1234',
-        mispar_shilda: 'abc1234',
-        shilda: 'ABC4567',
+        misgeret: 'synthetic-qa-report-a',
+        mispar_shilda: 'SYNTHETIC-QA-REPORT-A',
+        shilda: 'synthetic-qa-report-a',
         delek_nm: 'בנזין',
         sug_delek_nm: 'בנזין',
         hanaa_nm: 'קדמית',
@@ -40,13 +40,34 @@ test('deduplicates equivalent chassis fields without deleting source values', ()
   const rows = view.sections.flatMap((section) => section.groups.flat());
   const chassis = rows.filter((row) => row.id === 'misgeret');
   expect(chassis).toHaveLength(1);
-  expect(chassis[0].differences?.map((row) => row.text)).toEqual([
-    'ABC-1234',
-    'ABC4567',
-  ]);
-  expect(report.sources.private_cars_1?.rows[0].shilda).toBe('ABC4567');
+  expect(chassis[0].differences).toBeUndefined();
+  expect(report.sources.private_cars_1?.rows[0].shilda).toBe(
+    'synthetic-qa-report-a',
+  );
   expect(rows.some((row) => row.id === 'sug_delek_nm')).toBe(true);
   expect(rows.some((row) => row.id === 'hanaa_nm')).toBe(true);
+});
+
+test('separates conflicting chassis aliases without deleting raw evidence', () => {
+  const original = {
+    misgeret: 'synthetic-qa-conflict-a',
+    mispar_shilda: 'synthetic-qa-conflict-b',
+    degem_cd: 42,
+  };
+  const report = buildReport(
+    'local-report-view',
+    'registration',
+    {
+      private_cars_1: reply(original),
+    },
+    true,
+  );
+  expect(report.sources.private_cars_1?.rows).toEqual([original]);
+  expect(report.fields.degem_cd).toBeUndefined();
+  const rows = vehicleViewModel(report).sections.flatMap((section) =>
+    section.groups.flat(),
+  );
+  expect(rows.some((row) => row.id === 'misgeret')).toBe(false);
 });
 
 test('only highlights available data and puts equipment-specific information first', () => {
@@ -80,10 +101,9 @@ test('shows history by plate separately when a non-private registration cannot v
     '11234567',
     'registration',
     {
-      heavy: reply({ mispar_rechev: 11234567, mispar_manoa: 'ABC123456' }),
+      heavy: reply({ mispar_manoa: 'synthetic-qa-heavy-engine-1' }),
       history_1: reply({
-        mispar_rechev: 11234567,
-        mispar_manoa: 'XYZ654321',
+        mispar_manoa: 'synthetic-qa-history-engine-2',
         kilometer_test_aharon: 87500,
         rishum_rishon_dt: '2020-03-02',
       }),
@@ -110,7 +130,7 @@ test('shows history by plate separately when a non-private registration cannot v
 
 const makeMileageReport = (
   rows: Row[],
-  engine: string | null = 'ENGINE12345',
+  engine: string | null = 'synthetic-qa-mileage-engine-1',
 ) =>
   buildReport(
     '11234567',
@@ -129,7 +149,10 @@ test.each([0, '0', null, true, '', '10.5', '1e4', '0x10', -1])(
   'does not render nonpositive or invalid odometer input %s',
   (value) => {
     const report = makeMileageReport([
-      { mispar_manoa: 'ENGINE12345', kilometer_test_aharon: value },
+      {
+        mispar_manoa: 'synthetic-qa-mileage-engine-1',
+        kilometer_test_aharon: value,
+      },
     ]);
     expect(report.odometer).toEqual([]);
     expect(report.fields.kilometer_test_aharon).toBeUndefined();
@@ -143,8 +166,16 @@ test.each([0, '0', null, true, '', '10.5', '1e4', '0x10', -1])(
 
 test('selects equal numeric/string duplicates backed by engine evidence without borrowing a date', () => {
   const report = makeMileageReport([
-    { _id: 1, mispar_manoa: 'ENGINE12345', kilometer_test_aharon: ' 85500 ' },
-    { _id: 2, mispar_manoa: 'ENGINE12345', kilometer_test_aharon: 85500 },
+    {
+      _id: 1,
+      mispar_manoa: 'synthetic-qa-mileage-engine-1',
+      kilometer_test_aharon: ' 85500 ',
+    },
+    {
+      _id: 2,
+      mispar_manoa: 'synthetic-qa-mileage-engine-1',
+      kilometer_test_aharon: 85500,
+    },
     { _id: 3, mispar_manoa: null, kilometer_test_aharon: 85500 },
   ]);
   expect(report.odometer).toEqual([{ kilometers: 85500, engineMatched: true }]);
@@ -160,9 +191,9 @@ test('selects equal numeric/string duplicates backed by engine evidence without 
 });
 
 test.each([
-  [null, 'ENGINE12345'],
-  ['ENGINE12345', null],
-  ['ENGINE12345', 'ENGINE54321'],
+  [null, 'synthetic-qa-mileage-engine-1'],
+  ['synthetic-qa-mileage-engine-1', null],
+  ['synthetic-qa-mileage-engine-1', 'synthetic-qa-mileage-engine-2'],
   ['00000000', '00000000'],
 ])(
   'does not conflate plate-only and engine matches (%s / %s)',
@@ -185,8 +216,14 @@ test.each([
 
 test('keeps conflicting readings visible without picking one or assigning a date', () => {
   const report = makeMileageReport([
-    { mispar_manoa: 'ENGINE12345', kilometer_test_aharon: 87654 },
-    { mispar_manoa: 'ENGINE12345', kilometer_test_aharon: 85500 },
+    {
+      mispar_manoa: 'synthetic-qa-mileage-engine-1',
+      kilometer_test_aharon: 87654,
+    },
+    {
+      mispar_manoa: 'synthetic-qa-mileage-engine-1',
+      kilometer_test_aharon: 85500,
+    },
     { mispar_manoa: null, kilometer_test_aharon: 88999 },
   ]);
   expect(report.fields.kilometer_test_aharon).toBeUndefined();
@@ -207,7 +244,10 @@ test.each(['http', 'incomplete', 'budget'] as const)(
   'does not present a potentially partial source as a single reading after %s',
   (issue) => {
     const complete = makeMileageReport([
-      { mispar_manoa: 'ENGINE12345', kilometer_test_aharon: 85500 },
+      {
+        mispar_manoa: 'synthetic-qa-mileage-engine-1',
+        kilometer_test_aharon: 85500,
+      },
     ]);
     const report = buildReport(
       complete.plate,
@@ -280,12 +320,12 @@ test('public fleet never upgrades plate evidence using a chassis-shaped drift fi
       publicTransport: reply({
         ...controls,
         sug_rechev_nm: 'מונית',
-        misgeret: 'SYNTHETIC123',
+        misgeret: 'synthetic-qa-fleet-native',
       }),
       offRoad_1: reply({
         ...controls,
-        misgeret: 'SYNTHETIC123',
-        mispar_manoa: 'TESTONLY',
+        misgeret: 'synthetic-qa-fleet-native',
+        mispar_manoa: 'synthetic-qa-fleet-engine-3',
       }),
       history_1: reply({ kilometer_test_aharon: 12345 }),
     },
@@ -309,10 +349,9 @@ test('bus fleet panel keeps reviewed specs but not a plate-linked chassis value'
     {
       publicTransport: reply({ sug_rechev_nm: 'אוטובוס' }),
       busFleet: reply({
-        bus_license_id: 1003,
         SeatsNum: 29,
         PropulsionType_nm: 'דיזל',
-        misgeret: 'SYNTHETIC456',
+        misgeret: 'synthetic-qa-bus-drift',
       }),
     },
     true,
@@ -327,5 +366,7 @@ test('bus fleet panel keeps reviewed specs but not a plate-linked chassis value'
   expect(rows.some((row) => row.id === 'misgeret')).toBe(false);
   expect(report.identity).toBe('publicTransport');
   expect(report.fields.misgeret).toBeUndefined();
-  expect(report.sources.busFleet?.rows[0].misgeret).toBe('SYNTHETIC456');
+  expect(report.sources.busFleet?.rows[0].misgeret).toBe(
+    'synthetic-qa-bus-drift',
+  );
 });

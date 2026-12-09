@@ -1,0 +1,136 @@
+import type { BrowserContext } from '@playwright/test';
+
+type RegistryRows = {
+  records: Record<string, unknown>[];
+  total?: number;
+  total_was_estimated?: boolean;
+  limit?: number;
+  fault?: 'wrong-resource' | 'missing-resource';
+};
+
+export type OfflineRegistryHandler = (
+  query: URLSearchParams,
+) =>
+  | RegistryRows
+  | { status: number }
+  | Promise<RegistryRows | { status: number }>;
+
+type Options = {
+  appOrigin: string;
+  registry: ReadonlyMap<string, OfflineRegistryHandler>;
+  onAppRequest?: (path: string) => void;
+};
+
+const registryOrigin = 'https://data.gov.il';
+const registryPath = '/api/3/action/datastore_search';
+
+// Use a fresh context with serviceWorkers: 'block'. No other routes should be
+// installed on it: page routes can take precedence over context routes.
+export async function installOfflineRegistry(
+  context: BrowserContext,
+  { appOrigin, registry, onAppRequest }: Options,
+) {
+  const app = new URL(appOrigin);
+  if (
+    appOrigin !== app.origin ||
+    app.protocol !== 'http:' ||
+    !['127.0.0.1', '[::1]'].includes(app.hostname) ||
+    !app.port ||
+    context.pages().length ||
+    context.serviceWorkers().length
+  ) {
+    throw new Error('Offline registry requires a fresh loopback-only context');
+  }
+
+  const blocked: string[] = [];
+  await context.routeWebSocket(/.*/, (socket) => {
+    blocked.push('websocket');
+    socket.close({ code: 1008, reason: 'Offline fixture context' });
+  });
+  await context.route(/.*/, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const method = request.method();
+    const deny = (category: string) => {
+      blocked.push(category);
+      return route.abort('blockedbyclient');
+    };
+    if (url.username || url.password) return deny('credentials');
+    if (
+      url.origin === app.origin &&
+      url.pathname.startsWith('/MyOto/') &&
+      !/%2f|%5c/i.test(url.pathname) &&
+      (method === 'GET' || method === 'HEAD')
+    ) {
+      try {
+        onAppRequest?.(url.pathname);
+        const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+        if (response.status() >= 300 && response.status() < 400)
+          return deny('app redirect');
+        return route.fulfill({ response });
+      } catch {
+        return deny('app request failed');
+      }
+    }
+    if (
+      url.origin !== registryOrigin ||
+      url.pathname !== registryPath ||
+      method !== 'GET'
+    )
+      return deny('unapproved HTTP destination');
+
+    const ids = url.searchParams.getAll('resource_id');
+    const handler = ids.length === 1 ? registry.get(ids[0]) : undefined;
+    if (!handler) return deny('unknown registry resource');
+
+    const headers = {
+      'access-control-allow-origin': '*',
+      'cache-control': 'no-store',
+    };
+    try {
+      const outcome = await handler(url.searchParams);
+      if ('status' in outcome) {
+        if (
+          !Number.isInteger(outcome.status) ||
+          outcome.status < 400 ||
+          outcome.status > 599
+        )
+          return deny('invalid mock status');
+        return route.fulfill({
+          status: outcome.status,
+          headers,
+          body: 'Synthetic fixture error',
+        });
+      }
+      if (!Array.isArray(outcome.records)) return deny('invalid mock records');
+      const { records, limit, total, total_was_estimated, fault } = outcome;
+      const envelopeResource =
+        fault === 'wrong-resource'
+          ? 'offline-intentionally-wrong-resource'
+          : fault === 'missing-resource'
+            ? undefined
+            : ids[0];
+      return route.fulfill({
+        headers,
+        json: {
+          success: true,
+          result: {
+            resource_id: envelopeResource,
+            records,
+            limit,
+            total,
+            total_was_estimated,
+          },
+        },
+      });
+    } catch {
+      return deny('unexpected registry query');
+    }
+  });
+  return {
+    assertNoUnexpectedTraffic() {
+      if (blocked.length)
+        throw new Error(`Offline registry blocked: ${blocked.join(', ')}`);
+    },
+  };
+}

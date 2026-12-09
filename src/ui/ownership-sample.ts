@@ -51,13 +51,18 @@ async function sampleOwnership(
     });
     if (!response.ok) throw new Error('Ownership source unavailable');
     const body = await response.json();
-    if (!body.success || !Array.isArray(body.result?.records))
+    if (
+      body?.success !== true ||
+      body.result?.resource_id !== resources.private_cars_1.id ||
+      !Array.isArray(body.result.records)
+    )
       throw new Error('Unexpected ownership response');
     return body.result;
   }
   const frame = await query(0, 0);
   if (
-    frame.total_was_estimated ||
+    frame.records.length !== 0 ||
+    frame.total_was_estimated !== false ||
     !Number.isSafeInteger(frame.total) ||
     frame.total < 0
   )

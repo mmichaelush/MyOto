@@ -1,6 +1,5 @@
 ﻿import { CkanClient, RequestBudget } from './ckan';
 import {
-  modelFilter,
   modelSources,
   plateFilter,
   primary,
@@ -9,7 +8,12 @@ import {
   type SourceId,
 } from './sources';
 import type { Scalar } from './types';
-import { buildReport, type Report, type SourceReplies } from '../domain/report';
+import {
+  buildReport,
+  reportModelEvidence,
+  type Report,
+  type SourceReplies,
+} from '../domain/report';
 import { parsePlate, type SearchDomain } from '../domain/plate';
 
 const discoverySources = primary.filter((key) => key !== 'cme');
@@ -122,8 +126,8 @@ export class VehicleEngine {
       registrationLookup,
     ]);
     const check = (report: Report) => {
-      if (report.identity && !report.sources[report.identity]?.issue)
-        return 'found';
+      if (report.outcome === 'found') return 'found';
+      if (report.identity) return 'partial';
       const scope =
         report.domain === 'equipment' ? (['cme'] as const) : discoverySources;
       return scope.every(
@@ -213,8 +217,10 @@ export class VehicleEngine {
         return ids.length ? query('campaigns', { RECALL_ID: ids }) : undefined;
       });
       const specs = identity.then(async (key) => {
-        const base = key ? sources[key]?.rows[0] : undefined;
-        const filter = base ? modelFilter(base) : undefined;
+        const selected =
+          key &&
+          reportModelEvidence(buildReport(plate, domain, sources, false));
+        const filter = selected ? selected.filter : undefined;
         if (filter)
           await Promise.all(modelSources.map((key) => query(key, filter)));
         if (!key) {
