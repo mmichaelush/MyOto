@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { resources } from '../../src/data/sources';
 
-const plate = '11234567';
-const engine = 'SYNTHETIC-ENGINE123';
+const plate = String(86).padStart(7, '0');
+const engine = 'QA-MOCK-ENGINE-1';
 const readings = [
   { kind: 'matched', serial: engine, value: '87654' },
   { kind: 'plate only', serial: null, value: '87654' },
@@ -42,7 +42,16 @@ for (const { kind, serial, value } of readings)
               : [];
         await route.fulfill({
           headers: { 'access-control-allow-origin': '*' },
-          json: { success: true, result: { limit: 50, records } },
+          json: {
+            success: true,
+            result: {
+              resource_id: new URL(route.request().url()).searchParams.get(
+                'resource_id',
+              ),
+              limit: 50,
+              records,
+            },
+          },
         });
       },
     );

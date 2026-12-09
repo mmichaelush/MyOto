@@ -42,6 +42,9 @@ test('keeps field conflicts in print without dumping opened raw responses', asyn
         json: {
           success: true,
           result: {
+            resource_id: new URL(route.request().url()).searchParams.get(
+              'resource_id',
+            ),
             records: records.slice(offset, offset + limit),
             total: records.length,
           },
@@ -50,7 +53,7 @@ test('keeps field conflicts in print without dumping opened raw responses', asyn
     },
   );
 
-  await page.goto('/MyOto/?search=0123456');
+  await page.goto('/MyOto/?search=' + String(87).padStart(7, '0'));
   await page
     .getByRole('navigation', { name: 'ניווט בתוך הדוח' })
     .getByRole('link', { name: 'מקורות המידע' })

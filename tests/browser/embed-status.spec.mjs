@@ -64,13 +64,12 @@ for (const { label, denied, heading, announcement } of cases) {
           url.pathname !== '/api/3/action/datastore_search'
         )
           return route.abort();
-        const failed = denied.includes(
-          url.searchParams.get('resource_id') ?? '',
-        );
+        const resource_id = url.searchParams.get('resource_id');
+        const failed = denied.includes(resource_id ?? '');
         return route.fulfill({
           status: failed ? 403 : 200,
           headers: { 'access-control-allow-origin': '*' },
-          json: { success: !failed, result: { records: [] } },
+          json: { success: !failed, result: { resource_id, records: [] } },
         });
       });
       await page.setViewportSize({ width: 360, height: 850 });
@@ -81,7 +80,7 @@ for (const { label, denied, heading, announcement } of cases) {
       await page.locator('#before').focus();
       for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
       await expect(input).toBeFocused();
-      await page.keyboard.type('0123456');
+      await page.keyboard.type(String(84).padStart(7, '0'));
       await page.keyboard.press('Enter');
       await expect(
         frame.getByRole('heading', { name: heading, exact: true }),
