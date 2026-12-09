@@ -11,14 +11,19 @@ import {
   link,
   mkdtemp,
   open,
+  opendir,
+  realpath,
   rm,
   rmdir,
+  unlink,
   writeFile,
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
+import { withPreservedCleanup } from '../private-staging.mjs';
+import { assertPrivateDirectory } from '../storage-topology.mjs';
 import { warehouseId, warehouseVersion } from './schema.mjs';
 
 const signature = Buffer.from('MYOTO-WAREHOUSE-1\0');
@@ -41,13 +46,50 @@ function cipherFor(header, passphrase, decrypt = false) {
 }
 
 async function staged(directory, names, action) {
-  const folder = await mkdtemp(join(directory, '.backup-'));
-  try {
-    return await action(...names.map((name) => join(folder, name)));
-  } finally {
-    for (const name of names) await rm(join(folder, name), { force: true });
-    await rmdir(folder);
-  }
+  const root = await realpath(directory);
+  await assertPrivateDirectory(root);
+  const lease = join(root, '.warehouse-backup.lock');
+  // A killed run leaves its lease/possibly plaintext behind. No PID-based
+  // auto-break: an operator must first check the directory and the old run.
+  const lock = await open(lease, 'wx', 0o600).catch((error) => {
+    if (error.code === 'EEXIST')
+      throw new Error(
+        'Warehouse encrypted backup or restore lease already exists.',
+      );
+    throw error;
+  });
+  return withPreservedCleanup(
+    async () => {
+      const entries = await opendir(root);
+      let seen = 0;
+      for await (const item of entries) {
+        if (++seen > 4096 || item.name.startsWith('.backup-'))
+          throw new Error(
+            'Warehouse backup staging requires operator inspection.',
+          );
+      }
+      const folder = await mkdtemp(join(root, '.backup-'));
+      return withPreservedCleanup(
+        async () => {
+          await assertPrivateDirectory(folder);
+          return action(...names.map((name) => join(folder, name)));
+        },
+        async () => {
+          for (const name of names)
+            await rm(join(folder, name), { force: true });
+          await rmdir(folder);
+        },
+        'Warehouse backup or restore staging could not be removed.',
+        'MYOTO_WAREHOUSE_STAGING_CLEANUP',
+      );
+    },
+    async () => {
+      await lock.close();
+      await unlink(lease);
+    },
+    'Warehouse encrypted backup or restore lease could not be released.',
+    'MYOTO_WAREHOUSE_LEASE_CLEANUP',
+  );
 }
 
 export function backupWarehouse(db, directory, output, passphrase) {
@@ -62,7 +104,7 @@ export function backupWarehouse(db, directory, output, passphrase) {
       ]);
       const cipher = cipherFor(header, passphrase);
       await backup(db, source);
-      await writeFile(encrypted, header, { flag: 'wx' });
+      await writeFile(encrypted, header, { flag: 'wx', mode: 0o600 });
       await pipeline(
         createReadStream(source),
         createGzip(),
@@ -120,7 +162,7 @@ export function restoreWarehouse(directory, input, output, passphrase) {
         }),
         cipher,
         createGunzip(),
-        createWriteStream(candidate, { flags: 'wx' }),
+        createWriteStream(candidate, { flags: 'wx', mode: 0o600 }),
       );
     } finally {
       await file.close();

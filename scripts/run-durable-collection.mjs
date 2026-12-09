@@ -10,7 +10,6 @@ import {
   readFile,
   realpath,
   rm,
-  stat,
   unlink,
   writeFile,
 } from 'node:fs/promises';
@@ -27,6 +26,8 @@ import {
   readLatestComplete,
   verifyCollectionCopyIntegrity,
 } from './collection-state.mjs';
+import { withPreservedCleanup } from './private-staging.mjs';
+import { independentStorageVolumes } from './storage-topology.mjs';
 import resources from '../src/data/resources.json' with { type: 'json' };
 
 const gpgEnvironment = () =>
@@ -90,6 +91,7 @@ export async function verifyCollectionGpg(
         })
       ).stdout,
     crypt = gpg,
+    removeStaging = (path) => rm(path, { recursive: true, force: true }),
   } = {},
 ) {
   signal?.throwIfAborted();
@@ -103,38 +105,41 @@ export async function verifyCollectionGpg(
   const ciphertext = join(staging, 'fixture.gpg');
   const restored = join(staging, 'restored.txt');
   const secret = randomBytes(24).toString('hex');
-  try {
-    await writeFile(plaintext, gpgFixture.plaintext, { mode: 0o600 });
-    const timeout = AbortSignal.timeout(10000);
-    const probeSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    await crypt(
-      [
-        '--cipher-algo',
-        'AES256',
-        '--symmetric',
-        '--output',
-        ciphertext,
-        plaintext,
-      ],
-      secret,
-      staging,
-      probeSignal,
-    );
-    await crypt(
-      ['--output', restored, '--decrypt', ciphertext],
-      secret,
-      staging,
-      probeSignal,
-    );
-    const bytes = await readFile(restored);
-    if (
-      bytes.length !== gpgFixture.bytes ||
-      createHash('sha256').update(bytes).digest('hex') !== gpgFixture.sha256
-    )
-      throw new Error('The synthetic GPG fixture did not restore exactly.');
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-  }
+  return withPreservedCleanup(
+    async () => {
+      await writeFile(plaintext, gpgFixture.plaintext, { mode: 0o600 });
+      const timeout = AbortSignal.timeout(10000);
+      const probeSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      await crypt(
+        [
+          '--cipher-algo',
+          'AES256',
+          '--symmetric',
+          '--output',
+          ciphertext,
+          plaintext,
+        ],
+        secret,
+        staging,
+        probeSignal,
+      );
+      await crypt(
+        ['--output', restored, '--decrypt', ciphertext],
+        secret,
+        staging,
+        probeSignal,
+      );
+      const bytes = await readFile(restored);
+      if (
+        bytes.length !== gpgFixture.bytes ||
+        createHash('sha256').update(bytes).digest('hex') !== gpgFixture.sha256
+      )
+        throw new Error('The synthetic GPG fixture did not restore exactly.');
+    },
+    () => removeStaging(staging),
+    'The synthetic GPG staging could not be removed.',
+    'MYOTO_GPG_STAGING_CLEANUP',
+  );
 }
 
 export async function collectionEvidence(fleet, output, expected) {
@@ -277,7 +282,7 @@ export async function runDurableCollection({
     await handle.close();
     await unlink(path);
   },
-  getDevice = async (path) => (await stat(path)).dev,
+  inspectVolume,
 }) {
   if (
     !isAbsolute(planPath ?? '') ||
@@ -304,10 +309,7 @@ export async function runDurableCollection({
   const backup = await realpath(plan.backup);
   assertOutsideGit(primary);
   assertOutsideGit(backup);
-  if (
-    primary === backup ||
-    (await getDevice(primary)) === (await getDevice(backup))
-  )
+  if (!(await independentStorageVolumes(primary, backup, inspectVolume)))
     throw new Error(
       'Collection requires distinct approved primary and backup volumes.',
     );
@@ -386,12 +388,18 @@ export async function runDurableCollection({
     const output = join(temporary, filename);
     const result =
       fleet === 'private'
-        ? await capturePrivate({ path: output, resume: resolvedPlan, signal })
+        ? await capturePrivate({
+            path: output,
+            resume: resolvedPlan,
+            signal,
+            inspectVolume,
+          })
         : await captureHeavy({
             output,
             full: true,
             resume: resolvedPlan,
             signal,
+            inspectVolume,
           });
     signal?.throwIfAborted();
     if (result.status === 'unchanged') {
@@ -412,41 +420,31 @@ export async function runDurableCollection({
       ...handoff,
       primary,
       backup,
+      inspectVolume,
       ciphertext: encrypted,
       signal,
       async verifyRestore(backupAsset, manifest) {
         signal?.throwIfAborted();
         const staging = await mkdtemp(join(backup, 'restore-staging-'));
-        const failures = [];
-        try {
-          await chmod(staging, 0o700);
-          const path = join(staging, filename);
-          await crypt(
-            ['--output', path, '--decrypt', backupAsset],
-            passphrase,
-            staging,
-          );
-          signal?.throwIfAborted();
-          const evidence = await collectionEvidence(fleet, path, manifest);
-          // Verify before cleanup so a cleanup failure cannot hide a checksum failure.
-          assertRestoreEvidence(evidence, manifest);
-          return evidence;
-        } catch (error) {
-          failures.push(error);
-          throw error;
-        } finally {
-          try {
-            await removeRestoreStaging(staging);
-          } catch (error) {
-            failures.push(error);
-            throw Object.assign(
-              new AggregateError(failures, restoreStagingWarning, {
-                cause: failures[0],
-              }),
-              { code: 'MYOTO_RESTORE_STAGING_CLEANUP' },
+        return withPreservedCleanup(
+          async () => {
+            await chmod(staging, 0o700);
+            const path = join(staging, filename);
+            await crypt(
+              ['--output', path, '--decrypt', backupAsset],
+              passphrase,
+              staging,
             );
-          }
-        }
+            signal?.throwIfAborted();
+            const evidence = await collectionEvidence(fleet, path, manifest);
+            // Verify before cleanup so a cleanup failure cannot hide a checksum failure.
+            assertRestoreEvidence(evidence, manifest);
+            return evidence;
+          },
+          () => removeRestoreStaging(staging),
+          restoreStagingWarning,
+          'MYOTO_RESTORE_STAGING_CLEANUP',
+        );
       },
     });
     promoted = true;

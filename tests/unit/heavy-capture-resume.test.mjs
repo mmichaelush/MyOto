@@ -352,8 +352,7 @@ async function fixtureCrypt(args, passphrase) {
 const testPromotion = (options) =>
   promoteCollection({
     ...options,
-    device: async (path) =>
-      path === primary ? 'fixture-primary' : 'fixture-backup',
+    inspectVolume: async (path) => ({ disk: path, aliases: [path] }),
     capacity: async () => ({
       volumeBytes: 100000000,
       availableBytes: 99999999,
@@ -365,7 +364,7 @@ const durable = (overrides = {}) => ({
   passphrase: randomBytes(24).toString('hex'),
   captureHeavy: (options) => capture(provider().fetcher, options),
   promote: testPromotion,
-  getDevice: async (path) => path,
+  inspectVolume: async (path) => ({ disk: path, aliases: [path] }),
   verifyGpg: null,
   ...overrides,
 });
@@ -921,7 +920,7 @@ test('same-volume plan is rejected before provider access', async () => {
   await expect(
     runDurableCollection(
       durable({
-        getDevice: async () => 'same',
+        inspectVolume: async () => ({ disk: 'same', aliases: ['same'] }),
         async captureHeavy() {
           entered = true;
         },
@@ -1154,7 +1153,7 @@ test.skipIf(process.platform === 'win32')(
           fleet: 'heavy',
           planPath: process.argv[1],
           passphrase: crypto.randomUUID(),
-          getDevice: async (path) => path,
+          inspectVolume: async (path) => ({ disk: path, aliases: [path] }),
           verifyGpg: null,
           async captureHeavy() {
             setInterval(() => {}, 60_000);
@@ -1227,8 +1226,8 @@ test('verifies backup and stages a hash-bound handoff accepted by the warehouse'
   const promoted = await runDurableCollection(options);
   const stage = join(root, 'warehouse-staging');
   const warehouseDir = join(root, 'warehouse');
-  await Promise.all([mkdir(stage), mkdir(warehouseDir)]);
-  const staged = await prepareCollectionWarehouse({
+  await Promise.all([mkdir(stage, { mode: 0o700 }), mkdir(warehouseDir)]);
+  const handoff = {
     fleet: 'heavy',
     backupRoot: backup,
     manifestId: promoted.manifest,
@@ -1236,6 +1235,24 @@ test('verifies backup and stages a hash-bound handoff accepted by the warehouse'
     passphrase: options.passphrase,
     license: 'Synthetic fixture only',
     crypt: fixtureCrypt,
+  };
+  await expect(
+    prepareCollectionWarehouse({
+      ...handoff,
+      inspectCapacity: async () => ({
+        bavail: 30n,
+        bsize: 1000n,
+        blocks: 100n,
+      }),
+      crypt() {
+        throw new Error('A rejected capacity check must not decrypt.');
+      },
+    }),
+  ).rejects.toThrow('Insufficient staging headroom');
+  expect(await readdir(stage)).toEqual([]);
+  const staged = await prepareCollectionWarehouse({
+    ...handoff,
+    inspectCapacity: async () => ({ bavail: 90n, bsize: 1000n, blocks: 100n }),
   });
   const descriptor = JSON.parse(
     await readFile(staged.sourceDescriptor, 'utf8'),
