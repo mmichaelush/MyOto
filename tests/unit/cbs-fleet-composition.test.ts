@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
 import {
+  compareOwnershipShares,
   countryComposition,
   ownershipComposition,
+  ownershipShareComparison,
   validateComposition,
 } from '../../src/domain/cbs-fleet-composition';
 
@@ -62,4 +64,31 @@ test('rejects duplicated categories, invalid precision and totals beyond roundin
   expect(() =>
     validateComposition({ ...model, rows: [{ category: 'א', tenths: 900 }] }),
   ).toThrow(/reconcile/);
+});
+
+test('compares published shares in percentage points without estimating counts', () => {
+  expect(ownershipShareComparison.map((row) => row.gapTenths)).toEqual([
+    -327, 223, 73, 31,
+  ]);
+  const [stock, firstRoad] = ownershipComposition;
+  expect(
+    compareOwnershipShares(stock, {
+      ...firstRoad,
+      rows: [...firstRoad.rows].reverse(),
+    }),
+  ).toEqual(ownershipShareComparison);
+});
+
+test('does not compare mismatched periods, populations or categories', () => {
+  const [stock, firstRoad] = ownershipComposition;
+  expect(compareOwnershipShares(firstRoad, stock)).toEqual([]);
+  expect(compareOwnershipShares(stock, { ...firstRoad, year: 2024 })).toEqual(
+    [],
+  );
+  expect(
+    compareOwnershipShares(stock, {
+      ...firstRoad,
+      rows: [...firstRoad.rows.slice(0, 3), { category: 'אחר', tenths: 42 }],
+    }),
+  ).toEqual([]);
 });

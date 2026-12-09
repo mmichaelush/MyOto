@@ -128,4 +128,40 @@ export const ownershipComposition = [
     276404,
     [560, 290, 109, 42],
   ),
-];
+] as const;
+
+// Compare reported shares, never estimates of group sizes or ownership changes.
+export function compareOwnershipShares(
+  stock: PublishedComposition,
+  firstRoad: PublishedComposition,
+) {
+  const byCategory = new Map(
+    firstRoad.rows.map(({ category, tenths }) => [category, tenths]),
+  );
+  if (
+    stock.group !== 'year-end-private' ||
+    firstRoad.group !== 'new-private-first-road' ||
+    stock.year !== firstRoad.year ||
+    stock.sourceUrl !== firstRoad.sourceUrl ||
+    stock.rows.length !== firstRoad.rows.length ||
+    byCategory.size !== firstRoad.rows.length ||
+    new Set(stock.rows.map(({ category }) => category)).size !==
+      stock.rows.length ||
+    stock.rows.some(({ category }) => !byCategory.has(category))
+  )
+    return [];
+
+  return stock.rows.map(({ category, tenths: stockTenths }) => {
+    const firstRoadTenths = byCategory.get(category)!;
+    return {
+      category,
+      stockTenths,
+      firstRoadTenths,
+      gapTenths: firstRoadTenths - stockTenths,
+    };
+  });
+}
+
+export const ownershipShareComparison = compareOwnershipShares(
+  ...ownershipComposition,
+);
