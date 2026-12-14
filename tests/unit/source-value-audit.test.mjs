@@ -248,7 +248,7 @@ describe('source value audit resource identity', () => {
 });
 
 describe('recall value audit detail projection', () => {
-  for (const [label, detail, outcome] of [
+  for (const [label, detail, outcome, onlySample] of [
     ['valid', 0, 'exact array'],
     ['null', null, 'exact array; partial recall details'],
     ['missing', undefined, 'exact array; partial recall details'],
@@ -257,6 +257,12 @@ describe('recall value audit detail projection', () => {
     ['array', ['synthetic'], null],
     ['numeric string', '0', null],
     ['unsafe integer', Number.MAX_SAFE_INTEGER + 1, null],
+    [
+      'missing from the initial sample',
+      null,
+      'exact array; partial recall details',
+      true,
+    ],
   ]) {
     it(`handles a ${label} detail key without filtering on it`, async () => {
       const requests = [];
@@ -269,7 +275,7 @@ describe('recall value audit detail projection', () => {
             _id: 1,
             // Zero is deliberately not a vehicle plate; only type is tested.
             MISPAR_RECHEV: 0,
-            RECALL_ID: phase === 1 ? 0 : detail,
+            RECALL_ID: phase === 1 && !onlySample ? 0 : detail,
           };
           return Response.json(
             {
@@ -293,7 +299,8 @@ describe('recall value audit detail projection', () => {
           'Recall audit encountered an invalid detail key',
         );
       else expect(await checkSource('recall', client)).toBe(outcome);
-      expect(requests).toHaveLength(2);
+      expect(requests).toHaveLength(onlySample ? 1 : 2);
+      if (onlySample) return;
       expect(JSON.parse(requests[1].get('filters'))).toEqual({
         MISPAR_RECHEV: [0],
       });

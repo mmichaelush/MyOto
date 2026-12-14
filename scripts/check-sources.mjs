@@ -79,6 +79,20 @@ async function query(client, name, parameters, selected) {
 
 const partialRecall = 'exact array; partial recall details';
 
+function recallDetailsPartial(rows, fieldType) {
+  const details = rows.map(({ RECALL_ID }) => RECALL_ID);
+  if (
+    details.some(
+      (detail) =>
+        detail !== null &&
+        detail !== undefined &&
+        !keyMatchesType(detail, fieldType),
+    )
+  )
+    throw new Error('Recall audit encountered an invalid detail key');
+  return details.some((detail) => detail === null || detail === undefined);
+}
+
 export async function checkSource(name, client = createSourceClient()) {
   const contracts = valueContracts();
   if (!Object.hasOwn(contracts, name))
@@ -91,10 +105,20 @@ export async function checkSource(name, client = createSourceClient()) {
   const singleField = fields.length === 1 || name === 'recall';
   const key = fields[0];
   const replayFields = singleField ? [key] : fields;
-  const samples = sample.records.filter((row) =>
+  const candidates = sample.records.filter((row) =>
     replayFields.every((field) => keyMatchesType(row[field], expected[field])),
   );
-  if (!samples.length) throw new Error('No replayable sample keys');
+  if (!candidates.length) throw new Error('No replayable sample keys');
+  // Preserve the existing request gate: a plate without a sample detail key
+  // is partial evidence and never causes a replay on its own.
+  const partialSample =
+    name === 'recall' && recallDetailsPartial(candidates, expected.RECALL_ID);
+  const samples = partialSample
+    ? candidates.filter((row) =>
+        keyMatchesType(row.RECALL_ID, expected.RECALL_ID),
+      )
+    : candidates;
+  if (!samples.length) return partialRecall;
   const keys = [...new Set(samples.map((row) => row[key]))];
   const filters = singleField
     ? { [key]: keys }
@@ -158,21 +182,14 @@ export async function checkSource(name, client = createSourceClient()) {
       throw new Error('Offset did not return the expected row and key');
   }
   if (name === 'recall') {
-    const rows = [...samples, ...replay.records];
-    if (
-      rows.some(
-        ({ RECALL_ID }) =>
-          RECALL_ID !== null &&
-          RECALL_ID !== undefined &&
-          !keyMatchesType(RECALL_ID, expected.RECALL_ID),
-      )
-    )
-      throw new Error('Recall audit encountered an invalid detail key');
+    const partialReplay = recallDetailsPartial(
+      replay.records,
+      expected.RECALL_ID,
+    );
     const replayById = new Map(replay.records.map((row) => [rowId(row), row]));
     if (
-      rows.some(
-        ({ RECALL_ID }) => RECALL_ID === null || RECALL_ID === undefined,
-      ) ||
+      partialSample ||
+      partialReplay ||
       samples.some((row) => {
         const received = replayById.get(rowId(row));
         return (
