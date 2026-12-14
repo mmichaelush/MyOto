@@ -7,18 +7,16 @@ import {
   powertrainValues,
 } from '../../data/catalog-powertrain';
 import { cohorts } from '../../data/cohorts';
+import { publicSampleNamedLabels } from '../../domain/public-sample-buckets';
 import '../../styles/catalog.css';
 const base = import.meta.env.BASE_URL + 'models/';
 const modelCount = catalog.makes.reduce((n, make) => n + make.models.length, 0);
 const ownershipTypes = [
   ...new Set(
-    Object.values(cohorts).flatMap(
-      (cohort) =>
-        cohort?.ownership.flatMap(([label, occurrences]) =>
-          occurrences >= 5 && label !== 'לא ידוע' && label !== 'קטגוריות נוספות'
-            ? [label]
-            : [],
-        ) ?? [],
+    Object.values(cohorts).flatMap((cohort) =>
+      [...publicSampleNamedLabels(cohort?.ownership ?? [])].filter(
+        (label) => label !== 'לא ידוע',
+      ),
     ),
   ),
 ].sort((a, b) => a.localeCompare(b, 'he', { numeric: true }));
@@ -280,11 +278,12 @@ for (const make of catalog.makes)
         powertrain: selectedPowertrain,
         powertrainIndex: specs,
       };
+      const yearFilter = requestedYear ? Number(requestedYear) : undefined;
       const matches = rankCatalog(
         list,
         query,
         selectedMake,
-        requestedYear ? Number(requestedYear) : undefined,
+        yearFilter,
         filters,
       );
       const shown = matches.slice(0, 36);
@@ -317,8 +316,29 @@ for (const make of catalog.makes)
       makes.hidden = true;
       section.hidden = false;
       section.removeAttribute('aria-busy');
+      if (!matches.length && selectedTrim && selectedOwnership) {
+        const scope = rankCatalog(list, query, selectedMake, yearFilter, {
+          powertrain: selectedPowertrain,
+          powertrainIndex: specs,
+        });
+        if (scope.length) {
+          const hasJointEvidence = scope.some(({ path, years }) =>
+            data?.[path]?.ownershipByTrim?.some(([, , jointYears]) =>
+              jointYears.some((year) =>
+                yearFilter === undefined
+                  ? years.includes(year)
+                  : year === yearFilter,
+              ),
+            ),
+          );
+          status.textContent = hasJointEvidence
+            ? 'לא נמצאה התאמה לשילוב הזה במדגמים הזמינים.'
+            : 'אין נתוני מדגם זמינים לשילוב רמת גימור וסוג בעלות בדגמים האלה. אפשר להסיר אחד משני המסננים.';
+          return;
+        }
+      }
       status.textContent = !matches.length
-        ? selectedOwnership
+        ? selectedOwnership && !selectedTrim
           ? 'לא נמצאה התאמה במדגמי הבעלות הזמינים.'
           : 'לא נמצאו דגמים. אפשר לשנות את החיפוש או את המסננים.'
         : shown.length < matches.length
