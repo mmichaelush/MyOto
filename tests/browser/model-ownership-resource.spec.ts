@@ -6,7 +6,7 @@ type FrameFault = 'nonempty' | 'nonboolean' | 'missing-estimate' | 'estimated';
 type Scenario =
   | { phase: 'count' | 'records'; fault: 'missing' | 'different' }
   | { phase: 'frame'; fault: FrameFault }
-  | { phase: 'empty' | 'valid' };
+  | { phase: 'empty' | 'valid' | 'pooled' };
 
 const scenarios: [string, Scenario][] = [
   ...(['count', 'records'] as const).flatMap((phase) =>
@@ -33,6 +33,10 @@ const scenarios: [string, Scenario][] = [
     'explicitly exact empty count frame preserves a valid sample',
     { phase: 'valid' },
   ],
+  [
+    'ownership sampler pools a small residual without exposing either label',
+    { phase: 'pooled' },
+  ],
 ];
 
 for (const [title, scenario] of scenarios) {
@@ -43,7 +47,9 @@ for (const [title, scenario] of scenarios) {
       serviceWorkers: 'block',
     });
     const expectedRequests =
-      scenario.phase === 'records' || scenario.phase === 'valid'
+      scenario.phase === 'records' ||
+      scenario.phase === 'valid' ||
+      scenario.phase === 'pooled'
         ? ['count', 'records']
         : ['count'];
     const seen: string[] = [];
@@ -115,7 +121,11 @@ for (const [title, scenario] of scenarios) {
                     degem_cd: Number(model),
                     shnat_yitzur: Number(year),
                     baalut:
-                      index < 15 ? 'בעלות סינתטית א׳' : 'בעלות סינתטית ב׳',
+                      scenario.phase === 'pooled' && index === 19
+                        ? 'בעלות סינתטית נדירה'
+                        : index < (scenario.phase === 'pooled' ? 14 : 15)
+                          ? 'בעלות סינתטית א׳'
+                          : 'בעלות סינתטית ב׳',
                   })),
             };
           },
@@ -141,16 +151,25 @@ for (const [title, scenario] of scenarios) {
       await form.getByRole('button', { name: 'בדיקת מדגם עדכני' }).click();
       const status = form.getByRole('status');
       const output = form.locator('[data-sample-output]');
-      if (scenario.phase === 'valid') {
+      if (scenario.phase === 'valid' || scenario.phase === 'pooled') {
         await expect(status).toHaveText(
           'שנתון 2010 · מדגם של 20 כלי רכב פעילים ממאגר הרישוי, לא מכלל הצי',
         );
         await expect(
           output.getByRole('meter', { name: 'בעלות סינתטית א׳ מתוך 20' }),
-        ).toHaveAttribute('value', '15');
+        ).toHaveAttribute('value', scenario.phase === 'valid' ? '15' : '14');
         await expect(
-          output.getByRole('meter', { name: 'בעלות סינתטית ב׳ מתוך 20' }),
-        ).toHaveAttribute('value', '5');
+          output.getByRole('meter', {
+            name:
+              scenario.phase === 'valid'
+                ? 'בעלות סינתטית ב׳ מתוך 20'
+                : 'קטגוריות שאוחדו מתוך 20',
+          }),
+        ).toHaveAttribute('value', scenario.phase === 'valid' ? '5' : '6');
+        if (scenario.phase === 'pooled') {
+          await expect(output.getByText('בעלות סינתטית ב׳')).toHaveCount(0);
+          await expect(output.getByText('בעלות סינתטית נדירה')).toHaveCount(0);
+        }
       } else {
         await expect(status).toHaveText(
           scenario.phase === 'empty'
