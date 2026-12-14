@@ -143,7 +143,7 @@ for (const [title, scenario] of scenarios) {
       const output = form.locator('[data-sample-output]');
       if (scenario.phase === 'valid') {
         await expect(status).toHaveText(
-          'שנתון 2010 · מדגם של 20 כלי רכב פעילים',
+          'שנתון 2010 · מדגם של 20 כלי רכב פעילים ממאגר הרישוי, לא מכלל הצי',
         );
         await expect(
           output.getByRole('meter', { name: 'בעלות סינתטית א׳ מתוך 20' }),
