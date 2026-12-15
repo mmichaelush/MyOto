@@ -183,6 +183,9 @@ body:has(.catalog-heading) {
 .ownership-sample-controls select {
   min-height: 44px;
 }
+.ownership-sample-controls button[aria-disabled='true'] {
+  cursor: progress;
+}
 .ownership-sample-form [data-sample-output] {
   max-inline-size: 44rem;
 }
