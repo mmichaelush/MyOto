@@ -2,6 +2,7 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
 import {
   minimumPublicSampleSize,
+  projectMileageCoverage,
   publicSampleBuckets,
   publicSampleJoint,
   publicSampleNamedLabels,
@@ -134,7 +135,10 @@ const result = {
   cohorts: Object.fromEntries(
     Object.entries(prior.cohorts).map(([key, sample]) => [
       key,
-      sanitizeStoredJoint(sample),
+      {
+        ...sanitizeStoredJoint(sample),
+        mileage: projectMileageCoverage(sample.mileage, sample.n),
+      },
     ]),
   ),
 };
@@ -244,7 +248,10 @@ for (const [make, slug, year] of cohorts) {
     ownershipByTrim: ownershipByTrim(sample, trims, ownership),
     fuel: distribution(sample, 'sug_delek_nm'),
     trims,
-    mileage: mileageSummary(mileage, 20, true),
+    mileage: projectMileageCoverage(
+      mileageSummary(mileage, 20, true),
+      sample.length,
+    ),
   };
   refreshed++;
 }
@@ -257,7 +264,7 @@ console.log(
   Object.entries(result.cohorts)
     .map(
       ([key, stats]) =>
-        `${key}: ${stats.n} vehicles, ${stats.mileage?.n ?? 0} published mileage readings`,
+        `${key}: ${stats.n} vehicles, ${stats.mileage?.n ?? 'unavailable'} published mileage reading count`,
     )
     .join('\n'),
 );

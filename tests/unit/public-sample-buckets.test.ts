@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  projectMileageCoverage,
   projectPublicSample,
   publicSampleBuckets,
   publicSampleOther,
@@ -84,5 +85,49 @@ describe('public-registry sample display buckets', () => {
     expect(projected.mileage).toBe(source.mileage);
     expect(source.ownership[2]).toEqual([publicSampleOther, 4]);
     expect(projectPublicSample(projected)).toEqual(projected);
+  });
+});
+
+describe('public mileage coverage', () => {
+  const sampleSize = 30;
+  const quartiles = { p25: 30_000, median: 40_000, p75: 50_000 };
+
+  it.each([1, 2, 3, 4])(
+    'withholds exact coverage and summable bands when the complement is %i',
+    (missing) => {
+      const n = sampleSize - missing;
+      const mileage = {
+        ...quartiles,
+        n,
+        bands: [
+          [40_000, 10],
+          [60_000, n - 10],
+        ] as const,
+      };
+      const sample = {
+        n: sampleSize,
+        colors: [],
+        ownership: [],
+        fuel: [],
+        trims: [],
+        mileage,
+      };
+      const projected = projectPublicSample(sample);
+      expect(JSON.parse(JSON.stringify(projected.mileage))).toEqual({
+        ...quartiles,
+        n: null,
+      });
+      expect(projectMileageCoverage(mileage, sampleSize)).toEqual(
+        projected.mileage,
+      );
+      expect(projectPublicSample(projected)).toEqual(projected);
+      expect(sample.mileage.n).toBe(n);
+      expect(sample.mileage.bands).toHaveLength(2);
+    },
+  );
+
+  it.each([0, 5])('preserves safe coverage with complement %i', (missing) => {
+    const mileage = { ...quartiles, n: sampleSize - missing };
+    expect(projectMileageCoverage(mileage, sampleSize)).toBe(mileage);
   });
 });

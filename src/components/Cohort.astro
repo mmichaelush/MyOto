@@ -35,8 +35,9 @@ const distributions = stat
         <div class="datum">
           <dt>קריאות זמינות במדגם</dt>
           <dd>
-            {stat.mileage.n} מתוך {stat.n} (
-            {Math.round((stat.mileage.n / stat.n) * 100)}%)
+            {stat.mileage.n === null
+              ? 'מספר הקריאות אינו זמין'
+              : `${stat.mileage.n} מתוך ${stat.n} (${Math.round((stat.mileage.n / stat.n) * 100)}%)`}
           </dd>
         </div>
         <div class="datum">

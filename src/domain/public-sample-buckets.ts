@@ -127,7 +127,24 @@ type StoredSample = {
   fuel: Bucket[];
   trims: Bucket[];
   ownershipByTrim?: [trim: string, owner: string, count: number][];
+  mileage?: {
+    n: number | null;
+    bands?: readonly (readonly [number, number])[];
+  } | null;
 };
+
+export function projectMileageCoverage<T extends StoredSample['mileage']>(
+  mileage: T,
+  sampleSize: number,
+) {
+  if (!mileage) return mileage;
+  const missing = mileage.n === null ? null : sampleSize - mileage.n;
+  if (missing === null || (missing > 0 && missing < 5)) {
+    // Exact band counts sum to the withheld number of usable readings.
+    return { ...mileage, n: null, bands: undefined };
+  }
+  return mileage;
+}
 
 export function projectPublicSample<T extends StoredSample>(sample: T) {
   const colors = publicSampleBuckets(sample.colors, sample.n);
@@ -138,7 +155,16 @@ export function projectPublicSample<T extends StoredSample>(sample: T) {
     sample.ownershipByTrim === undefined
       ? undefined
       : publicSampleJoint(sample.ownershipByTrim, trims, ownership, sample.n);
-  return { ...sample, colors, ownership, fuel, trims, ownershipByTrim };
+  const mileage = projectMileageCoverage(sample.mileage, sample.n);
+  return {
+    ...sample,
+    colors,
+    ownership,
+    fuel,
+    trims,
+    ownershipByTrim,
+    mileage,
+  };
 }
 
 // Carried-forward cohorts are serialized directly by the monthly job, before
