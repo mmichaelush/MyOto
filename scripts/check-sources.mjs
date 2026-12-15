@@ -105,9 +105,24 @@ export async function checkSource(name, client = createSourceClient()) {
   const singleField = fields.length === 1 || name === 'recall';
   const key = fields[0];
   const replayFields = singleField ? [key] : fields;
-  const candidates = sample.records.filter((row) =>
-    replayFields.every((field) => keyMatchesType(row[field], expected[field])),
-  );
+  const candidates = sample.records.filter((row) => {
+    let missing = false;
+    for (const field of replayFields) {
+      const value = row[field];
+      const type = expected[field];
+      if (
+        value === null ||
+        value === undefined ||
+        value === '' ||
+        (type === 'text' && typeof value === 'string' && !value.trim())
+      ) {
+        missing = true;
+      } else if (!keyMatchesType(value, type)) {
+        throw new Error('Unexpected sample key type');
+      }
+    }
+    return !missing;
+  });
   if (!candidates.length) throw new Error('No replayable sample keys');
   // Preserve the existing request gate: a plate without a sample detail key
   // is partial evidence and never causes a replay on its own.

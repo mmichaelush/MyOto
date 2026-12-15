@@ -166,7 +166,17 @@ describe('source value audit resource identity', () => {
       { ...rows[1], mispar_rechev: ['synthetic-invalid-key'] },
     ]);
     await expect(checkSource('offRoad_2', client)).rejects.toThrow(
-      'No replayable sample keys',
+      'Unexpected sample key type',
+    );
+    expect(requests).toHaveLength(1);
+  });
+
+  it('rejects a wrong-type sample key alongside a replayable key', async () => {
+    const { client, requests } = mockClient(undefined, undefined, (phase) =>
+      phase === 0 ? [rows[0], { ...rows[1], mispar_rechev: 0 }] : [rows[0]],
+    );
+    await expect(checkSource('offRoad_2', client)).rejects.toThrow(
+      'Unexpected sample key type',
     );
     expect(requests).toHaveLength(1);
   });
