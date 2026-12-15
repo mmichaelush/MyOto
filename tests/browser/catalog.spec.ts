@@ -212,16 +212,21 @@ test('fails over to manufacturer navigation and retries a failed scoped index', 
   const searchResponse = page.waitForResponse(
     '**/models/indexes/toyota/search.json',
   );
-  const navigation = page.goto(
+  const powertrainRequest = page.waitForRequest(
+    '**/models/indexes/toyota/powertrain.json',
+  );
+  await page.goto(
     '/MyOto/models/?make=toyota&year=2021&propulsion=' +
       encodeURIComponent('היברידי רגיל'),
+    { waitUntil: 'domcontentloaded' },
   );
+  // The first powertrain response is still held while the loading UI renders.
+  await powertrainRequest;
   await expect(page.getByRole('status')).toHaveText('טוען תוצאות…');
   await expect(
     page.getByRole('heading', { name: 'רשימת יצרנים' }),
   ).toBeVisible();
   // Finish the scoped search request so the retry can reuse its successful result.
-  await navigation;
   await (await searchResponse).finished();
   failFirstRequest();
 
