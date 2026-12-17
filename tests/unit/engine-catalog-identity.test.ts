@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import {
   engineCodesForKeys,
   engineModels,
+  engineObservationsForKeys,
   engines,
 } from '../../src/data/engine-catalog';
 
@@ -65,6 +66,18 @@ it('quarantines every duplicate variant ID without reducing observations', () =>
   expect(engineCodesForKeys(['shared']).map(({ code }) => code)).toEqual([
     'AAA',
     'BBB',
+  ]);
+  expect(
+    engineObservationsForKeys([
+      'unique',
+      'unique',
+      'shared',
+      'dupe',
+      'missing',
+    ]).map(({ engine: { code }, count }) => [code, count]),
+  ).toEqual([
+    ['AAA', 8],
+    ['BBB', 9],
   ]);
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({
