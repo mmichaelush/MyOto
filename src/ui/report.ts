@@ -12,7 +12,10 @@ import {
   type DataSection,
   type DataTable,
 } from '../presentation/vehicle-view-model';
-import { vehicleTimeline } from '../domain/vehicle-timeline';
+import {
+  vehicleTimeline,
+  type VehicleTimelineEvent,
+} from '../domain/vehicle-timeline';
 import { element, link } from './dom';
 import { icon, mark } from './icons';
 import { renderRecall } from './recall-panel';
@@ -75,7 +78,9 @@ function dataSection(data: DataSection) {
   return section;
 }
 
-export function dataTable(data: DataTable) {
+export function dataTable(
+  data: Omit<DataTable, 'rows'> & { rows: (string | Node)[][] },
+) {
   const section = element('section', undefined, 'data-section');
   section.dataset.sectionId = data.id;
   section.append(mark(element('h3', data.title), data.icon));
@@ -94,11 +99,100 @@ export function dataTable(data: DataTable) {
   const body = table.createTBody();
   for (const values of data.rows) {
     const row = body.insertRow();
-    for (const value of values) row.insertCell().append(element('bdi', value));
+    for (const value of values)
+      row
+        .insertCell()
+        .append(typeof value === 'string' ? element('bdi', value) : value);
   }
   scroll.append(table);
   section.append(scroll);
   return section;
+}
+
+const timelinePrecision = {
+  day: 'יום מדווח',
+  month: 'חודש מדווח',
+  quarter: 'רבעון מדווח',
+  year: 'שנה מדווחת',
+};
+
+const timelineEvidence = {
+  registry: 'נתון מהמרשם',
+  supplement: 'מקור משלים',
+  'plate-only': 'שיוך לפי לוחית בלבד',
+};
+
+function timelineDisclosure(events: readonly VehicleTimelineEvent[]) {
+  const timeline = element('details', undefined, 'advanced');
+  timeline.id = 'vehicle-timeline';
+  const summary = mark(element('summary', 'ציר זמן'), 'calendar-days');
+  const table = dataTable({
+    id: 'timeline-events',
+    title: 'אירועים מתועדים',
+    icon: 'calendar-days',
+    labels: ['מועד', 'אירוע או סוג בעלות', 'מקור'],
+    note: 'תקופות בעלות מתייחסות ללוחית. סדר האירועים בתקופות חופפות משוער.',
+    rows: events.map((event) => {
+      const date = element('div');
+      date.append(
+        element('bdi', event.date),
+        element(
+          'small',
+          timelinePrecision[event.precision],
+          'timeline-detail muted',
+        ),
+      );
+      const source = resources[event.source];
+      const ownership = event.source === 'history_2';
+      const provenance = element('div');
+      provenance.append(
+        link(
+          ownership ? 'היסטוריית בעלות לפי לוחית' : source.label,
+          source.url,
+        ),
+        element(
+          'small',
+          timelineEvidence[event.evidence] +
+            (event.partialSource ? ' · תשובת מקור חלקית' : ''),
+          'timeline-detail muted',
+        ),
+      );
+      return [date, event.title, provenance];
+    }),
+  });
+  const groups = events.map((event) =>
+    event.source === 'history_2' ? 'ownership' : 'registry',
+  );
+  if (new Set(groups).size > 1) {
+    const controls = element('div', undefined, 'timeline-controls');
+    const label = element('label', 'סינון אירועים');
+    const select = element('select');
+    for (const [value, name] of [
+      ['all', 'כל האירועים'],
+      ['registry', 'רישום, רישוי ומבחנים'],
+      ['ownership', 'תקופות בעלות'],
+    ]) {
+      const option = element('option', name);
+      option.value = value;
+      select.append(option);
+    }
+    const status = element('span', undefined, 'muted');
+    status.setAttribute('role', 'status');
+    const rows = table.querySelectorAll<HTMLTableRowElement>('tbody tr');
+    select.addEventListener('change', () => {
+      let visible = 0;
+      rows.forEach((row, index) => {
+        row.hidden = select.value !== 'all' && groups[index] !== select.value;
+        if (!row.hidden) visible++;
+      });
+      status.textContent = `מוצגות ${visible} מתוך ${events.length} רשומות`;
+    });
+    label.append(select);
+    controls.append(label, status);
+    table.querySelector('.table-scroll')?.before(controls);
+  }
+  timeline.append(summary, table);
+  return { timeline, summary };
 }
 
 export function sourceDetails(report: Report, checked: SourceReplies = {}) {
@@ -271,6 +365,20 @@ export function renderReport(report: Report, checked?: SourceReplies) {
   if (details.children.length)
     nav.append(link('מפרט ורישוי', '#vehicle-details'));
   if (history.length) nav.append(link('היסטוריה', '#vehicle-history'));
+  const chronology = vehicleTimeline(report, today);
+  const timeline = chronology.length
+    ? timelineDisclosure(chronology)
+    : undefined;
+  if (timeline) {
+    const jump = link('ציר זמן', '#vehicle-timeline');
+    jump.addEventListener('click', (event) => {
+      event.preventDefault();
+      timeline.timeline.open = true;
+      timeline.timeline.scrollIntoView({ block: 'start' });
+      timeline.summary.focus({ preventScroll: true });
+    });
+    nav.append(jump);
+  }
   const sourceLink = link('מקורות המידע', '#report-sources');
   sourceLink.addEventListener('click', () => {
     sources.open = true;
@@ -280,23 +388,7 @@ export function renderReport(report: Report, checked?: SourceReplies) {
   if (recall) article.append(recall);
   if (details.children.length) article.append(details);
   if (details.children.length > 1) nav.append(arrangeReport(details));
-  const chronology = vehicleTimeline(report, today);
-  if (chronology.length > 1) {
-    const timeline = element('details', undefined, 'advanced');
-    timeline.id = 'vehicle-timeline';
-    timeline.append(
-      mark(element('summary', 'ציר זמן'), 'calendar-days'),
-      dataTable({
-        id: 'timeline-events',
-        title: 'אירועים מתועדים',
-        icon: 'calendar-days',
-        labels: ['מועד', 'אירוע או סוג בעלות', 'מקור'],
-        rows: chronology,
-        note: 'כאשר המקור מוסר רבעון, מוצג טווח החודשים. כאשר טווחי הזמן חופפים, הסדר המוצג אינו קובע את סדר האירועים בפועל.',
-      }),
-    );
-    article.append(timeline);
-  }
+  if (timeline) article.append(timeline.timeline);
   const buyer = renderBuyerChecks(report);
   if (buyer) article.append(buyer);
   if (

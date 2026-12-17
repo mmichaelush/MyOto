@@ -1,9 +1,10 @@
-import { resources } from '../data/sources';
+import type { SourceId } from '../data/sources';
 import type { Scalar } from '../data/types';
-import { dateLabel, dateOrder } from './format';
+import { dateLabel } from './format';
 import {
   reportedOwnershipHistory,
   ownershipPeriodLabel,
+  parseOwnershipPeriod,
 } from './ownership-history';
 import type { Report } from './report';
 import {
@@ -19,8 +20,38 @@ const datedFields = [
   ['taarich_bitzul', 'ביטול רישום'],
 ] as const;
 
-function calendarValue(value: Scalar) {
-  return String(value ?? '').replace(/^(\d{4})-(\d)$/, '$1-0$2');
+export type VehicleTimelineEvent = {
+  date: string;
+  precision: 'day' | 'month' | 'quarter' | 'year';
+  order: number;
+  title: string;
+  source: SourceId;
+  evidence: 'registry' | 'supplement' | 'plate-only';
+  partialSource: boolean;
+};
+
+function reportedDate(value: Scalar, today: Date) {
+  const day = registryInspectionEvidence(value, today);
+  if (day.kind === 'occurred')
+    return {
+      date: dateLabel(day.date),
+      precision: 'day' as const,
+      order: day.order,
+    };
+  if (day.kind === 'future') return;
+
+  const period = parseOwnershipPeriod(value, 'as-reported');
+  if (!period.valid || period.precision === 'quarter') return;
+  const earliest = new Date(period.earliest).toISOString().slice(0, 10);
+  if (registryInspectionEvidence(earliest, today).kind === 'occurred')
+    return {
+      date:
+        period.precision === 'month'
+          ? dateLabel(earliest.slice(0, 7))
+          : earliest.slice(0, 4),
+      precision: period.precision,
+      order: period.earliest,
+    };
 }
 
 export function reportedInspectionEvidence(
@@ -53,46 +84,62 @@ export function reportedInspectionEvidence(
     : evidence;
 }
 
-export function vehicleTimeline(report: Report, today = new Date()) {
-  const events = new Map<string, { order: number; columns: string[] }>();
-  if (!report.identity || report.domain !== 'registration') return [];
+export function vehicleTimeline(
+  report: Report,
+  today = new Date(),
+): VehicleTimelineEvent[] {
+  const events = new Map<string, VehicleTimelineEvent>();
+  if (
+    !report.identity ||
+    report.domain !== 'registration' ||
+    !report.complete ||
+    report.unverified.includes(report.identity)
+  )
+    return [];
   for (const [field, label] of datedFields) {
     const observation = report.fields[field];
     if (!observation || observation.conflicting) continue;
-    const { source, value } = observation.chosen;
+    const { source, value, confidence } = observation.chosen;
+    if (report.separated.includes(source) || report.unverified.includes(source))
+      continue;
     const inspection =
       field === 'mivchan_acharon_dt'
         ? reportedInspectionEvidence(report, today)
         : undefined;
     if (inspection && inspection.kind !== 'occurred') continue;
-    const date = inspection?.date ?? calendarValue(value);
-    const order = inspection?.order ?? dateOrder(date);
-    if (!inspection && !order) continue;
-    const event = {
-      order,
-      columns: [dateLabel(date), label, resources[source].label],
+    const date = reportedDate(inspection?.date ?? value, today);
+    if (!date) continue;
+    const event: VehicleTimelineEvent = {
+      ...date,
+      title: label,
+      source,
+      evidence: confidence,
+      partialSource: Boolean(report.sources[source]?.issue),
     };
-    events.set([label, dateLabel(date)].join('/'), event);
+    const key = JSON.stringify([label, event.date, event.source]);
+    events.set(key, event);
   }
 
   // Ownership records are keyed by plate and may share the same reported period.
-  const ownership = reportedOwnershipHistory(report, today).flatMap(
+  const ownership = reportedOwnershipHistory(
+    report,
+    today,
+  ).flatMap<VehicleTimelineEvent>(
     ({ period, future, type, chronologySuspect }) =>
       period.valid && !future && !chronologySuspect
         ? [
             {
+              title: type || 'סוג לא זמין',
               order: period.earliest,
-              columns: [
-                ownershipPeriodLabel(period),
-                type || 'סוג לא זמין',
-                'היסטוריית בעלות לפי לוחית',
-              ],
+              date: ownershipPeriodLabel(period),
+              precision: period.precision,
+              source: 'history_2',
+              evidence: 'plate-only',
+              partialSource: Boolean(report.sources.history_2?.issue),
             },
           ]
         : [],
   );
 
-  return [...events.values(), ...ownership]
-    .sort((a, b) => b.order - a.order)
-    .map(({ columns }) => columns);
+  return [...events.values(), ...ownership].sort((a, b) => b.order - a.order);
 }

@@ -83,6 +83,24 @@ test('keeps the same ownership periods and uncertainty in the report and exports
     'פרטי',
     'עלייה לכביש',
   ]);
+  const filter = page.getByRole('combobox', { name: 'סינון אירועים' });
+  await filter.focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(filter).toHaveValue('ownership');
+  await expect(timeline.locator('tbody tr:visible')).toHaveCount(4);
+  await expect(timeline.getByText('עלייה לכביש')).toBeHidden();
+  await expect(timeline.locator('tbody tr:visible').first()).toContainText(
+    'שיוך לפי לוחית בלבד',
+  );
+  await expect(page.locator('#vehicle-timeline [role="status"]')).toHaveText(
+    'מוצגות 4 מתוך 5 רשומות',
+  );
+  await filter.selectOption('registry');
+  await expect(timeline.locator('tbody tr:visible')).toHaveCount(1);
+  await expect(timeline.getByText('עלייה לכביש')).toBeVisible();
+  await filter.selectOption('all');
+  await expect(timeline.locator('tbody tr:visible')).toHaveCount(5);
   await page.emulateMedia({ media: 'print' });
   await expect(table).toContainText('ינואר–מרץ 2023');
   await page.emulateMedia({ media: 'screen' });

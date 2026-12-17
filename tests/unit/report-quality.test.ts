@@ -54,12 +54,12 @@ test('repeated dealer rows in the same period do not count as distinct owners', 
 
 test('an independent registry date never dates the mileage reading', () => {
   const registration = source({
-    misgeret: 'JTNFAKE1123456789',
-    mispar_manoa: 'ENGINE12345',
+    misgeret: 'synthetic-report-chassis',
+    mispar_manoa: 'synthetic-engine-match1',
     mivchan_acharon_dt: '2026-06-04',
   });
   const history = source({
-    mispar_manoa: 'ENGINE12345',
+    mispar_manoa: 'synthetic-engine-match1',
     kilometer_test_aharon: 80000,
   });
   const report = buildReport(
@@ -98,7 +98,7 @@ test('an independent registry date never dates the mileage reading', () => {
     [
       '22345678',
       registration,
-      source({ ...history.rows[0], mispar_manoa: 'UNCERTAIN' }),
+      source({ ...history.rows[0], mispar_manoa: 'synthetic-engine-other2' }),
     ],
   ] as const;
   for (const [number, officialRegistry, officialMileage] of changed) {
@@ -218,13 +218,16 @@ test('orders dated events while preserving separate ownership records in a quart
     true,
   );
   const rows = vehicleTimeline(report);
-  expect(rows.map((row) => row[1])).toEqual([
+  expect(rows.map((row) => row.title)).toEqual([
     'טסט אחרון לפי המרשם',
     'פרטי',
     'סוחר',
     'עלייה לכביש',
   ]);
-  expect(rows[1][0]).toBe(rows[2][0]);
-  expect(rows[3][0]).toBe('01/2021');
-  expect(rows.flat()).not.toContain('123456');
+  expect(rows[1].date).toBe(rows[2].date);
+  expect(rows[1].precision).toBe('quarter');
+  expect(rows[2].evidence).toBe('plate-only');
+  expect(rows[3].date).toBe('01/2021');
+  expect(rows[3].precision).toBe('month');
+  expect(JSON.stringify(rows)).not.toContain('123456');
 });

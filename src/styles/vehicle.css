@@ -389,6 +389,20 @@ main:has(.lookup-hero) {
 .vehicle-report [id] {
   scroll-margin-block-start: 0.75rem;
 }
+.timeline-detail {
+  display: block;
+  margin-block-start: 0.2rem;
+}
+.timeline-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-end: 0.65rem;
+}
+.timeline-controls select {
+  margin-inline-start: 0.5rem;
+}
 .recall-panel {
   background: #f7faff;
   border: 1px solid var(--edge);
@@ -698,7 +712,8 @@ main:has(.lookup-hero) {
     border: 0;
     box-shadow: none;
   }
-  .vehicle-report :is(button, .field-disclosure, .source-list),
+  .vehicle-report
+    :is(button, .field-disclosure, .source-list, .timeline-controls),
   .report-nav,
   .recall-reminder,
   .section-order,

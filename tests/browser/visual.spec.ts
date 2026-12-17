@@ -222,7 +222,7 @@ for (const width of [390, 1366]) {
     );
     await expect(
       page.locator(
-        '.data-section a[href*="gov.il"], .data-metric a[href*="gov.il"]',
+        '.data-section:not([data-section-id="timeline-events"]) a[href*="gov.il"], .data-metric a[href*="gov.il"]',
       ),
     ).toHaveCount(0);
     await expect(

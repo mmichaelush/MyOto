@@ -99,13 +99,13 @@ test.each([
       if (!warning) {
         expect(row?.text).toBe('23/11/2026');
         expect(
-          events.find((row) => row[1] === 'טסט אחרון לפי המרשם')?.[0],
+          events.find((row) => row.title === 'טסט אחרון לפי המרשם')?.date,
         ).toBe('23/11/2026');
       }
-      expect(events.some((row) => row[1] === 'טסט אחרון לפי המרשם')).toBe(
+      expect(events.some((row) => row.title === 'טסט אחרון לפי המרשם')).toBe(
         !warning,
       );
-      expect(events.some((row) => row[0] === '01/01/2027')).toBe(false);
+      expect(events.some((row) => row.date === '01/01/2027')).toBe(false);
     } finally {
       vi.useRealTimers();
     }
@@ -123,7 +123,7 @@ test('does not transfer the registry inspection date to a separate odometer read
         rows: [
           {
             mivchan_acharon_dt: '2026-11-23',
-            mispar_manoa: 'ENGINE12345',
+            mispar_manoa: 'synthetic-engine-match1',
           },
         ],
       },
@@ -132,7 +132,7 @@ test('does not transfer the registry inspection date to a separate odometer read
         durationMs: 0,
         rows: [
           {
-            mispar_manoa: 'ENGINE12345',
+            mispar_manoa: 'synthetic-engine-match1',
             kilometer_test_aharon: 85500,
           },
         ],
@@ -142,7 +142,10 @@ test('does not transfer the registry inspection date to a separate odometer read
   );
   expect(report.odometer).toEqual([{ kilometers: 85500, engineMatched: true }]);
   expect(vehicleTimeline(report, today)).toContainEqual(
-    expect.arrayContaining(['23/11/2026', 'טסט אחרון לפי המרשם']),
+    expect.objectContaining({
+      date: '23/11/2026',
+      title: 'טסט אחרון לפי המרשם',
+    }),
   );
   expect(JSON.stringify(vehicleTimeline(report, today))).not.toContain('85500');
   expect(JSON.stringify(vehicleTimeline(report, today))).not.toContain(
@@ -230,7 +233,7 @@ test.each([
     expect(report.fields.mivchan_acharon_dt.chosen.raw).toBe(testDate);
     expect(
       vehicleTimeline(report, today).some(
-        (event) => event[1] === 'טסט אחרון לפי המרשם',
+        (event) => event.title === 'טסט אחרון לפי המרשם',
       ),
     ).toBe(!warn);
     expect(report.odometer).toEqual([

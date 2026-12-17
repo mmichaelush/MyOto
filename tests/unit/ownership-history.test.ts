@@ -125,10 +125,16 @@ test('keeps table and timeline order on partial, plate-only inactive reports', (
     false,
   );
   const timeline = vehicleTimeline(report, now).filter(
-    (row) => row[2] === 'היסטוריית בעלות לפי לוחית',
+    (row) => row.source === 'history_2',
   );
-  expect(timeline.map((row) => row.slice(0, 2))).toEqual(
-    table.rows.slice(0, 4).map((row) => row.slice(0, 2)),
+  expect(timeline.map((row) => [row.date, row.title, row.evidence])).toEqual(
+    table.rows
+      .slice(0, 4)
+      .map(([date, type]) => [
+        date,
+        `תקופת בעלות מדווחת · ${type}`,
+        'plate-only',
+      ]),
   );
 });
 
@@ -174,9 +180,11 @@ test('retains pre-registration ownership evidence without promoting it to a vehi
     expect.stringContaining('חשד לסתירה'),
   ]);
   expect(JSON.stringify(view.sections)).not.toContain('first-ownership');
-  expect(vehicleTimeline(listed, now).some((row) => row[1] === 'השכרה')).toBe(
-    false,
-  );
+  expect(
+    vehicleTimeline(listed, now).some(
+      (row) => row.title === 'תקופת בעלות מדווחת · השכרה',
+    ),
+  ).toBe(false);
   expect(exportOwnershipPeriods(listed, now)).toContainEqual({
     raw: '2019-Q4',
     ownershipType: 'השכרה',
@@ -235,9 +243,11 @@ test.each(chronologyControls)(
         identity: 'plate-only',
       }),
     );
-    expect(vehicleTimeline(report, now).some((row) => row[1] === 'השכרה')).toBe(
-      true,
-    );
+    expect(
+      vehicleTimeline(report, now).some(
+        (row) => row.title === 'תקופת בעלות מדווחת · השכרה',
+      ),
+    ).toBe(true);
   },
 );
 
