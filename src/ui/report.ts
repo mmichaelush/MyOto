@@ -250,7 +250,8 @@ export function renderReport(report: Report, checked?: SourceReplies) {
     !report.unverified.includes(report.identity) &&
     !report.separated.includes(report.identity) &&
     report.status !== 'conflicting'
-  ) summary.append(vehicleLicenseControl(view));
+  )
+    summary.append(vehicleLicenseControl(view));
 
   if (view.alerts.length) {
     const alerts = element('ul', undefined, 'report-alerts notice');

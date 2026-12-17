@@ -222,9 +222,7 @@ test.each([
     const row = view.sections
       .flatMap(({ groups }) => groups.flat())
       .find(({ id }) => id === 'mivchan_acharon_dt');
-    expect(row?.label).toBe(
-      warn ? 'מועד מבחן שדווח במקור' : 'תאריך טסט אחרון',
-    );
+    expect(row?.label).toBe(warn ? 'מועד מבחן שדווח במקור' : 'תאריך טסט אחרון');
     if (warn) expect(row?.warning).toContain('מועד המבחן אינו מאומת');
     else expect(row?.warning).toBeUndefined();
     expect(report.fields.mivchan_acharon_dt.chosen.raw).toBe(testDate);

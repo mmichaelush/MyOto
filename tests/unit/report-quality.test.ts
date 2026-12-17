@@ -98,7 +98,10 @@ test('an independent registry date never dates the mileage reading', () => {
     [
       '22345678',
       registration,
-      source({ ...history.rows[0], mispar_manoa: 'synthetic-uncertain-engine' }),
+      source({
+        ...history.rows[0],
+        mispar_manoa: 'synthetic-uncertain-engine',
+      }),
     ],
   ] as const;
   for (const [number, officialRegistry, officialMileage] of changed) {
