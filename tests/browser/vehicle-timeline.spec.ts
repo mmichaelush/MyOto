@@ -43,8 +43,20 @@ test('opens a single documented event by keyboard on a narrow report', async ({
     await expect(event).toContainText('רישום ראשון');
     await expect(event).toContainText('חודש מדווח');
     await expect(timeline.getByRole('combobox')).toHaveCount(0);
+    const provenance = event.getByRole('link', {
+      name: resources.private_cars_1.label,
+    });
+    await expect(provenance).toHaveAttribute(
+      'href',
+      '#timeline-source-private_cars_1',
+    );
+    await provenance.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#timeline-source-private_cars_1$/);
     await expect(
-      event.getByRole('link', { name: resources.private_cars_1.label }),
+      timeline
+        .getByRole('list', { name: 'מקורות ציר הזמן' })
+        .getByRole('link', { name: resources.private_cars_1.label }),
     ).toHaveAttribute('href', resources.private_cars_1.url);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),

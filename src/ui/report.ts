@@ -148,7 +148,7 @@ function timelineDisclosure(events: readonly VehicleTimelineEvent[]) {
       provenance.append(
         link(
           ownership ? 'היסטוריית בעלות לפי לוחית' : source.label,
-          source.url,
+          `#timeline-source-${event.source}`,
         ),
         element(
           'small',
@@ -194,7 +194,17 @@ function timelineDisclosure(events: readonly VehicleTimelineEvent[]) {
     controls.append(label, status);
     table.querySelector('.table-scroll')?.before(controls);
   }
-  timeline.append(summary, table);
+  const sources = element('ul', undefined, 'timeline-sources');
+  sources.setAttribute('aria-label', 'מקורות ציר הזמן');
+  for (const id of new Set(events.map((event) => event.source))) {
+    const source = resources[id];
+    const item = element('li');
+    const official = link(source.label, source.url);
+    official.id = `timeline-source-${id}`;
+    item.append(official);
+    sources.append(item);
+  }
+  timeline.append(summary, table, sources);
   return { timeline, summary };
 }
 
