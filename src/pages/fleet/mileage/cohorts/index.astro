@@ -1,0 +1,152 @@
+---
+import {
+  cohortMileageEditions,
+  cohortMileageRows,
+  cohortMileageTypes,
+} from '../../../../data/cbs-mileage-cohorts';
+import Site from '../../../../layouts/Site.astro';
+
+const base = import.meta.env.BASE_URL;
+const rows = cohortMileageRows();
+const decimal = new Intl.NumberFormat('he-IL', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const basisLabels = {
+  all: 'כל השנים',
+  firstUse: 'עלייה לכביש',
+  production: 'ייצור',
+  mixed: 'ייצור או עלייה לכביש',
+} as const;
+const license = 'https://www.cbs.gov.il/en/Pages/Enduser-license.aspx';
+---
+
+<Site
+  title="נסועה שנתית לפי שנת עלייה לכביש"
+  description="ממוצע נסועה ארצי בשנים 2023 ו־2024 לפי קבוצת שנת עלייה לכביש או שנת ייצור וסוג רכב, על בסיס הלמ״ס."
+>
+  <section class="panel">
+    <nav aria-label="ניווט סטטיסטיקות">
+      <a href={base + 'fleet/mileage/'}>נסועה שנתית בישראל</a>
+    </nav>
+    <h1>נסועה שנתית לפי שנת עלייה לכביש</h1>
+    <p>
+      ממוצע ארצי באלפי ק״מ לכלי רכב אזרחיים ישראליים, לפי סוג רכב וקבוצת שנים.
+      בחלק מהקבוצות הוותיקות הלמ״ס משתמשת בשנת הייצור.
+    </p>
+    <p>
+      קבוצות השנים מוצגות בשורה משותפת כאשר הטווח וההגדרה זהים. קבוצות הרכב החדש
+      הן <bdi dir="ltr">2020–2023</bdi> בפרסום 2023 ו־
+      <bdi dir="ltr">2021–2024</bdi>
+      בפרסום 2024 ולכן מוצגות בנפרד.
+    </p>
+    <p>
+      ״אין מקרים״ מסומן במקף בלוח המקורי. ״לא ידוע או לא לפרסום״ מסומן בשתי
+      נקודות. הערת ״הקבוצה אינה בלוח״ מציינת שהפרסום לא כלל את הטווח וההגדרה
+      האלה.
+    </p>
+  </section>
+
+  <section class="panel" aria-labelledby="cohort-tables">
+    <h2 id="cohort-tables">נסועה ממוצעת לפי סוג רכב</h2>
+    {cohortMileageTypes.map((type, typeIndex) => (
+      <details open={typeIndex === 0}>
+        <summary>{type}</summary>
+        <div
+          class="table-scroll"
+          role="region"
+          aria-label={`נסועה לפי קבוצת שנים, ${type}`}
+          tabindex="0"
+        >
+          <table>
+            <caption>{type} · אלפי ק״מ לרכב בשנה</caption>
+            <thead>
+              <tr>
+                <th scope="col">קבוצת שנים</th>
+                <th scope="col">בסיס הקבוצה</th>
+                {cohortMileageEditions.map(({ year }) => (
+                  <th scope="col">{year}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ from, to, basis, values }) => (
+                <tr>
+                  <th scope="row">
+                    {basis === 'all' ? (
+                      'סך הכול'
+                    ) : from === null ? (
+                      <>
+                        עד <bdi dir="ltr">{to}</bdi>
+                      </>
+                    ) : (
+                      <bdi dir="ltr">
+                        {from === to ? from : `${from}–${to}`}
+                      </bdi>
+                    )}
+                  </th>
+                  <td>{basisLabels[basis]}</td>
+                  {cohortMileageEditions.map(({ year }) => {
+                    const value = values.get(year)?.[typeIndex];
+                    return (
+                      <td>
+                        {typeof value === 'number' ? (
+                          <bdi dir="ltr">{decimal.format(value)}</bdi>
+                        ) : value === 'unpublished' ? (
+                          'לא ידוע או לא לפרסום'
+                        ) : value === 'dash' ? (
+                          'אין מקרים'
+                        ) : (
+                          'הקבוצה אינה בלוח'
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    ))}
+  </section>
+
+  <section class="panel" id="sources">
+    <h2>מקורות</h2>
+    <ul>
+      {cohortMileageEditions.map(({ year, page, url }) => (
+        <li>
+          הלשכה המרכזית לסטטיסטיקה (הלמ״ס),{' '}
+          <a href={url}>
+            נסועה בשנת {year}, לוח 5, עמ׳ {page}
+          </a>
+          . נדלה ב־<time datetime="2026-12-17">17 בדצמבר 2026</time>. הערכים
+          מובאים כפי שפורסמו, לפי <a href={license}>רישיון השימוש של הלמ״ס</a>.
+        </li>
+      ))}
+    </ul>
+  </section>
+</Site>
+
+<style>
+  details + details {
+    margin-block-start: 0.75rem;
+  }
+
+  summary {
+    cursor: pointer;
+    font-weight: 650;
+    padding-block: 0.4rem;
+  }
+
+  caption {
+    text-align: start;
+    padding-block: 0.5rem;
+  }
+
+  summary:focus-visible,
+  .table-scroll:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+  }
+</style>
