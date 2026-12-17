@@ -119,6 +119,12 @@ test('opens a legacy link, renders safe text, saves and exports', async ({
   await expect(registration.locator('..')).toContainText(
     'לא ברשימת הריקולים שלא בוצעו',
   );
+  await page.getByRole('button', { name: 'רשיון רכב', exact: true }).click();
+  const license = page.getByRole('dialog');
+  await expect(license).toBeVisible();
+  await expect(license).toContainText('אינו רישיון רשמי');
+  await license.getByRole('button', { name: 'סגירה' }).click();
+  await expect(license).not.toBeVisible();
   const footer = page.getByRole('contentinfo');
   await expect(
     footer.getByRole('link', { name: 'מחשבון עלות שנתית' }),

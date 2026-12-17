@@ -84,6 +84,7 @@ export function vehicleLicenseControl(view: View) {
     const list = element('dl', undefined, 'vehicle-license-grid');
     for (const [id, label] of fields) {
       const row = rows.get(id);
+      if (id === 'first-ownership' && !row) continue;
       const cell = element('div', undefined, 'vehicle-license-cell');
       cell.append(
         element('dt', label),
