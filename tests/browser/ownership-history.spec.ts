@@ -157,7 +157,7 @@ test('warns on a plate-only ownership quarter wholly before both registry dates'
   await expect(suspect).toContainText('אוקטובר–דצמבר 2019');
   await expect(suspect).toContainText('חשד לסתירה בתאריכים או בזהות');
   await expect(
-    page.getByText('סוג הבעלות ברישום המוקדם ביותר במקור', { exact: true }),
+    page.getByText('בעלות עלייה לכביש', { exact: true }),
   ).toHaveCount(0);
   await page.locator('#vehicle-timeline summary').click();
   const timeline = page.getByRole('region', { name: 'אירועים מתועדים' });

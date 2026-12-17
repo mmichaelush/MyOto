@@ -116,10 +116,10 @@ test('opens a legacy link, renders safe text, saves and exports', async ({
     .click();
   const registration = page.getByRole('heading', { name: 'רישוי ובעלות' });
   await expect(registration.locator('..')).toContainText(
-    'סוג הבעלות ברישום המוקדם ביותר במקור',
+    'בעלות עלייה לכביש',
   );
   await expect(registration.locator('..')).toContainText(
-    'לא נמצאה קריאת ריקול פתוחה במאגר ההגבלות',
+    'לא ברשימת הריקולים שלא בוצעו',
   );
   const footer = page.getByRole('contentinfo');
   await expect(

@@ -1,0 +1,68 @@
+/* Informational MyOto card; not an official document. */
+.vehicle-license-control {
+  margin-block-start: 1rem;
+}
+.vehicle-license-dialog {
+  max-width: min(48rem, 94vw);
+  width: 100%;
+  max-height: 88vh;
+  overflow: auto;
+  padding: 1.25rem;
+  border: 1px solid #8193a5;
+  border-radius: 0.75rem;
+  color: #203246;
+  background: #fff;
+}
+.vehicle-license-dialog::backdrop {
+  background: rgb(15 23 42 / 0.65);
+}
+.vehicle-license-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.vehicle-license-header h3 {
+  margin: 0;
+}
+.vehicle-license-notice {
+  font-weight: 600;
+  padding: 0.6rem;
+  border: 1px solid #aab4bf;
+  background: #f3f6f9;
+}
+.vehicle-license-plate {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.vehicle-license-dialog h4 {
+  margin-block: 1rem 0.3rem;
+}
+.vehicle-license-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: 1px;
+  background: #d4dde5;
+  border: 1px solid #d4dde5;
+}
+.vehicle-license-cell {
+  padding: 0.5rem;
+  background: white;
+  overflow-wrap: anywhere;
+}
+.vehicle-license-cell dt {
+  color: #465c70;
+  font-size: 0.8rem;
+}
+.vehicle-license-cell dd {
+  margin: 0.15rem 0 0;
+  font-weight: 600;
+}
+.vehicle-license-cell small {
+  display: block;
+}
+@media print {
+  .vehicle-license-control {
+    display: none !important;
+  }
+}

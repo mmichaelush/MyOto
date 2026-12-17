@@ -59,11 +59,10 @@ for (const { kind, serial, value } of readings)
     const metrics = page.locator('.report-metrics');
     const verified = metrics.locator('[data-field="kilometer_test_aharon"]');
     const plateOnly = metrics.locator('[data-field="odometer-by-plate"]');
-    await expect(
-      (serial ? verified : plateOnly).locator('dd > bdi'),
-    ).toHaveText('87,654 ק״מ');
-    await expect(serial ? plateOnly : verified).toHaveCount(0);
-    if (!serial) await expect(plateOnly).toContainText('לא אומתה');
+    await expect(plateOnly).toHaveCount(0);
+    if (serial)
+      await expect(verified.locator('dd > bdi')).toHaveText('87,654 ק״מ');
+    else await expect(verified).toHaveCount(0);
     const table = page.locator('[data-section-id="odometer-history"]');
     await expect(table).toContainText('87,654');
     await expect(table).not.toContainText('04/06/2026');
