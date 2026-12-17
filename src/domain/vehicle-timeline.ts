@@ -25,6 +25,7 @@ export type VehicleTimelineEvent = {
   precision: 'day' | 'month' | 'quarter' | 'year';
   order: number;
   title: string;
+  ownershipType?: string;
   source: SourceId;
   evidence: 'registry' | 'supplement' | 'plate-only';
   partialSource: boolean;
@@ -129,7 +130,10 @@ export function vehicleTimeline(
       period.valid && !future && !chronologySuspect
         ? [
             {
-              title: type || 'סוג לא זמין',
+              title: type
+                ? `תקופת בעלות מדווחת · ${type}`
+                : 'תקופת בעלות מדווחת',
+              ownershipType: type || undefined,
               order: period.earliest,
               date: ownershipPeriodLabel(period),
               precision: period.precision,

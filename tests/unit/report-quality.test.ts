@@ -220,8 +220,8 @@ test('orders dated events while preserving separate ownership records in a quart
   const rows = vehicleTimeline(report);
   expect(rows.map((row) => row.title)).toEqual([
     'טסט אחרון לפי המרשם',
-    'פרטי',
-    'סוחר',
+    'תקופת בעלות מדווחת · פרטי',
+    'תקופת בעלות מדווחת · סוחר',
     'עלייה לכביש',
   ]);
   expect(rows[1].date).toBe(rows[2].date);

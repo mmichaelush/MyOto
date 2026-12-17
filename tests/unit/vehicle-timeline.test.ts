@@ -36,7 +36,8 @@ test('keeps distinct registry events and labels the precision of plate ownership
       evidence: 'registry',
     },
     {
-      title: 'דוגמת בעלות',
+      title: 'תקופת בעלות מדווחת · דוגמת בעלות',
+      ownershipType: 'דוגמת בעלות',
       precision: 'quarter',
       source: 'history_2',
       evidence: 'plate-only',

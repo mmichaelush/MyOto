@@ -157,7 +157,10 @@ function timelineDisclosure(events: readonly VehicleTimelineEvent[]) {
           'timeline-detail muted',
         ),
       );
-      return [date, event.title, provenance];
+      const description = ownership
+        ? (event.ownershipType ?? 'סוג לא זמין')
+        : event.title;
+      return [date, description, provenance];
     }),
   });
   const groups = events.map((event) =>
