@@ -1,0 +1,144 @@
+---
+import Site from '../../../../layouts/Site.astro';
+import { annualMileageSource } from '../../../../data/cbs-annual-mileage';
+import {
+  mileageTrendByType,
+  mileageTrendSource,
+} from '../../../../data/cbs-mileage-trends';
+
+const base = import.meta.env.BASE_URL;
+const totalFormat = new Intl.NumberFormat('he-IL');
+const averageFormat = new Intl.NumberFormat('he-IL', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const percentFormat = new Intl.NumberFormat('he-IL', {
+  style: 'percent',
+  maximumFractionDigits: 1,
+  signDisplay: 'exceptZero',
+});
+---
+
+<Site
+  title="מגמות נסועה בישראל, 2017–2025"
+  description="השוואת סך הנסועה והממוצע לרכב לפי סוג רכב, בכל שנה מ־2017 ועד 2025, לפי הלשכה המרכזית לסטטיסטיקה."
+>
+  <section class="panel">
+    <nav aria-label="ניווט סטטיסטיקות">
+      <a href={base + 'fleet/mileage/'}>נסועה שנתית בישראל</a>
+      <span aria-hidden="true"> · </span>
+      <a href={base + 'fleet/mileage/cohorts/'}>השוואה לפי שנת עלייה לכביש</a>
+    </nav>
+    <h1>
+      מגמות נסועה בישראל, <bdi dir="ltr">2017–2025</bdi>
+    </h1>
+    <p>
+      השוואה שנתית של סך הקילומטרים ושל הממוצע לרכב באוכלוסיית כלי הרכב האזרחיים
+      הישראליים. סך הנסועה מוצג במיליוני ק״מ, והממוצע באלפי ק״מ לרכב בשנה.
+      בחישוב הממוצע משוקללים ימי הרישיון בתוקף.
+    </p>
+    <p>
+      השינוי בין 2017 ל־2025 חושב מהערכים המעוגלים שפורסמו. בחרו סוג רכב כדי
+      לראות את הערכים בכל אחת מהשנים.
+    </p>
+  </section>
+
+  <section class="panel" aria-labelledby="trends-by-type">
+    <h2 id="trends-by-type">השוואה לפי סוג רכב</h2>
+    {mileageTrendByType.map(({ type, years }, index) => {
+      const first = years[0];
+      const last = years[years.length - 1];
+      return (
+        <details open={index === 0}>
+          <summary>{type}</summary>
+          <dl class="grid-data">
+            <div class="datum">
+              <dt>שינוי בסך הנסועה בין 2017 ל־2025</dt>
+              <dd>
+                <bdi dir="ltr">
+                  {percentFormat.format(last.total / first.total - 1)}
+                </bdi>
+              </dd>
+            </div>
+            <div class="datum">
+              <dt>שינוי בממוצע לרכב בין 2017 ל־2025</dt>
+              <dd>
+                <bdi dir="ltr">
+                  {percentFormat.format(last.average / first.average - 1)}
+                </bdi>
+              </dd>
+            </div>
+          </dl>
+          <div
+            class="table-scroll"
+            role="region"
+            aria-label={`מגמת נסועה, ${type}`}
+            tabindex="0"
+          >
+            <table>
+              <caption>{type} · נסועה בכל שנה</caption>
+              <thead>
+                <tr>
+                  <th scope="col">שנה</th>
+                  <th scope="col">סה״כ (מיליוני ק״מ)</th>
+                  <th scope="col">ממוצע לרכב (אלפי ק״מ)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {years.map(({ year, total, average }) => (
+                  <tr>
+                    <th scope="row">{year}</th>
+                    <td>
+                      <bdi dir="ltr">{totalFormat.format(total)}</bdi>
+                    </td>
+                    <td>
+                      <bdi dir="ltr">{averageFormat.format(average)}</bdi>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      );
+    })}
+  </section>
+
+  <section class="panel" id="sources">
+    <h2>מקורות</h2>
+    <p>
+      הלשכה המרכזית לסטטיסטיקה (הלמ״ס),
+      <a href={mileageTrendSource}>נסועה בשנת 2024, לוח 1, עמ׳ 21</a>ו
+      <a href={annualMileageSource.tables}>נסועה בשנת 2025, לוחות ב׳ וג׳</a>.
+      בשני הפרסומים הערכים לשנים 2023 ו־2024 תואמים. הנתונים נדלו ב־
+      <time datetime="2026-12-17">17 בדצמבר 2026</time> ומובאים לפי
+      <a href="https://www.cbs.gov.il/en/Pages/Enduser-license.aspx">
+        רישיון השימוש של הלמ״ס
+      </a>
+      .
+    </p>
+  </section>
+</Site>
+
+<style>
+  details + details {
+    margin-block-start: 0.75rem;
+  }
+
+  summary {
+    cursor: pointer;
+    font-weight: 650;
+    padding-block: 0.4rem;
+  }
+
+  caption {
+    padding-block: 0.5rem;
+    text-align: start;
+  }
+
+  summary:focus-visible,
+  .table-scroll:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+  }
+</style>

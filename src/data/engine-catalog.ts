@@ -57,22 +57,30 @@ export const engines = [
     };
   });
 
-const byVariant = new Map<string, Set<(typeof engines)[number]>>();
+type Engine = (typeof engines)[number];
+const byVariant = new Map<string, Map<Engine, number>>();
 for (const engine of engines) {
-  for (const [key] of engine.variants) {
+  for (const [key, observed] of engine.variants) {
     if (!variantIndex.has(key)) continue;
-    const indexed = byVariant.get(key) ?? new Set();
-    indexed.add(engine);
+    const indexed = byVariant.get(key) ?? new Map<Engine, number>();
+    indexed.set(engine, (indexed.get(engine) ?? 0) + observed);
     byVariant.set(key, indexed);
   }
 }
 
 export function engineCodesForKeys(keys: Iterable<string>) {
-  const found = new Set<(typeof engines)[number]>();
-  for (const key of keys) {
-    for (const engine of byVariant.get(key) ?? []) found.add(engine);
+  return engineObservationsForKeys(keys).map(({ engine }) => engine);
+}
+
+export function engineObservationsForKeys(keys: Iterable<string>) {
+  const observed = new Map<Engine, number>();
+  for (const key of new Set(keys)) {
+    for (const [engine, amount] of byVariant.get(key) ?? [])
+      observed.set(engine, (observed.get(engine) ?? 0) + amount);
   }
-  return [...found].sort((a, b) => a.code.localeCompare(b.code, 'en'));
+  return [...observed]
+    .map(([engine, count]) => ({ engine, count }))
+    .sort((a, b) => a.engine.code.localeCompare(b.engine.code, 'en'));
 }
 
 export function engineModels(engine: (typeof engines)[number]) {

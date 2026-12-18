@@ -22,13 +22,29 @@ test('follows both engine and model-year catalog links by keyboard', async ({
     page.getByRole('heading', { name: 'קודי מנוע שנצפו' }),
   ).toBeVisible();
   const engine = page.getByRole('link', { name: 'G4LA', exact: true });
-  await expect(engine).toHaveAttribute('href', '/MyOto/engines/g4la/');
+  await expect(engine).toHaveAttribute(
+    'href',
+    '/MyOto/engines/g4la/?model=kia%2Fpicanto&year=2017',
+  );
+  const modelCount = await engine
+    .locator('..')
+    .locator('data')
+    .getAttribute('value');
+  expect(Number(modelCount)).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );
   await engine.focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/engines\/g4la\/$/);
+  await expect(page).toHaveURL(
+    /\/engines\/g4la\/\?model=kia%2Fpicanto&year=2017$/,
+  );
+  const filters = page.getByRole('form', { name: 'סינון דגמים ושנתונים' });
+  await expect(filters.getByLabel('דגם רכב')).toHaveValue('kia/picanto');
+  await expect(filters.getByLabel('שנת ייצור')).toHaveValue('2017');
+  const visible = region.locator('tbody tr:visible');
+  await expect(visible).toHaveCount(1);
+  await expect(visible).toHaveAttribute('data-observed', modelCount!);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );

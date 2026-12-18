@@ -9,7 +9,8 @@ import ModelStatistics from '../../components/ModelStatistics.astro';
 import ModelRegistrations from '../../components/ModelRegistrations.astro';
 import ModelOwnership from '../../components/ModelOwnership.astro';
 import '../../styles/catalog.css';
-import { engineCodesForKeys } from '../../data/engine-catalog';
+import { engineObservationsForKeys } from '../../data/engine-catalog';
+import EngineSource from '../../components/EngineSource.astro';
 import { activeShare } from '../../domain/fleet';
 import {
   catalog,
@@ -64,7 +65,15 @@ function modelNavigation(...parts: (string | number)[]) {
 const all = model?.records ?? make.models.flatMap((entry) => entry.records);
 const rows = year ? all.filter((row) => row.year === year) : all;
 const sum = totals(rows);
-const engineCodes = model ? engineCodesForKeys(rows.map(({ id }) => id)) : [];
+const engineCodes = model
+  ? engineObservationsForKeys(rows.map(({ id }) => id))
+  : [];
+const engineFilters = model
+  ? new URLSearchParams({
+      model: `${make.id}/${model.id}`,
+      ...(year && { year: String(year) }),
+    })
+  : undefined;
 const title = [make.name, model?.name, year].filter(Boolean).join(' ');
 const percentage = new Intl.NumberFormat('he-IL', {
   style: 'percent',
@@ -238,14 +247,26 @@ const hasApprovalOrWltp = rows.some((row) =>
     <section class="panel catalog-data">
       <h2>קודי מנוע שנצפו</h2>
       <ul>
-        {engineCodes.map(({ code, id }) => (
+        {engineCodes.map(({ engine: { code, id }, count: observed }) => (
           <li>
-            <a href={import.meta.env.BASE_URL + 'engines/' + id + '/'}>
+            <a
+              href={`${import.meta.env.BASE_URL}engines/${id}/?${engineFilters}`}
+            >
               <bdi>{code}</bdi>
             </a>
+            {' · '}
+            <data value={observed}>{count.format(observed)}</data> תצפיות
           </li>
         ))}
       </ul>
+      <details>
+        <summary>מקור והיקף התצפיות</summary>
+        <p>
+          הספירה כוללת תצפיות במרשם הפעיל ששויכו לקוד דגם ושנת ייצור בקטלוג.
+          לזיהוי המנוע ברכב מסוים נדרש אימות נפרד.
+        </p>
+        <EngineSource />
+      </details>
     </section>
   )}
   {model && <ModelStatistics {rows} total={sum.active} />}

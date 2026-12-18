@@ -43,6 +43,21 @@ if (
   const count = new Intl.NumberFormat('he-IL');
   let visible = rows;
 
+  const query = new URLSearchParams(location.search);
+  const linkedModel = query.get('model');
+  const linkedYear = query.get('year');
+  if (
+    linkedModel &&
+    rows.some(
+      (row) =>
+        row.modelKey === linkedModel &&
+        (linkedYear === null || String(row.year) === linkedYear),
+    )
+  ) {
+    model.value = linkedModel;
+    if (linkedYear !== null) year.value = linkedYear;
+  }
+
   const render = () => {
     visible = rows.filter((row) => {
       const include =
