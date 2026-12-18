@@ -1,0 +1,38 @@
+name: Vehicle licence visual QA (one-time)
+on:
+  push:
+    branches: [codex/154-license-visual-qa]
+    paths: [.github/workflows/license-visual-qa.yml]
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 270c2d2060259c3bc0586a7c0642032b1dc3f55d
+          fetch-depth: 0
+          persist-credentials: false
+      - run: node scripts/check-pr-files.mjs 4a3bc32421d150fa3c552130d14b1be6c655f153
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Inspect formatting without changing the PR
+        run: |
+          npx prettier --write src/ui/vehicle-license.ts src/styles/vehicle-license.css tests/browser/vehicle-license.spec.ts
+          git diff -- src/ui/vehicle-license.ts src/styles/vehicle-license.css tests/browser/vehicle-license.spec.ts
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -- tests/browser/vehicle-license.spec.ts --workers=2
+        env:
+          MYOTO_E2E_STATIC: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: licence-visual-review
+          path: test-results/
+          retention-days: 7
