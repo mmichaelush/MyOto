@@ -115,12 +115,16 @@ test('opens a legacy link, renders safe text, saves and exports', async ({
     .getByRole('button', { name: /הסרת .* מרשימת חיפושים אחרונים/ })
     .click();
   const registration = page.getByRole('heading', { name: 'רישוי ובעלות' });
+  await expect(registration.locator('..')).toContainText('בעלות עלייה לכביש');
   await expect(registration.locator('..')).toContainText(
-    'סוג הבעלות ברישום המוקדם ביותר במקור',
+    'לא ברשימת הריקולים שלא בוצעו',
   );
-  await expect(registration.locator('..')).toContainText(
-    'לא נמצאה קריאת ריקול פתוחה במאגר ההגבלות',
-  );
+  await page.getByRole('button', { name: 'רשיון רכב', exact: true }).click();
+  const license = page.getByRole('dialog');
+  await expect(license).toBeVisible();
+  await expect(license).toContainText('אינו רישיון רשמי');
+  await license.getByRole('button', { name: 'סגירה' }).click();
+  await expect(license).not.toBeVisible();
   const footer = page.getByRole('contentinfo');
   await expect(
     footer.getByRole('link', { name: 'מחשבון עלות שנתית' }),

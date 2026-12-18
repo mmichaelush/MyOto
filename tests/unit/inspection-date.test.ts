@@ -59,9 +59,9 @@ test.each([
     'תאריך מבחן לא תקין במקור',
   ],
   ['2026-11-31', 'מועד מבחן שדווח במקור', 'תאריך מבחן לא תקין במקור'],
-  ['2026-11-23', 'מבחן רישוי אחרון', undefined],
-  [20261123, 'מבחן רישוי אחרון', undefined],
-  [' 20261123 ', 'מבחן רישוי אחרון', undefined],
+  ['2026-11-23', 'תאריך טסט אחרון', undefined],
+  [20261123, 'תאריך טסט אחרון', undefined],
+  [' 20261123 ', 'תאריך טסט אחרון', undefined],
 ] as const)(
   'qualifies test %s independently of license validity',
   (date, label, warning) => {
@@ -123,7 +123,7 @@ test('does not transfer the registry inspection date to a separate odometer read
         rows: [
           {
             mivchan_acharon_dt: '2026-11-23',
-            mispar_manoa: 'synthetic-engine-match1',
+            mispar_manoa: 'synthetic-test-engine-1',
           },
         ],
       },
@@ -132,7 +132,7 @@ test('does not transfer the registry inspection date to a separate odometer read
         durationMs: 0,
         rows: [
           {
-            mispar_manoa: 'synthetic-engine-match1',
+            mispar_manoa: 'synthetic-test-engine-1',
             kilometer_test_aharon: 85500,
           },
         ],
@@ -225,9 +225,7 @@ test.each([
     const row = view.sections
       .flatMap(({ groups }) => groups.flat())
       .find(({ id }) => id === 'mivchan_acharon_dt');
-    expect(row?.label).toBe(
-      warn ? 'מועד מבחן שדווח במקור' : 'מבחן רישוי אחרון',
-    );
+    expect(row?.label).toBe(warn ? 'מועד מבחן שדווח במקור' : 'תאריך טסט אחרון');
     if (warn) expect(row?.warning).toContain('מועד המבחן אינו מאומת');
     else expect(row?.warning).toBeUndefined();
     expect(report.fields.mivchan_acharon_dt.chosen.raw).toBe(testDate);
@@ -239,8 +237,11 @@ test.each([
     expect(report.odometer).toEqual([
       { kilometers: 85500, engineMatched: false },
     ]);
+    expect(view.highlights.map(({ id }) => id)).not.toContain(
+      'odometer-by-plate',
+    );
     expect(
-      view.highlights.find(({ id }) => id === 'odometer-by-plate')?.help,
-    ).toContain('תאריך המדידה לא נמסר');
+      view.tables.find(({ id }) => id === 'odometer-history')?.note,
+    ).toContain('אינו מוסר את תאריך הקריאה');
   },
 );

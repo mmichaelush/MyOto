@@ -119,12 +119,8 @@ test('shows history by plate separately when a non-private registration cannot v
   const history = view.tables.find((table) => table.id === 'odometer-history');
   expect(history?.note).toContain('לפי מספר רישוי');
   expect(history?.rows).toEqual([['87,500', 'לפי לוחית בלבד, לא אומת']]);
-  expect(view.highlights).toContainEqual(
-    expect.objectContaining({
-      id: 'odometer-by-plate',
-      text: '87,500 ק״מ',
-      warning: 'זהות הרכב לקריאה זו לא אומתה',
-    }),
+  expect(view.highlights.map(({ id }) => id)).not.toContain(
+    'odometer-by-plate',
   );
 });
 
@@ -203,14 +199,13 @@ test.each([
       registry,
     );
     expect(report.fields.kilometer_test_aharon).toBeUndefined();
+    const view = vehicleViewModel(report);
+    expect(view.highlights.map(({ id }) => id)).not.toContain(
+      'odometer-by-plate',
+    );
     expect(
-      vehicleViewModel(report).highlights.find(
-        ({ id }) => id === 'odometer-by-plate',
-      ),
-    ).toMatchObject({
-      text: '85,500 ק״מ',
-      warning: 'זהות הרכב לקריאה זו לא אומתה',
-    });
+      view.tables.find(({ id }) => id === 'odometer-history')?.rows,
+    ).toEqual([['85,500', 'לפי לוחית בלבד, לא אומת']]);
   },
 );
 

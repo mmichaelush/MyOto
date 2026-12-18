@@ -204,7 +204,7 @@ for (const width of [390, 1366]) {
     await expect(
       page
         .locator('[data-section-id="registration"]')
-        .getByText('מבחן רישוי אחרון'),
+        .getByText('תאריך טסט אחרון'),
     ).toBeVisible();
     await expect(
       page
