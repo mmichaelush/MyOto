@@ -142,7 +142,7 @@ const rules: Record<string, Partial<DisplayRule>> = {
     help: 'קטגוריית כלי הרכב כפי שדווחה במקור.',
   },
   tkina_EU: { label: 'תקינה אירופית', category: 'registration' },
-  tokef_dt: { label: 'תוקף רישוי', order: 10, icon: 'clipboard-check' },
+  tokef_dt: { label: 'תוקף רשיון', order: 10, icon: 'clipboard-check' },
   tokef_date: {
     label: 'תוקף רישום צמ״ה',
     order: 10,
@@ -151,7 +151,8 @@ const rules: Record<string, Partial<DisplayRule>> = {
   },
   baalut: { label: 'בעלות נוכחית', order: 20, icon: 'users' },
   mkoriut_nm: { category: 'registration', order: 21 },
-  mivchan_acharon_dt: { label: 'מבחן רישוי אחרון', order: 24 },
+  mivchan_acharon_dt: { label: 'תאריך טסט אחרון', order: 5 },
+  mispar_yad_nochichi: { label: 'יד', order: 19 },
   moed_aliya_lakvish: { label: 'עלייה לכביש', order: 25 },
   rishum_rishon_dt: { label: 'רישום ראשון', order: 26 },
   rishum_date: { category: 'registration', order: 27 },
@@ -207,7 +208,10 @@ const rules: Record<string, Partial<DisplayRule>> = {
     category: 'dimensions',
     kinds: ['car', 'truck'],
   },
+  mispar_dlatot: { order: 1 },
+  mispar_moshavim: { order: 2 },
   mishkal_kolel: { label: 'משקל כולל', order: 10, unit: 'ק״ג' },
+  merkav: { order: 11 },
   mishkal_azmi: { label: 'משקל עצמי', order: 20, unit: 'ק״ג' },
   kosher_grira_im_blamim: {
     category: 'dimensions',
@@ -662,7 +666,18 @@ function supplement(
                 ]
               : [];
           })
-          .sort((a, b) => a.label.localeCompare(b.label, 'he')),
+          .sort((a, b) => {
+            const first =
+              id === 'modelCounts'
+                ? 'mispar_rechavim_pailim'
+                : id === 'importers'
+                  ? 'tozeret_nm'
+                  : undefined;
+            return (
+              Number(b.id === first) - Number(a.id === first) ||
+              a.label.localeCompare(b.label, 'he')
+            );
+          }),
       )
       .filter((group) => group.length),
   };
@@ -726,17 +741,6 @@ export function vehicleViewModel(report: Report, today = new Date()) {
     const row = rule && fieldRow(rule, report, today, true);
     if (row) highlights.push(row);
   }
-  const singleMileage =
-    report.odometer.length === 1 ? report.odometer[0] : undefined;
-  if (singleMileage && !singleMileage.engineMatched)
-    highlights.push({
-      id: 'odometer-by-plate',
-      label: 'קריאת נסועה לפי לוחית',
-      text: `${new Intl.NumberFormat('he-IL').format(singleMileage.kilometers)} ק״מ`,
-      icon: 'gauge',
-      warning: 'זהות הרכב לקריאה זו לא אומתה',
-      help: 'הרשומה נמצאה לפי מספר רישוי בלבד. תאריך המדידה לא נמסר.',
-    });
   const params = licensingFeeParameters(report, today);
   const fee = estimatedLicensingFee(report, params, today);
   const schedule = effectiveFeeSchedule(today);
@@ -991,9 +995,8 @@ export function vehicleViewModel(report: Report, today = new Date()) {
   if (firstOwner)
     registrationRows.push({
       id: 'first-ownership',
-      label: 'סוג הבעלות ברישום המוקדם ביותר במקור',
+      label: 'בעלות עלייה לכביש',
       text: firstOwner.type,
-      help: 'לפי הלוחית במקור, ללא אימות שלדה.',
       icon: 'users',
     });
   if (report.domain === 'registration' && recallSource)
@@ -1004,7 +1007,7 @@ export function vehicleViewModel(report: Report, today = new Date()) {
         ? 'נמצאה קריאת ריקול שלא בוצעה'
         : recallSource.issue
           ? 'בדיקת ריקול לא זמינה'
-          : 'לא נמצאה קריאת ריקול פתוחה במאגר ההגבלות',
+          : 'לא ברשימת הריקולים שלא בוצעו',
       icon: 'triangle-alert',
     });
   const sections = baseSections(report, kind, today).flatMap((section) => {
@@ -1019,6 +1022,57 @@ export function vehicleViewModel(report: Report, today = new Date()) {
         ),
       )
       .filter((group) => group.length);
+    if (section.id === 'registration' && report.domain === 'registration') {
+      const rows = groups[0];
+      const validityRow = rows?.find(({ id }) => id === 'tokef_dt');
+      const inactive = ['cancelled', 'inactive'].includes(report.status);
+      if (validityRow && inactive) {
+        validityRow.warning = 'לא בתוקף';
+      } else if (validityRow && statusStyle === 'expired') {
+        validityRow.warning = 'פג תוקף';
+      } else if (validityRow && statusStyle === 'valid' && value != null) {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          timeZone: 'Asia/Jerusalem',
+        }).formatToParts(today);
+        const part = (type: string) =>
+          Number(parts.find((item) => item.type === type)?.value);
+        const days =
+          (dateOrder(value) -
+            Date.UTC(part('year'), part('month') - 1, part('day'))) /
+          86_400_000;
+        if (Number.isInteger(days) && days >= 0) {
+          validityRow.text += days === 0 ? ' · עד היום' : ` · עוד ${days} ימים`;
+        }
+      } else if (rows && !validityRow && inactive) {
+        rows.splice(rows[0]?.id === 'mivchan_acharon_dt' ? 1 : 0, 0, {
+          id: 'tokef_dt',
+          label: 'תוקף רשיון',
+          text: 'לא בתוקף',
+          icon: 'clipboard-check',
+        });
+      }
+      if (
+        rows &&
+        !rows.some(({ id }) => id === 'mispar_yad_nochichi') &&
+        owners.length &&
+        !ownershipPartial &&
+        !ownershipSuspect &&
+        ownership.every(
+          ({ period, future, type }) => period.valid && !future && type,
+        )
+      ) {
+        rows.push({
+          id: 'ownership-count-registration',
+          label: 'יד משוערת',
+          text: String(owners.length),
+          icon: 'users',
+          help: 'לפי רישומי בעלות שאינם סוחר. לא מספר בעלים ייחודיים מאומת.',
+        });
+      }
+    }
     if (section.id === 'registration' && registrationAge && groups[0])
       groups[0].push({
         id: 'vehicle-age',

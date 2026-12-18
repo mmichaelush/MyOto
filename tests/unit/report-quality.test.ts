@@ -54,12 +54,12 @@ test('repeated dealer rows in the same period do not count as distinct owners', 
 
 test('an independent registry date never dates the mileage reading', () => {
   const registration = source({
-    misgeret: 'JTNFAKE1123456789',
-    mispar_manoa: 'ENGINE12345',
+    misgeret: 'SYNTHETIC-TEST-CHASSIS1',
+    mispar_manoa: 'synthetic-test-engine-1',
     mivchan_acharon_dt: '2026-06-04',
   });
   const history = source({
-    mispar_manoa: 'ENGINE12345',
+    mispar_manoa: 'synthetic-test-engine-1',
     kilometer_test_aharon: 80000,
   });
   const report = buildReport(
@@ -80,7 +80,7 @@ test('an independent registry date never dates the mileage reading', () => {
       .find((section) => section.id === 'registration')
       ?.groups.flat(),
   ).toContainEqual(
-    expect.objectContaining({ text: '04/06/2026', label: 'מבחן רישוי אחרון' }),
+    expect.objectContaining({ text: '04/06/2026', label: 'תאריך טסט אחרון' }),
   );
 
   const changed = [
@@ -98,7 +98,10 @@ test('an independent registry date never dates the mileage reading', () => {
     [
       '22345678',
       registration,
-      source({ ...history.rows[0], mispar_manoa: 'UNCERTAIN' }),
+      source({
+        ...history.rows[0],
+        mispar_manoa: 'synthetic-uncertain-engine',
+      }),
     ],
   ] as const;
   for (const [number, officialRegistry, officialMileage] of changed) {

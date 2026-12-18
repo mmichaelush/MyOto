@@ -19,6 +19,7 @@ import { renderRecall } from './recall-panel';
 import { renderBuyerChecks } from './buyer-checks';
 import { localHistoryControl } from './local-history';
 import { arrangeReport } from './report-layout';
+import { vehicleLicenseControl } from './vehicle-license';
 
 export { statusLabels, vehicleName } from '../presentation/vehicle-view-model';
 
@@ -242,6 +243,15 @@ export function renderReport(report: Report, checked?: SourceReplies) {
   );
   article.append(summary);
   if (!report.complete) return article;
+  if (
+    report.domain === 'registration' &&
+    report.outcome === 'found' &&
+    report.identity &&
+    !report.unverified.includes(report.identity) &&
+    !report.separated.includes(report.identity) &&
+    report.status !== 'conflicting'
+  )
+    summary.append(vehicleLicenseControl(view));
 
   if (view.alerts.length) {
     const alerts = element('ul', undefined, 'report-alerts notice');
