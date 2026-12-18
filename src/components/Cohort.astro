@@ -20,15 +20,17 @@ const distributions = stat
   <section class="panel">
     <h2>מדגם רכבים פעילים מהשנתון</h2>
     <p class="muted">
-      {count.format(stat.n)} רכבים, לא כלל הצי ·
-      <CohortCapture fetchedAt={stat.fetchedAt} />. קטגוריות קטנות עשויות להיות
-      מאוחדות.
+      {count.format(stat.n)} רכבים במדגם ·
+      <CohortCapture fetchedAt={stat.fetchedAt} />
     </p>
     <div class="grid-data">
       {distributions.map(([label, values]) => (
         <Distribution {label} {values} total={stat.n} />
       ))}
     </div>
+    <p class="muted">
+      חישובי המדגם מתייחסים לרכבים שנדגמו. קטגוריות קטנות עשויות להתאחד.
+    </p>
     <h3>נסועה בטסט האחרון שדווח</h3>
     {stat.mileage ? (
       <dl class="grid-data">
