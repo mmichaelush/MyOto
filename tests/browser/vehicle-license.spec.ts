@@ -30,6 +30,13 @@ for (const width of [1366, 390, 320]) {
                   mivchan_acharon_dt: '2026-07-01',
                   sug_delek_nm: 'בנזין',
                   tzeva_rechev: 'כחול',
+                  degem_nm: 'SYNTHETIC-MODEL',
+                  ramat_gimur: 'גימור לדוגמה',
+                  moed_aliya_lakvish: '2020-07-01',
+                  nefach_manoa: 1600,
+                  mispar_dlatot: 5,
+                  mispar_moshavim: 5,
+                  automatic_ind: 1,
                 },
               ]
             : [];
@@ -48,14 +55,14 @@ for (const width of [1366, 390, 320]) {
     await expect(sheet).toBeVisible();
     await expect(sheet).toContainText('אינו רישיון רשמי');
     await expect(sheet).toContainText('MyOto');
-    await expect(sheet.locator('[data-license-field="tozeret_nm"]')).toContainText(
-      'יצרן לדוגמה',
-    );
+    await expect(
+      sheet.locator('[data-license-field="tozeret_nm"]'),
+    ).toContainText('יצרן לדוגמה');
     await expect(
       sheet.locator('[data-license-field="mivchan_acharon_dt"]'),
     ).toContainText('01/07/2026');
     await expect(
-      sheet.locator('[data-license-field="nefach_manoa"] dd'),
+      sheet.locator('[data-license-field="mishkal_azmi"] dd'),
     ).toHaveText('—');
     await expect(sheet.locator('img, svg, canvas, a')).toHaveCount(0);
     expect(
@@ -64,7 +71,15 @@ for (const width of [1366, 390, 320]) {
     expect(
       await sheet.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
     ).toBe(true);
-    await sheet.screenshot({ path: testInfo.outputPath(`license-${width}.png`) });
+    const footer = sheet.locator('.vehicle-license-footer');
+    await footer.scrollIntoViewIfNeeded();
+    await expect(footer).toBeInViewport();
+    const height = await sheet.evaluate((node) => node.scrollHeight);
+    await page.setViewportSize({ width, height: Math.max(900, height + 180) });
+    await expect(footer).toBeInViewport();
+    await sheet.screenshot({
+      path: testInfo.outputPath(`license-${width}.png`),
+    });
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(open).toBeFocused();

@@ -85,7 +85,8 @@ function field(id: string, label: string, row?: DataRow) {
     'dd',
     row?.differences?.length ? 'ערכים סותרים' : (row?.text ?? '—'),
   );
-  value.dir = 'auto';
+  const valueText = element('bdi', value.textContent ?? '');
+  value.replaceChildren(valueText);
   if (!row) cell.classList.add('vehicle-license-missing');
   cell.append(element('dt', label), value);
   if (row?.differences?.length)
@@ -118,7 +119,9 @@ function makeSheet(view: View) {
     const list = element('dl', undefined, 'vehicle-license-grid');
     for (const [id, label] of fields) {
       const row = rows.get(id);
-      list.append(field(id, row?.label === 'יד משוערת' ? row.label : label, row));
+      list.append(
+        field(id, row?.label === 'יד משוערת' ? row.label : label, row),
+      );
     }
     return list;
   }
