@@ -89,14 +89,14 @@
   padding: 0;
   text-align: center;
 }
-.vehicle-license-lead dt {
+.vehicle-license-lead .vehicle-license-cell dt {
   padding: 0.3rem;
   background: #15677a;
   color: #fff;
   font-size: 0.78rem;
   font-weight: 700;
 }
-.vehicle-license-lead dd {
+.vehicle-license-lead .vehicle-license-cell dd {
   padding: 0.42rem 0.2rem;
   font-size: 1.14rem;
   font-weight: 700;
@@ -216,7 +216,7 @@
   .vehicle-license-cell {
     padding: 0.28rem 0.32rem;
   }
-  .vehicle-license-lead dd {
+  .vehicle-license-lead .vehicle-license-cell dd {
     font-size: 0.96rem;
   }
   .vehicle-license-footer {

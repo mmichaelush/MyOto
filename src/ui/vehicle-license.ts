@@ -91,8 +91,7 @@ function field(id: string, label: string, row?: DataRow) {
   if (row?.differences?.length)
     cell.append(element('small', 'קיימת סתירה בין המקורות'));
   else if (row?.warning) cell.append(element('small', row.warning));
-  if (row?.scope === 'model')
-    cell.append(element('small', 'נתון ברמת דגם'));
+  if (row?.scope === 'model') cell.append(element('small', 'נתון ברמת דגם'));
   return cell;
 }
 
@@ -119,7 +118,6 @@ function makeSheet(view: View) {
     const list = element('dl', undefined, 'vehicle-license-grid');
     for (const [id, label] of fields) {
       const row = rows.get(id);
-      if (id === 'first-ownership' && !row) continue;
       list.append(field(id, row?.label === 'יד משוערת' ? row.label : label, row));
     }
     return list;
