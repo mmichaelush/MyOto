@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Reply, Row } from '../../src/data/types';
 import { buildReport } from '../../src/domain/report';
-import { modelLink } from '../../src/ui/model-link';
+import { modelLinks } from '../../src/ui/model-link';
 
 vi.mock('../../src/ui/dom', () => ({
   link: (label: string, href: string) => ({ label, href }),
@@ -55,13 +55,29 @@ describe('vehicle report model/year link', () => {
       .fn()
       .mockResolvedValue({ ok: true, json: async () => index });
     vi.stubGlobal('fetch', fetch);
-    await expect(modelLink(report(rows), abort)).resolves.toEqual({
-      label: 'לדף דגם ושנתון',
-      href: '/models/maker/model/2017/',
+    await expect(modelLinks(report(rows), abort)).resolves.toEqual({
+      catalog: { label: 'לדף דגם ושנתון', href: '/models/maker/model/2017/' },
+      compare: {
+        label: 'השוואת הדגם והשנתון לדגם נוסף',
+        href: '/compare-models/?a=maker%2Fmodel%2F2017',
+        rel: 'noreferrer',
+      },
     });
     expect(fetch).toHaveBeenCalledExactlyOnceWith('/models/lookup/3.json', {
       signal: abort,
     });
+  });
+  it('rejects a catalog value outside the model-year route', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          'P/301/146/2017': 'maker/model/2017/?vin=example',
+        }),
+      }),
+    );
+    await expect(modelLinks(report([exact]), abort)).resolves.toBeUndefined();
   });
 
   it.each([
@@ -79,7 +95,7 @@ describe('vehicle report model/year link', () => {
   ] satisfies [string, Row[]][])('does not look up %s', async (_, rows) => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    await expect(modelLink(report(rows), abort)).resolves.toBeUndefined();
+    await expect(modelLinks(report(rows), abort)).resolves.toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -87,7 +103,7 @@ describe('vehicle report model/year link', () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     await expect(
-      modelLink(report([exact], 'incomplete'), abort),
+      modelLinks(report([exact], 'incomplete'), abort),
     ).resolves.toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -107,7 +123,7 @@ describe('vehicle report model/year link', () => {
       true,
     );
     expect(merged.fields.degem_cd.conflicting).toBe(true);
-    await expect(modelLink(merged, abort)).resolves.toBeUndefined();
+    await expect(modelLinks(merged, abort)).resolves.toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
   });
   it('retains a non-native chassis alias without combining catalog evidence', () => {
