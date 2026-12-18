@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { chromium, expect } from '@playwright/test';
 import registry from '../src/data/resources.json' with { type: 'json' };
 import { selectLiveMileageFixture } from './pages-mileage-fixture.mjs';
+import { expectReportMileage } from './smoke-report-mileage.mjs';
 
 const base = new URL(
   process.env.MYOTO_SMOKE_BASE ?? 'https://mmichaelush.github.io/MyOto/',
@@ -242,25 +243,7 @@ try {
             (await displayedPlate.innerText()).replace(/\D/g, ''),
             fixture.plate,
           );
-          const metrics = report.locator('.report-metrics');
-          const verified = metrics.locator(
-            '[data-field="kilometer_test_aharon"]',
-          );
-          const byPlate = metrics.locator('[data-field="odometer-by-plate"]');
-          const unverified = fixture.identity === 'plate-only';
-          const metric = unverified ? byPlate : verified;
-          const value = new Intl.NumberFormat('he-IL').format(fixture.reading);
-          await expect(metric.locator('dd > bdi')).toHaveText(`${value} ק״מ`, {
-            timeout: 35000,
-          });
-          await expect(metric.locator('dt')).toHaveText(
-            unverified ? 'קריאת נסועה לפי לוחית' : 'קריאת נסועה אחרונה',
-          );
-          if (unverified)
-            await expect(metric.locator('.field-warning')).toContainText(
-              /לא אומת/,
-            );
-          await expect(unverified ? verified : byPlate).toHaveCount(0);
+          await expectReportMileage(report, fixture);
         },
         { privateInput: true },
       );
