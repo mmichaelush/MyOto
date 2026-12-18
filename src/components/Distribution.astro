@@ -15,7 +15,10 @@ const count = new Intl.NumberFormat('he-IL');
 
 {total > 0 && values.length > 0 && (
   <section class="datum">
-    <h3>{label}</h3>
+    <h3>
+      {label}
+      <slot name="label-detail" />
+    </h3>
     <ul class="distributions">
       {values.map(([name, n]) => (
         <li>

@@ -154,8 +154,9 @@ for (const [path, cohort] of cohorts) {
   const mileage = cohort.mileage;
   if (mileage !== null)
     assert(
-      positive(mileage.n) &&
-        mileage.n <= cohort.n &&
+      (mileage.n === null
+        ? mileage.bands === undefined
+        : positive(mileage.n) && mileage.n <= cohort.n) &&
         [mileage.p25, mileage.median, mileage.p75].every(positive) &&
         mileage.p25 <= mileage.median &&
         mileage.median <= mileage.p75,

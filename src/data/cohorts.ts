@@ -11,7 +11,7 @@ type Cohort = {
   fuel: [string, number][];
   trims: [string, number][];
   mileage: {
-    n: number;
+    n: number | null;
     p25: number;
     median: number;
     p75: number;
