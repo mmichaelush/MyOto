@@ -221,13 +221,16 @@ test('orders dated events while preserving separate ownership records in a quart
     true,
   );
   const rows = vehicleTimeline(report);
-  expect(rows.map((row) => row[1])).toEqual([
+  expect(rows.map((row) => row.title)).toEqual([
     'טסט אחרון לפי המרשם',
-    'פרטי',
-    'סוחר',
+    'תקופת בעלות מדווחת · פרטי',
+    'תקופת בעלות מדווחת · סוחר',
     'עלייה לכביש',
   ]);
-  expect(rows[1][0]).toBe(rows[2][0]);
-  expect(rows[3][0]).toBe('01/2021');
-  expect(rows.flat()).not.toContain('123456');
+  expect(rows[1].date).toBe(rows[2].date);
+  expect(rows[1].precision).toBe('quarter');
+  expect(rows[2].evidence).toBe('plate-only');
+  expect(rows[3].date).toBe('01/2021');
+  expect(rows[3].precision).toBe('month');
+  expect(JSON.stringify(rows)).not.toContain('123456');
 });
