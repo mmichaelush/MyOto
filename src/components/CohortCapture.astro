@@ -1,0 +1,20 @@
+---
+import { cohortCaptureDate } from '../domain/cohort-capture-date';
+
+interface Props {
+  fetchedAt?: string;
+}
+const { fetchedAt } = Astro.props;
+const date = cohortCaptureDate(fetchedAt);
+---
+
+<span data-recorded-sample>
+  מדגם שמור ·
+  {date ? (
+    <>
+      מועד האיסוף: <time datetime={date.datetime}>{date.text}</time>
+    </>
+  ) : (
+    <>מועד האיסוף אינו ידוע</>
+  )}
+</span>

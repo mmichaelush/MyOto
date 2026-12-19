@@ -1,5 +1,9 @@
 import { endpoint } from '../data/ckan';
 import { resources } from '../data/sources';
+import {
+  minimumPublicSampleSize,
+  publicSampleBuckets,
+} from '../domain/public-sample-buckets';
 import { sampleWindows } from '../domain/statistics';
 import { element } from './dom';
 import { logFailure } from './diagnostics';
@@ -120,12 +124,7 @@ async function sampleOwnership(
       const label = row[column];
       counts.set(label, (counts.get(label) ?? 0) + 1);
     }
-    const published = [...counts]
-      .filter(([, n]) => n >= 5)
-      .sort((a, b) => b[1] - a[1]);
-    const other = size - published.reduce((sum, [, n]) => sum + n, 0);
-    if (other) published.push(['סוגים נוספים', other]);
-    return { title, published };
+    return { title, published: publicSampleBuckets(counts, size) };
   });
   return { size, distributions };
 }
@@ -141,17 +140,19 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
   form.hidden = false;
   year.addEventListener('change', () => {
     active?.abort();
-    submit.disabled = false;
+    active = undefined;
+    submit.removeAttribute('aria-disabled');
     status.textContent = '';
     output.replaceChildren();
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    active?.abort();
+    // Keep focus on the submit button while this request is pending.
+    if (active) return;
     const request = new AbortController();
     active = request;
     const selected = Number(year.value);
-    submit.disabled = true;
+    submit.setAttribute('aria-disabled', 'true');
     status.textContent = 'אוסף מדגם ממאגר הרישוי…';
     output.replaceChildren();
     try {
@@ -162,12 +163,11 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
         request.signal,
       );
       if (request.signal.aborted) return;
-      if (data.size < 20) {
-        status.textContent =
-          'נמצאו פחות מ־20 רשומות תואמות. המדגם קטן מדי להצגת אחוזים.';
+      if (data.size < minimumPublicSampleSize) {
+        status.textContent = `נמצאו פחות מ־${minimumPublicSampleSize} רשומות תואמות. המדגם קטן מדי להצגת אחוזים.`;
         return;
       }
-      status.textContent = `שנתון ${selected} · מדגם של ${data.size} כלי רכב פעילים`;
+      status.textContent = `שנתון ${selected} · מדגם של ${data.size} כלי רכב פעילים ממאגר הרישוי, לא מכלל הצי`;
       const groups = element('div', undefined, 'grid-data');
       for (const { title, published } of data.distributions) {
         const group = element('section');
@@ -195,7 +195,11 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
         status.textContent = 'מדגם הבעלות אינו זמין כרגע. אפשר לנסות שוב.';
       }
     } finally {
-      if (!request.signal.aborted) submit.disabled = false;
+      if (active === request) {
+        request.abort();
+        active = undefined;
+        submit.removeAttribute('aria-disabled');
+      }
     }
   });
   if (form.dataset.autoload === 'true') form.requestSubmit();

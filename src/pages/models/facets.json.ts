@@ -1,5 +1,6 @@
 import { catalog, years } from '../../data/catalog';
 import { cohorts } from '../../data/cohorts';
+import { publicSampleNamedLabels } from '../../domain/public-sample-buckets';
 import {
   normalizeCatalogTerm,
   type CatalogFacetIndex,
@@ -34,8 +35,8 @@ export function GET() {
         }
       for (const year of years(model)) {
         const cohort = cohorts[`${path}/${year}`];
-        for (const [owner, count] of cohort?.ownership ?? []) {
-          if (count >= 5 && owner !== 'קטגוריות נוספות' && owner !== 'לא ידוע')
+        for (const owner of publicSampleNamedLabels(cohort?.ownership ?? [])) {
+          if (owner !== 'לא ידוע')
             addYear(ownership, normalizeCatalogTerm(owner), year);
         }
         for (const [trim, owner, count] of cohort?.ownershipByTrim ?? []) {

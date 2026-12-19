@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { resources } from '../../src/data/sources';
+import { expectReportMileage } from '../../scripts/smoke-report-mileage.mjs';
 
 const plate = String(86).padStart(7, '0');
 const engine = 'QA-MOCK-ENGINE-1';
@@ -63,6 +64,10 @@ for (const { kind, serial, value } of readings)
     if (serial)
       await expect(verified.locator('dd > bdi')).toHaveText('87,654 ק״מ');
     else await expect(verified).toHaveCount(0);
+    await expectReportMileage(page.locator('.vehicle-report'), {
+      identity: serial ? 'matched' : 'plate-only',
+      reading: Number(value),
+    });
     const table = page.locator('[data-section-id="odometer-history"]');
     await expect(table).toContainText('87,654');
     await expect(table).not.toContainText('04/06/2026');

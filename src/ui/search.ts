@@ -366,6 +366,14 @@ function renderActions(report: Report) {
       '#footer-vehicle-cost',
     );
     if (costLink) costLink.href = cost.href;
+    const buyerLinks = output.querySelector('#buyer-checks ul');
+    if (buyerLinks) {
+      const item = element('li');
+      const calculator = link('חישוב עלות שנתית', cost.href);
+      calculator.rel = 'noreferrer';
+      item.append(calculator);
+      buyerLinks.append(item);
+    }
   }
   if (report.domain === 'registration' && electric)
     menu.append(
@@ -472,11 +480,17 @@ function showResult(report: Report, checked?: SourceReplies) {
   }
   if (signal)
     void import('./model-link')
-      .then(({ modelLink }) => modelLink(report, signal))
-      .then((anchor) => {
+      .then(({ modelLinks }) => modelLinks(report, signal))
+      .then((model) => {
+        if (!model || !article?.isConnected || signal.aborted) return;
         const more = actions.querySelector('.report-more');
-        if (anchor && more && article?.isConnected && !signal.aborted)
-          actions.insertBefore(mark(anchor, 'book-open'), more);
+        if (more) actions.insertBefore(mark(model.catalog, 'book-open'), more);
+        const buyerLinks = article.querySelector('#buyer-checks ul');
+        if (buyerLinks) {
+          const item = element('li');
+          item.append(model.compare);
+          buyerLinks.append(item);
+        }
       })
       .catch((error) => {
         if (!signal.aborted) logFailure('catalog-link', error);

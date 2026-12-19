@@ -1,7 +1,7 @@
 import { reportModelEvidence, type Report } from '../domain/report';
 import { link } from './dom';
 
-export async function modelLink(report: Report, signal: AbortSignal) {
+export async function modelLinks(report: Report, signal: AbortSignal) {
   const model = reportModelEvidence(report);
   if (!model) return;
   const base = import.meta.env.BASE_URL + 'models/';
@@ -15,5 +15,18 @@ export async function modelLink(report: Report, signal: AbortSignal) {
   if (!response.ok) return;
   const index: Record<string, string> = await response.json();
   const path = index[model.key];
-  return path ? link('לדף דגם ושנתון', base + path) : undefined;
+  if (typeof path !== 'string') return;
+  const canonical =
+    /^([a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*\/(\d{4}))\/$/.exec(
+      path,
+    );
+  if (!canonical || Number(canonical[2]) !== model.filter.shnat_yitzur) return;
+  const compare = link(
+    'השוואת הדגם והשנתון לדגם נוסף',
+    import.meta.env.BASE_URL +
+      'compare-models/?' +
+      new URLSearchParams({ a: canonical[1] }),
+  );
+  compare.rel = 'noreferrer';
+  return { catalog: link('לדף דגם ושנתון', base + path), compare };
 }
