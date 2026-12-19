@@ -73,7 +73,7 @@ test('keeps the same ownership periods and uncertainty in the report and exports
     'אוקטובר–דצמבר 2022',
   ]);
   await expect(table.locator('..')).toContainText('ללא אימות שלדה');
-  await expect(table).toContainText('סדר בתוך התקופה לא ידוע');
+  await expect(table).not.toContainText('סדר בתוך התקופה לא ידוע');
   await page.locator('#vehicle-timeline summary').click();
   const timeline = page.getByRole('region', { name: 'אירועים מתועדים' });
   await expect(timeline.locator('tbody tr > :nth-child(2)')).toHaveText([

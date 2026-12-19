@@ -126,6 +126,7 @@ test('opens a legacy link, renders safe text, saves and exports', async ({
   await license.getByRole('button', { name: 'סגירה' }).click();
   await expect(license).not.toBeVisible();
   const footer = page.getByRole('contentinfo');
+  await expect(footer.getByText('קוד המקור', { exact: true })).toHaveCount(0);
   await expect(
     footer.getByRole('link', { name: 'מחשבון עלות שנתית' }),
   ).toBeVisible();
@@ -161,6 +162,7 @@ test('fits a mobile viewport and links into comparison', async ({ page }) => {
     360,
   );
   await page.getByRole('link', { name: 'השוואה לרכב נוסף' }).click();
+  await expect(page.locator('#compare .plate-input input')).toHaveCount(2);
   await expect(page.getByLabel('רכב ראשון')).toHaveValue(registeredFixture, {
     timeout: 15000,
   });

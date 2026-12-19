@@ -132,7 +132,7 @@ function timelineDisclosure(events: readonly VehicleTimelineEvent[]) {
     title: 'אירועים מתועדים',
     icon: 'calendar-days',
     labels: ['מועד', 'אירוע או סוג בעלות', 'מקור'],
-    note: 'תקופות בעלות מתייחסות ללוחית. סדר האירועים בתקופות חופפות משוער.',
+    note: 'תקופות בעלות מתייחסות ללוחית. הרישומים באותה תקופה מוצגים לפי סדר המקור.',
     rows: events.map((event) => {
       const date = element('div');
       date.append(

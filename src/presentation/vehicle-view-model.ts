@@ -897,7 +897,6 @@ export function vehicleViewModel(report: Report, today = new Date()) {
           event.chronologySuspect
             ? 'חשד לסתירה בתאריכים או בזהות: לפני הרישום הראשון והעלייה לכביש'
             : '',
-          periodsOverlap[index] ? 'סדר בתוך התקופה לא ידוע' : '',
         ]
           .filter(Boolean)
           .join(' · '),
@@ -1066,10 +1065,9 @@ export function vehicleViewModel(report: Report, today = new Date()) {
       ) {
         rows.push({
           id: 'ownership-count-registration',
-          label: 'יד משוערת',
-          text: String(owners.length),
+          label: 'יד',
+          text: `≈${owners.length}`,
           icon: 'users',
-          help: 'לפי רישומי בעלות שאינם סוחר. לא מספר בעלים ייחודיים מאומת.',
         });
       }
     }

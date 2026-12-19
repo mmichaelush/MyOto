@@ -485,6 +485,12 @@ function showResult(report: Report, checked?: SourceReplies) {
         if (!model || !article?.isConnected || signal.aborted) return;
         const more = actions.querySelector('.report-more');
         if (more) actions.insertBefore(mark(model.catalog, 'book-open'), more);
+        const counts = article.querySelector('[data-section-id="modelCounts"]');
+        if (counts) {
+          const catalog = link('לצפייה בדגם ושנתון', model.catalog.href);
+          catalog.className = 'model-counts-link';
+          counts.append(mark(catalog, 'book-open'));
+        }
         const buyerLinks = article.querySelector('#buyer-checks ul');
         if (buyerLinks) {
           const item = element('li');

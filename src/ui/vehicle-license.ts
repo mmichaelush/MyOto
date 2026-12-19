@@ -9,97 +9,89 @@ type View = ReturnType<typeof vehicleViewModel>;
 type Field = [id: string, label: string];
 type Band = Field[];
 
+// Registration form order; no owner identifiers or renewal/payment fields.
 const registration: Band[] = [
   [
-    ['rishum_rishon_dt', 'רישום ראשון'],
-    ['moed_aliya_lakvish', 'עלייה לכביש'],
+    ['rishum_rishon_dt', 'תאריך רישום'],
     ['mivchan_acharon_dt', 'טסט אחרון'],
-  ],
-  [
-    ['baalut', 'בעלות נוכחית'],
-    ['first-ownership', 'בעלות עלייה לכביש'],
     ['mispar_yad_nochichi', 'יד'],
   ],
   [
-    ['sug_rechev_EU_cd', 'סיווג אירופי'],
-    ['sug_yevu', 'סוג יבוא'],
-    ['horaat_rishum', 'הוראת רישום'],
+    ['mkoriut_nm', 'רישום מקורי'],
+    ['moed_aliya_lakvish', 'מועד עלייה לכביש'],
+    ['baalut', 'בעלות נוכחית'],
+  ],
+  [
+    ['mispar_mekomot_leyd_nahag', 'מקומות ליד הנהג'],
+    ['misgeret', 'מספר שלדה'],
+  ],
+  [
+    ['sug_delek_nm', 'סוג דלק'],
+    ['nefach_manoa', 'נפח (סמ״ק)'],
+    ['tozar_manoa', 'תוצר מנוע'],
+  ],
+  [
+    ['zmig_kidmi', 'צמיג קדמי'],
+    ['degem_manoa', 'דגם מנוע'],
+  ],
+  [
+    ['zmig_ahori', 'צמיג אחורי'],
+    ['mispar_manoa', 'מספר מנוע'],
+  ],
+  [
+    ['mishkal_kolel', 'משקל כולל (ק״ג)'],
+    ['mishkal_azmi', 'משקל עצמי (ק״ג)'],
+    ['tzeva_rechev', 'צבע'],
+  ],
+  [
+    ['grira_nm', 'וו גרירה'],
+    ['hanaa_nm', 'הנעה'],
+    ['kosher_grira_im_blamim', 'משקל גרירה (ק״ג)'],
   ],
 ];
 const identity: Band[] = [
   [
     ['tozeret_nm', 'תוצר'],
-    ['degem_nm', 'דגם במרשם'],
+    ['degem_nm', 'דגם'],
     ['merkav', 'מרכב'],
   ],
   [
     ['kinuy_mishari', 'כינוי מסחרי'],
     ['ramat_gimur', 'רמת גימור'],
-    ['shnat_yitzur', 'שנת ייצור'],
-  ],
-  [
-    ['tzeva_rechev', 'צבע'],
-    ['mispar_dlatot', 'דלתות'],
-    ['mispar_moshavim', 'מושבים'],
+    ['kvuzat_agra_cd', 'קבוצת רישוי'],
   ],
 ];
 const technical: Band[] = [
   [
-    ['sug_delek_nm', 'סוג דלק'],
-    ['nefach_manoa', 'נפח מנוע (סמ״ק)'],
-    ['tozar_manoa', 'יצרן מנוע'],
-  ],
-  [
     ['koah_sus', 'הספק (כ״ס)'],
-    ['degem_manoa', 'דגם מנוע'],
-    ['hanaa_nm', 'הנעה'],
-  ],
-  [
-    ['zmig_kidmi', 'צמיג קדמי'],
-    ['zmig_ahori', 'צמיג אחורי'],
-    ['automatic_ind', 'גיר אוטומטי'],
-  ],
-  [
-    ['mishkal_kolel', 'משקל כולל (ק״ג)'],
-    ['mishkal_azmi', 'משקל עצמי (ק״ג)'],
-    ['grira_nm', 'וו גרירה'],
-  ],
-];
-const safety: Band[] = [
-  [
     ['bakarat_yatzivut_ind', 'בקרת יציבות'],
-    ['abs_ind', 'ABS'],
+    ['kvutzat_zihum', 'דרגת זיהום'],
     ['mispar_kariot_avir', 'כריות אוויר'],
   ],
   [
-    ['kvutzat_zihum', 'דרגת זיהום'],
-    ['ramat_eivzur_betihuty', 'רמת בטיחות'],
+    ['abs_ind', 'ABS'],
+    ['automatic_ind', 'אוט׳'],
     ['halon_bagg_ind', 'חלון בגג'],
+    ['horaat_rishum', 'הוראת רישום'],
   ],
 ];
 
 function field(id: string, label: string, row?: DataRow) {
   const cell = element('div', undefined, 'vehicle-license-cell');
   cell.dataset.licenseField = id;
-  const value = element(
-    'dd',
-    row?.differences?.length ? 'ערכים סותרים' : (row?.text ?? '—'),
+  const value = element('dd');
+  value.append(
+    element(
+      'bdi',
+      row?.differences?.length ? 'ערכים סותרים' : (row?.text ?? '—'),
+    ),
   );
-  const valueText = element('bdi', value.textContent ?? '');
-  value.replaceChildren(valueText);
   if (!row) cell.classList.add('vehicle-license-missing');
   cell.append(element('dt', label), value);
   if (row?.differences?.length)
     cell.append(element('small', 'קיימת סתירה בין המקורות'));
   else if (row?.warning) cell.append(element('small', row.warning));
-  if (row?.scope === 'model') cell.append(element('small', 'נתון ברמת דגם'));
   return cell;
-}
-
-function notice(title: string, text: string) {
-  const box = element('section', undefined, 'vehicle-license-aside-note');
-  box.append(element('h4', title), element('p', text));
-  return box;
 }
 
 function makeSheet(view: View) {
@@ -108,82 +100,66 @@ function makeSheet(view: View) {
     [
       ...view.highlights,
       ...view.sections.flatMap((section) => section.groups.flat()),
-    ].map((row) => [row.id, row]),
+    ]
+      .filter((row) => row.scope !== 'model')
+      .map((row) => [row.id, row]),
   );
-  if (!rows.has('mispar_yad_nochichi')) {
-    const estimate = rows.get('ownership-count-registration');
-    if (estimate) rows.set('mispar_yad_nochichi', estimate);
-  }
 
-  function band(fields: Band) {
-    const list = element('dl', undefined, 'vehicle-license-grid');
+  function band(fields: Band, className = 'vehicle-license-grid') {
+    const list = element('dl', undefined, className);
+    list.style.setProperty('--license-columns', String(fields.length));
     for (const [id, label] of fields) {
-      const row = rows.get(id);
-      list.append(
-        field(id, row?.label === 'יד משוערת' ? row.label : label, row),
-      );
+      list.append(field(id, label, rows.get(id)));
     }
     return list;
   }
 
   function section(title: string, bands: Band[]) {
     const box = element('section', undefined, 'vehicle-license-section');
-    box.append(element('h4', title));
+    box.setAttribute('aria-label', title);
     for (const fields of bands) box.append(band(fields));
     return box;
   }
 
   const head = element('header', undefined, 'vehicle-license-masthead');
-  const brand = element('div', undefined, 'vehicle-license-brand');
-  brand.append(element('strong', 'MyOto'), element('span', 'מידע על כלי רכב'));
-  const heading = element('div', undefined, 'vehicle-license-heading');
-  heading.append(
+  head.append(
+    element('strong', 'MyOto', 'vehicle-license-brand'),
     element('h3', 'נתוני רישיון רכב'),
-    element('p', 'תצוגת מידע בלבד · אינו רישיון רשמי'),
   );
-  head.append(brand, heading);
-  const lead = element('dl', undefined, 'vehicle-license-lead');
-  lead.append(
-    field('plate', 'מספר רכב', {
-      id: 'plate',
-      label: 'מספר רכב',
-      text: view.plate,
-    }),
-    field('sug_rechev_nm', 'סוג רכב', rows.get('sug_rechev_nm')),
-    field('tokef_dt', 'בתוקף עד', rows.get('tokef_dt')),
+  const notice = element(
+    'p',
+    'תצוגת מידע בלבד · אינו רישיון רשמי',
+    'vehicle-license-notice',
+  );
+  rows.set('plate', { id: 'plate', label: 'מספר רכב', text: view.plate });
+  const lead = band(
+    [
+      ['plate', 'מספר רכב'],
+      ['sug_rechev_nm', 'סוג'],
+      ['tokef_dt', 'בתוקף עד'],
+    ],
+    'vehicle-license-lead',
   );
   const body = element('div', undefined, 'vehicle-license-body');
   const main = element('div', undefined, 'vehicle-license-main');
   main.append(
-    section('רישום ובעלות', registration),
-    section('תוצר, דגם ומרכב', identity),
-    section('מנוע, צמיגים ומשקלים', technical),
-    section('בטיחות וסביבה', safety),
+    section('רישום ונתונים טכניים', registration),
+    section('תוצר ודגם', identity),
+    section('מערכות הרכב', technical),
   );
   const aside = element('aside', undefined, 'vehicle-license-aside');
   aside.append(
-    notice(
-      'מעמד המסמך',
-      'דף מידע של MyOto בלבד. אינו אסמכתה לרישוי, לבעלות או לתשלום.',
-    ),
-    notice(
-      'נתונים חסרים',
-      'מקף מציין מידע שלא נמצא בדוח. נתון ברמת דגם אינו אימות של רכב מסוים.',
-    ),
-    notice(
-      'מקורות',
-      'השדות מוצגים לפי הדוח הנוכחי. במקרה של סתירה יש לבדוק במקור הרשמי.',
-    ),
+    element('strong', 'מידע בלבד'),
+    element('p', 'הנתונים לפי הדוח. מקף מציין מידע שלא נמצא.'),
+    element('p', 'לא לשימוש כרישיון רכב או כאישור תשלום.'),
   );
   body.append(main, aside);
   const footer = element('footer', undefined, 'vehicle-license-footer');
-  const info = element('div');
-  info.append(
-    element('strong', view.status ?? 'מצב רישוי לא אומת'),
-    element('p', 'ללא פרטי בעלים אישיים, תשלום או שובר חידוש.'),
+  footer.append(
+    element('strong', 'MyOto · מידע בלבד'),
+    element('span', view.status ?? 'מצב רישוי לא אומת'),
   );
-  footer.append(info, element('strong', 'MyOto · מידע בלבד'));
-  sheet.append(head, lead, body, footer);
+  sheet.append(head, notice, lead, body, footer);
   return sheet;
 }
 
