@@ -58,7 +58,7 @@ const identity: Band[] = [
   [
     ['kinuy_mishari', 'כינוי מסחרי'],
     ['ramat_gimur', 'רמת גימור'],
-    ['kvuzat_agra_cd', 'קבוצת רישוי'],
+    ['kvuzat_agra_cd', 'קבוצת אגרה'],
   ],
 ];
 const technical: Band[] = [
