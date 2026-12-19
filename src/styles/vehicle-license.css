@@ -1,18 +1,18 @@
-/* Distinct, informational MyOto document; no official marks or security motifs. */
+/* Informational MyOto sheet. Distinct branding and no official security motifs. */
 .vehicle-license-control {
   margin-block-start: 1rem;
 }
 .vehicle-license-dialog {
   box-sizing: border-box;
-  width: min(46rem, 96vw);
+  width: min(47rem, 96vw);
   max-width: 96vw;
   max-height: 94vh;
   max-height: 94dvh;
   margin: auto;
   overflow: auto;
-  padding: 0.75rem;
-  border: 1px solid #a6b8c3;
-  border-radius: 0.5rem;
+  padding: 0.65rem;
+  border: 1px solid #9bb6c3;
+  border-radius: 0.45rem;
   color: #172e3c;
   background: #f1f5f7;
 }
@@ -23,203 +23,175 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-block-end: 0.6rem;
   gap: 0.75rem;
-  margin-block-end: 0.65rem;
 }
 .vehicle-license-sheet {
   box-sizing: border-box;
   min-width: 0;
-  padding: 1rem;
+  padding: 0.75rem;
   border: 1px solid #9bb6c3;
-  border-block-start: 5px solid #15677a;
-  background: #f0f5f6;
+  border-inline-start: 0.55rem solid #19758a;
+  background: linear-gradient(180deg, #edf4f6, #e3eef2);
   color: #172e3c;
   text-align: start;
-  font-size: 0.875rem;
-  line-height: 1.4;
+  font-size: 0.83rem;
+  line-height: 1.25;
 }
 .vehicle-license-masthead {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding-block-end: 0.8rem;
+  gap: 0.65rem;
+  padding-block-end: 0.45rem;
 }
 .vehicle-license-brand {
-  display: grid;
-  justify-items: start;
-  flex-shrink: 0;
   color: #15576a;
-}
-.vehicle-license-brand strong {
-  font-size: 1.45rem;
-  line-height: 1.1;
+  font-size: 1.35rem;
   letter-spacing: 0.02em;
 }
-.vehicle-license-brand span {
-  font-size: 0.72rem;
-}
-.vehicle-license-heading {
-  min-width: 0;
-}
-.vehicle-license-heading h3 {
+.vehicle-license-masthead h3 {
   margin: 0;
-  color: #174e60;
-  font-size: 1.6rem;
-  line-height: 1.2;
+  color: #80404a;
+  font-size: 1.5rem;
+  line-height: 1.15;
 }
-.vehicle-license-heading p {
-  margin: 0.25rem 0 0;
-  color: #8b3039;
-  font-size: 0.82rem;
+.vehicle-license-notice {
+  margin: 0 0 0.45rem;
+  padding: 0.35rem;
+  background: #fff5f3;
+  border: 1px solid #b87e83;
+  color: #762932;
+  text-align: center;
   font-weight: 700;
 }
 .vehicle-license-lead,
 .vehicle-license-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--license-columns, 3), minmax(0, 1fr));
   gap: 1px;
   margin: 0;
-  background: #b8cdd4;
+  background: #b4cad2;
 }
 .vehicle-license-lead {
   border: 1px solid #8baebc;
 }
 .vehicle-license-lead .vehicle-license-cell {
+  display: block;
   padding: 0;
   text-align: center;
 }
 .vehicle-license-lead .vehicle-license-cell dt {
-  padding: 0.3rem;
+  padding: 0.23rem;
   background: #15677a;
   color: #fff;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
 }
 .vehicle-license-lead .vehicle-license-cell dd {
-  text-align: center;
-  padding: 0.42rem 0.2rem;
-  font-size: 1.14rem;
+  padding: 0.32rem 0.2rem;
+  font-size: 1.06rem;
   font-weight: 700;
-  line-height: 1.2;
+  text-align: center;
 }
 .vehicle-license-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 9rem);
-  gap: 0.85rem;
-  margin-block-start: 0.75rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 8rem);
+  gap: 0.65rem;
+  margin-block-start: 0.5rem;
   align-items: start;
 }
 .vehicle-license-main {
   min-width: 0;
   display: grid;
-  gap: 0.4rem;
+  gap: 0.65rem;
 }
 .vehicle-license-section {
   min-width: 0;
-  border: 1px solid #b8cdd4;
-  background: #b8cdd4;
-}
-.vehicle-license-section h4 {
-  margin: 0;
-  padding: 0.3rem 0.55rem;
-  background: #d6e6e9;
-  color: #164e60;
-  font-size: 0.86rem;
-  font-weight: 700;
+  border: 1px solid #b4cad2;
+  background: #b4cad2;
 }
 .vehicle-license-grid + .vehicle-license-grid {
   margin-block-start: 1px;
 }
 .vehicle-license-cell {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  align-items: center;
   min-width: 0;
-  padding: 0.23rem 0.42rem;
+  padding: 0.22rem 0.28rem;
+  gap: 0.2rem;
   background: #fff;
   overflow-wrap: anywhere;
 }
 .vehicle-license-cell dt {
   color: #356173;
-  font-size: 0.7rem;
-  line-height: 1.25;
+  font-size: 0.68rem;
+  line-height: 1.15;
 }
 .vehicle-license-cell dd {
-  margin: 0.08rem 0 0;
-  text-align: start;
+  margin: 0;
   color: #172e3c;
-  font-size: 0.84rem;
-  font-weight: 600;
+  font-size: 0.8rem;
+  font-weight: 500;
   line-height: 1.25;
 }
 .vehicle-license-missing dd {
   color: #6b7f89;
 }
 .vehicle-license-cell small {
-  display: block;
+  grid-column: 1 / -1;
   color: #8b3039;
-  font-size: 0.7rem;
-  line-height: 1.3;
+  font-size: 0.68rem;
 }
 .vehicle-license-aside {
-  display: grid;
-  gap: 0.65rem;
-}
-.vehicle-license-aside-note {
-  padding: 0.6rem;
+  padding: 0.5rem;
   border: 1px solid #c68f91;
   background: #fffafa;
   color: #65343a;
+  font-size: 0.76rem;
+  line-height: 1.4;
 }
-.vehicle-license-aside-note h4 {
-  margin: 0 0 0.3rem;
-  font-size: 0.8rem;
-}
-.vehicle-license-aside-note p {
-  margin: 0;
-  font-size: 0.77rem;
-  line-height: 1.5;
+.vehicle-license-aside p {
+  margin: 0.45rem 0 0;
 }
 .vehicle-license-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 0.6rem;
-  margin-block-start: 0.85rem;
-  padding: 0.6rem;
+  gap: 0.5rem;
+  margin-block-start: 0.65rem;
+  padding: 0.5rem;
   border-block-start: 2px solid #15677a;
   background: #dce9ec;
-  font-size: 0.78rem;
-}
-.vehicle-license-footer p {
-  margin: 0.2rem 0 0;
+  font-size: 0.76rem;
 }
 @media (max-width: 600px) {
   .vehicle-license-dialog {
     padding: 0.4rem;
   }
   .vehicle-license-sheet {
-    padding: 0.5rem;
+    padding: 0.45rem;
+    border-inline-start-width: 0.3rem;
   }
-  .vehicle-license-masthead {
-    gap: 0.5rem;
+  .vehicle-license-brand {
+    font-size: 1.05rem;
   }
-  .vehicle-license-brand strong {
-    font-size: 1.1rem;
-  }
-  .vehicle-license-heading h3 {
+  .vehicle-license-masthead h3 {
     font-size: 1.15rem;
-  }
-  .vehicle-license-heading p {
-    font-size: 0.72rem;
   }
   .vehicle-license-body {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.55rem;
+    gap: 0.45rem;
   }
   .vehicle-license-cell {
-    padding: 0.28rem 0.32rem;
+    display: block;
+  }
+  .vehicle-license-cell dd {
+    margin-block-start: 0.15rem;
   }
   .vehicle-license-lead .vehicle-license-cell dd {
-    font-size: 0.96rem;
+    font-size: 0.9rem;
   }
   .vehicle-license-footer {
     align-items: start;

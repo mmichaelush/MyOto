@@ -31,6 +31,7 @@ async function fixtures(
   page: Page,
   requested: string[] = [],
   expiry = '2027-04-07',
+  includeCounts = false,
 ) {
   await page.clock.setFixedTime(new Date('2026-11-23T10:00:00Z'));
   const baseURL = test.info().project.use.baseURL;
@@ -162,6 +163,17 @@ async function fixtures(
           YEVUAN_TEUR: 'שם היבואן',
           TELEPHONE: '03-555-5555',
           WEBSITE: 'mailto:offline-fixture@example.invalid',
+        });
+      }
+      if (
+        includeCounts &&
+        source === resources.modelCounts.id &&
+        query.degem_cd === 218
+      ) {
+        records.push({
+          ...query,
+          mispar_rechavim_pailim: 300,
+          mispar_rechavim_le_pailim: 12,
         });
       }
       if (source === resources.modelDetails.id && query.degem_cd === 218) {
@@ -649,4 +661,16 @@ test('catalog controls fit all audited widths', async ({ page }) => {
   }
   await page.setViewportSize({ width: 390, height: 850 });
   await expect(page).toHaveScreenshot('catalog-home-390.png');
+});
+
+test('model counts link uses the same validated catalog destination', async ({
+  page,
+}) => {
+  await fixtures(page, [], '2027-04-07', true);
+  await page.goto(`/MyOto/?search=${registration}`);
+  const counts = page.locator('[data-section-id="modelCounts"]');
+  await expect(counts).toBeVisible({ timeout: 15000 });
+  await expect(
+    counts.getByRole('link', { name: 'לצפייה בדגם ושנתון' }),
+  ).toHaveAttribute('href', /toyota\/corolla\/2021\/$/);
 });

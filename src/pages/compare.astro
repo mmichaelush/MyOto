@@ -14,27 +14,35 @@ import Site from '../layouts/Site.astro';
     <form class="search" id="compare" hidden>
       <label class="control">
         רכב ראשון
-        <input
-          class="text-input"
-          id="compare-first"
-          autocomplete="off"
-          inputmode="numeric"
-          maxlength="18"
-          dir="ltr"
-          required
-        />
+        <span class="plate plate-input" dir="ltr">
+          <span class="plate-country" aria-hidden="true">
+            IL
+          </span>
+          <input
+            id="compare-first"
+            autocomplete="off"
+            inputmode="numeric"
+            maxlength="18"
+            placeholder="12-345-67"
+            required
+          />
+        </span>
       </label>
       <label class="control">
         רכב שני
-        <input
-          class="text-input"
-          id="compare-second"
-          autocomplete="off"
-          inputmode="numeric"
-          maxlength="18"
-          dir="ltr"
-          required
-        />
+        <span class="plate plate-input" dir="ltr">
+          <span class="plate-country" aria-hidden="true">
+            IL
+          </span>
+          <input
+            id="compare-second"
+            autocomplete="off"
+            inputmode="numeric"
+            maxlength="18"
+            placeholder="12-345-67"
+            required
+          />
+        </span>
       </label>
       <button type="submit">השוואה</button>
     </form>
