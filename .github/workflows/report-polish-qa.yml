@@ -1,0 +1,45 @@
+name: Report polish visual QA (one-time)
+on:
+  push:
+    branches: [codex/157-report-visual-qa]
+    paths: [.github/workflows/report-polish-qa.yml]
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ed501811b7d9b06633c8823d1b14374fab2a4aee
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: node scripts/check-pr-files.mjs 206d5cf2ccc88ae8005d29a1eb1aa55535c1bafe
+      - run: npm ci
+      - name: Inspect formatting
+        run: |
+          npx prettier --write src/pages/compare.astro src/ui/vehicle-license.ts src/styles/vehicle-license.css tests/browser/visual.spec.ts
+          git diff
+      - run: npm run check
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Capture licence and review candidate screenshot changes
+        run: npm run test:e2e -- tests/browser/vehicle-license.spec.ts tests/browser/visual.spec.ts tests/browser/report.spec.ts tests/browser/ownership-history.spec.ts --workers=2 --update-snapshots
+        env:
+          MYOTO_E2E_STATIC: '1'
+      - name: Record changed screenshot files
+        if: always()
+        run: git diff --stat -- tests/browser/goldens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-polish-visual-review
+          path: |
+            test-results/
+            tests/browser/goldens/
+          retention-days: 7
