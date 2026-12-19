@@ -100,7 +100,7 @@ import { catalog } from '../../data/catalog';
       displacement: string[];
       drive: string[];
     }[];
-    mileage: { median: number; n: number; date: string } | null;
+    mileage: { median: number; n: number | null; date: string } | null;
   };
   type Shard = Record<string, Record<string, Year>>;
 
@@ -346,7 +346,7 @@ import { catalog } from '../../data/catalog';
           'חציון נסועה במדגם השנתון',
           ({ data, engine }: (typeof sides)[number]) =>
             !engine && data.mileage
-              ? `${number.format(data.mileage.median)} ק״מ · ${number.format(data.mileage.n)} קריאות · ${data.mileage.date}`
+              ? `${number.format(data.mileage.median)} ק״מ · ${data.mileage.n === null ? 'מספר הקריאות אינו זמין' : `${number.format(data.mileage.n)} קריאות`} · ${data.mileage.date}`
               : '',
         ],
       ] as const;
