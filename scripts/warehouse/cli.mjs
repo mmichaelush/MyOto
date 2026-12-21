@@ -3,6 +3,7 @@ import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { assertPrivateDirectory } from '../storage-topology.mjs';
 import { backupWarehouse, restoreWarehouse } from './backup.mjs';
 import { historyCoverage } from './history.mjs';
 import { chronologyQuality } from './quality.mjs';
@@ -73,6 +74,7 @@ try {
   if (prior && !prior.isFile())
     throw new Error('Expected a regular warehouse file');
   if (command === 'backup' || command === 'restore') {
+    await assertPrivateDirectory(directory);
     if (!validBackupName(first) || second)
       throw new Error('Expected a backup filename ending in .myotobak');
     if (command === 'backup') {

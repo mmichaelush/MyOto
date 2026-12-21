@@ -38,6 +38,7 @@ export async function captureEngineObservations({
   wait = setTimeout,
   pageSize = scanLimit,
   inspectPlan,
+  inspectVolume,
   signal,
 }) {
   if (
@@ -84,6 +85,7 @@ export async function captureEngineObservations({
         read,
         pageSize,
         inspectPlan,
+        inspectVolume,
         profile,
       });
       if (session.unchanged) return { status: 'unchanged' };

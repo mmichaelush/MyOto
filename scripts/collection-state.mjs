@@ -8,7 +8,6 @@ import {
   readFile,
   realpath,
   rename,
-  stat,
   statfs,
   unlink,
 } from 'node:fs/promises';
@@ -18,6 +17,9 @@ import {
   collectionRevisionTime,
   normalizedSourcePlan,
 } from './collection-journal.mjs';
+
+import { withPreservedCleanup } from './private-staging.mjs';
+import { independentStorageVolumes } from './storage-topology.mjs';
 
 const hashPattern = /^[a-f0-9]{64}$/;
 const point = 'latest-complete.json';
@@ -153,19 +155,23 @@ async function stage(path, put, verify) {
     if (error.code !== 'ENOENT') throw error;
   }
   const temporary = path + '.tmp-' + randomUUID();
-  try {
-    await put(temporary);
-    try {
-      await link(temporary, path);
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-    }
-    await verify(path);
-  } finally {
-    await unlink(temporary).catch((error) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-  }
+  await withPreservedCleanup(
+    async () => {
+      await put(temporary);
+      try {
+        await link(temporary, path);
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
+      await verify(path);
+    },
+    () =>
+      unlink(temporary).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      }),
+    'Immutable collection staging could not be removed.',
+    'MYOTO_PROMOTION_STAGING_CLEANUP',
+  );
 }
 function manifestDigest(details) {
   return createHash('sha256').update(JSON.stringify(details)).digest('hex');
@@ -211,13 +217,6 @@ async function validateRestore(path, manifest, verifyRestore) {
   assertRestoreEvidence(await verifyRestore(path, manifest), manifest);
 }
 
-async function defaultDevice(root) {
-  const info = await stat(root);
-  if (!info.isDirectory() || !info.dev)
-    throw new Error('Cannot identify the storage volume.');
-  return info.dev;
-}
-
 async function defaultCapacity(root) {
   const { bsize, blocks, bavail } = await statfs(root);
   return { volumeBytes: bsize * blocks, availableBytes: bsize * bavail };
@@ -228,7 +227,7 @@ export async function inspectCollectionPlan({
   backup,
   sources,
   estimates,
-  device = defaultDevice,
+  inspectVolume,
   capacity = defaultCapacity,
 }) {
   const [working, recovery] = await Promise.all([
@@ -237,9 +236,11 @@ export async function inspectCollectionPlan({
   ]);
   assertOutsideGit(working);
   assertOutsideGit(recovery);
-  const independentVolumes =
-    working !== recovery &&
-    (await device(working)) !== (await device(recovery));
+  const independentVolumes = await independentStorageVolumes(
+    working,
+    recovery,
+    inspectVolume,
+  );
   const budget = collectionBudget({
     ...estimates,
     // The staged GPG file remains live until the promoted copy is committed.
@@ -278,7 +279,7 @@ export async function promoteCollection({
   schemaVersion,
   verifyRestore,
   signal,
-  device = defaultDevice,
+  inspectVolume,
   capacity = defaultCapacity,
   syncPublishedPointer = syncDirectory,
 }) {
@@ -306,10 +307,7 @@ export async function promoteCollection({
     );
 
   const roots = await Promise.all([realpath(primary), realpath(backup)]);
-  if (
-    roots[0] === roots[1] ||
-    (await device(roots[0])) === (await device(roots[1]))
-  )
+  if (!(await independentStorageVolumes(...roots, inspectVolume)))
     throw new Error('Primary and backup must use distinct storage volumes.');
 
   for (const root of roots) assertOutsideGit(root);
